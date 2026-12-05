@@ -108,6 +108,44 @@ struct MotionPolicyTests {
         #expect(resting.scroll == .followToBottom)
     }
 
+    /// BUG2: a following list held at its bottom whose content leaps by half its viewport or
+    /// more (SwiftUI corrected its estimate of the rows it has not built) goes to its last
+    /// child again; a smaller change (a streamed line), a reader, or the user's own scroll do
+    /// not.
+    @Test func aLeapOfTheEstimateTakesAFollowingListToItsBottomAgain() {
+        func held(_ height: CGFloat) -> ListMetrics {
+            ListMetrics(contentHeight: height, distanceFromBottom: 0, containerHeight: 600)
+        }
+        let leap = TailFollowLogic.react(old: held(12_000), new: held(36_000), follower: TailFollower(), userScrolling: false)
+        #expect(leap == ListReaction(report: nil, scroll: .followToBottom))
+        let shrink = TailFollowLogic.react(old: held(36_000), new: held(35_700), follower: TailFollower(), userScrolling: false)
+        #expect(shrink.scroll == .followToBottom)
+        let line = TailFollowLogic.react(old: held(12_000), new: held(12_020), follower: TailFollower(), userScrolling: false)
+        #expect(line.scroll == .offsetWithoutAnimation(20))
+        #expect(TailFollowLogic.react(old: held(12_000), new: held(36_000), follower: Self.reading, userScrolling: false).scroll
+            == .offsetWithoutAnimation(24_000))
+        #expect(TailFollowLogic.react(old: held(12_000), new: held(36_000), follower: TailFollower(), userScrolling: true).scroll
+            == .offsetWithoutAnimation(24_000))
+        // A following list a viewport or more off its bottom, not by the user, goes back.
+        let far = ListMetrics(contentHeight: 36_000, distanceFromBottom: 600, containerHeight: 600)
+        #expect(TailFollowLogic.react(old: far, new: far, follower: TailFollower(), userScrolling: false).scroll == .followToBottom)
+        #expect(!TailFollowLogic.isFarOff(ListMetrics(contentHeight: 36_000, distanceFromBottom: 599, containerHeight: 600)))
+        #expect(!TailFollowLogic.isFarOff(metrics(36_000, 5_000)))
+        // No viewport known: never a leap.
+        #expect(!TailFollowLogic.leaps(from: metrics(1_000, 0), to: metrics(9_000, 0)))
+        #expect(TailFollowLogic.leaps(from: held(1_000), to: held(1_300)))
+        #expect(!TailFollowLogic.leaps(from: held(1_000), to: held(1_299)))
+    }
+
+    /// Each move to the bottom asks for its own point along the row's bottom edge: never the
+    /// position the list already holds, which SwiftUI would ignore.
+    @Test @MainActor func eachMoveToTheBottomHasItsOwnAnchor() {
+        let anchors = (1...ConversationList.anchorSteps).map(ConversationList.bottomAnchor)
+        #expect(Set(anchors.map(\.x)).count == ConversationList.anchorSteps)
+        #expect(anchors.allSatisfy { $0.y == 1 && $0.x >= 0 && $0.x < 1 })
+        #expect(ConversationList.bottomAnchor(ConversationList.anchorSteps + 1) == ConversationList.bottomAnchor(1))
+    }
+
     @Test func crossingTheFollowLineIsReported() {
         let up = TailFollowLogic.react(old: metrics(2_000, 30), new: metrics(2_000, 41), follower: TailFollower(), userScrolling: false)
         #expect(up == ListReaction(report: 41, scroll: .none))

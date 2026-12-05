@@ -57,7 +57,7 @@ struct TailFollowLogicTests {
             contentOffset: CGPoint(x: 0, y: 100.4), contentSize: CGSize(width: 800, height: 2_000.2),
             contentInsets: EdgeInsets(), containerSize: CGSize(width: 800, height: 600)
         )
-        #expect(ListMetrics(geometry) == ListMetrics(contentHeight: 2_000, distanceFromBottom: 1_300))
+        #expect(ListMetrics(geometry) == ListMetrics(contentHeight: 2_000, distanceFromBottom: 1_300, containerHeight: 600))
     }
 
     @Test(arguments: [
@@ -157,6 +157,64 @@ struct ConversationListActionTests {
         onCursor.cursorId = "a-1"
         onCursor.appeared()
         #expect(reports.jumps == 1)
+    }
+
+    static func edge(_ y: CGFloat) -> ScrollPosition {
+        var position = ScrollPosition(idType: String.self)
+        position.scrollTo(y: y)
+        return position
+    }
+
+    /// BUG2: the bottom is the newest row, or the message pending under it.
+    @Test func theBottomIsTheNewestRowOrThePendingMessage() {
+        let rows = TimelineFixtures.rows(TimelineFixtures.short)
+        let chip = PendingChip(input: SentInput(id: Fixtures.id(1), text: "x", sentAt: Fixtures.now), phase: .fresh, offersSendAgain: false)
+        let last = ConversationList.BottomTarget.row(rows[rows.count - 1].id)
+        #expect(ConversationList.bottomTarget(rows: rows, pending: [], localIds: []) == last)
+        #expect(ConversationList.bottomTarget(rows: rows, pending: [chip], localIds: []) == .pending(chip.id))
+        #expect(ConversationList.bottomTarget(rows: rows, pending: [chip], localIds: [chip.input.itemId]) == last)
+        #expect(ConversationList.bottomTarget(rows: [], pending: [], localIds: []) == nil)
+    }
+
+    /// The first move goes to the row from a viewport away, else to the edge; while settling,
+    /// to the row from afar, to the edge while short or after the height changed, else done.
+    @Test func movesToTheBottomFollowTheGeometry() {
+        let far = ListMetrics(contentHeight: 9_000, distanceFromBottom: 700, containerHeight: 600)
+        let short = ListMetrics(contentHeight: 9_000, distanceFromBottom: 8, containerHeight: 600)
+        let there = ListMetrics(contentHeight: 9_000, distanceFromBottom: 0, containerHeight: 600)
+        #expect(ConversationList.firstMove(from: far) == .row)
+        #expect(ConversationList.firstMove(from: there) == .edge)
+        #expect(ConversationList.firstMove(from: nil) == .edge)
+        #expect(ConversationList.settlingMove(at: far, movedAtHeight: 9_000) == .row)
+        #expect(ConversationList.settlingMove(at: short, movedAtHeight: 9_000) == .edge)
+        #expect(ConversationList.settlingMove(at: there, movedAtHeight: 8_000) == .edge)
+        #expect(ConversationList.settlingMove(at: there, movedAtHeight: 9_000) == nil)
+        #expect(ConversationList.settlingMove(at: nil, movedAtHeight: nil) == nil)
+
+        let seen = ConversationList.Seen()
+        var position = ScrollPosition(idType: String.self)
+        let binding = Binding(get: { position }, set: { position = $0 })
+        seen.metrics = there
+        ConversationList.move(.row, seen: seen, position: binding)
+        #expect(position == Self.edge(ConversationList.edgeOffset(1)))
+        seen.bottomTarget = .row("a-1")
+        ConversationList.move(.row, seen: seen, position: binding)
+        #expect(position.viewID(type: String.self) == "a-1")
+        seen.bottomTarget = .pending(Fixtures.id(2))
+        ConversationList.move(.row, seen: seen, position: binding)
+        #expect(position.viewID(type: UUID.self) == Fixtures.id(2))
+        ConversationList.move(.edge, seen: seen, position: binding)
+        #expect(position.viewID(type: UUID.self) == nil)
+        #expect(seen.movedAtHeight == 9_000)
+        #expect(ConversationList.edgeOffset(1) != ConversationList.edgeOffset(2))
+
+        // Driven from a list outside a window: the budget runs out; a settled panel follows.
+        let view = list(following: true, reports: Reports())
+        for _ in 0...ConversationList.Seen.correctionBudget {
+            view.correctBottom()
+        }
+        view.panelSettled(true, false)
+        view.panelSettled(false, true)
     }
 
     @Test func followsAndJumps() {
