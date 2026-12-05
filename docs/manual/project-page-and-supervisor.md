@@ -2,7 +2,7 @@
 
 ## The project page
 
-Each project has a page with its sessions, git state, a summary, notes, ideas and a chat thread with the supervisor.
+Each project has a page with its sessions, git state, a summary, goals, notes, ideas and a chat thread with the supervisor.
 
 **Open it** in any of these ways:
 
@@ -12,18 +12,72 @@ Each project has a page with its sessions, git state, a summary, notes, ideas an
 
 **Leave it** with **Back** or Escape. You return to the area you were in.
 
-![A project page](../../Tests/MCUITests/__Snapshots__/ProjectPageViewTests/populated.project-light.png)
+![A project page on its Overview tab](../../Tests/MCUITests/__Snapshots__/ProjectPageViewTests/populated.project-light.png)
 
-The header shows the project's name, its path and a supervisor chip: **Supervisor · Active**, **Supervisor · Limited · $X of $Y** (amber), **Supervisor · Stopped**, or **Supervisor · Not configured** with **Set up in Settings**. Beside **Back**, **MCP servers** opens the project's MCP servers (see [MCP servers](mcp-servers.md)).
+The page has three parts: a header strip along the top, tabs on the left, and the **Thread** with the supervisor, always on the right.
 
-The left column holds:
+### The header
 
-- **Logo**: see [The project logo](#the-project-logo).
-- **Git**: the project's branch and pull request (see [Git, worktrees and change review](git-and-review.md)). For a folder without git: "Not a git repository: the Git panel, Review changes and separate worktrees need one."
-- **Sessions**: the project's sessions. **Open** watches one live. Each row also has **Review changes (N)**, the artifacts button and the ports chip.
-- **Summary**: the supervisor's summary of the project, with "As of COMMIT · 5m ago". **Refresh** asks for a new one.
+From left to right:
 
-The right column holds the project's **Notes**, its **Goals** (see [Goals and plans](#goals-and-plans)), the supervisor's **Ideas** and the **Thread**. While the supervisor works on the project, "Supervisor is working…" shows beside **Ideas**. If its last run failed, "Last run failed:" and the reason show there instead, until the next run starts.
+- **The logo.** Click it for **Find a logo**, **Choose file…** and **Remove**: see [The project logo](#the-project-logo).
+- **The name and path** of the project.
+- **The branch and pull request**, such as "main · PR #41". Click it to open **Git…** (see [Git, worktrees and change review](git-and-review.md)). A folder without git shows **no git** instead.
+- **The supervisor chip**: **Supervisor · Active**, **Supervisor · Limited · $X of $Y** (amber), **Supervisor · Stopped**, or **Supervisor · Not configured** with **Set up in Settings**.
+- **Ports**, once the project has a session: the dev servers of its sessions.
+- **MCP servers**: the project's MCP servers (see [MCP servers](mcp-servers.md)).
+- **Back** (Escape).
+
+### The tabs
+
+| Tab | Key | What it holds |
+|---|---|---|
+| **Overview** | ⌘1 | What needs you, the summary, goal progress, the newest ideas and the first notes |
+| **Sessions** | ⌘2 | The project's sessions |
+| **Goals** | ⌘3 | The goals board (only with a Studio that serves it) |
+| **Ideas** | ⌘4 | The supervisor's ideas |
+| **Notes** | ⌘5 | The project's notes |
+| **Git** | ⌘6 | The project's Git panel |
+
+Each tab shows its count: sessions, open goals, ideas and notes ("3/20"). The tab in front shows its key. While a project page is shown, ⌘1–⌘6 switch its tabs instead of going to Inbox, Sessions, Decided for you, the Supervisor page and the Dashboard; ⌘0 still goes Home, and the Go menu lists the tabs. Press Escape first to use the areas' keys. The page opens on **Overview**.
+
+A tab's key also puts the keyboard in it: ⌘3 on the board, ⌘4 on the first idea, ⌘5 in **Add a note…**. A click on a tab only shows it. When you leave a tab, whatever had the keyboard there lets go of it.
+
+**Overview** holds:
+
+- **Needs you**, when something does: the project's sessions waiting on you, each with **Open**, **Review changes (N)** and its artifacts, and the project's suggestions (problems in its agent setup, see [Suggestions](suggestions.md)).
+- **Summary**: the supervisor's summary, with "As of COMMIT · 5m ago". **Refresh** asks for a new one.
+- **Goals**: each open goal with **Following** or **Paused**, its steps done ("2 / 5"), a bar, and its next step. **Open board** (⌘3) opens the Goals tab.
+- **Ideas**: the three newest ideas, with "Supervisor is working…" or "Last run failed:" beside the label. Click an idea to see it in the Ideas tab, outlined, with the keyboard on it. **All N** (⌘4) opens the tab.
+- **Notes**: the first three notes, how many there are, and **Add a note…**. **Edit** (⌘5) opens the Notes tab.
+
+In a wide window the blocks sit side by side.
+
+![The Overview in a wide window](../../Tests/MCUITests/__Snapshots__/ProjectPageViewTests/overviewWide.project-overview-wide-light.png)
+
+**Sessions** lists the project's sessions. **Open** (or `o`, or Return) watches one live; `j` and `k` move. Each row also has **Review changes (N)**, the artifacts button and the ports chip.
+
+**Goals** is the board: see [Goals and plans](#goals-and-plans).
+
+**Ideas** lists the supervisor's ideas: see [Ideas](#ideas). While the supervisor works on the project, "Supervisor is working…" shows beside **Ideas**. If its last run failed, "Last run failed:" and the reason show there instead, until the next run starts.
+
+![The Ideas tab](../../Tests/MCUITests/__Snapshots__/ProjectPageViewTests/ideasTab.project-ideas-light.png)
+
+**Notes** lists the notes, with Delete and **Add a note…**: see [Notes](#notes). What you type in **Add a note…** stays while you switch tabs.
+
+**Git** shows the project's Git panel in place: branch, pull request, checks, recent commits, kept worktrees and their actions (see [Git, worktrees and change review](git-and-review.md)). For a folder without git: "Not a git repository: the Git panel, Review changes and separate worktrees need one."
+
+![The Git tab](../../Tests/MCUITests/__Snapshots__/ProjectPageViewTests/gitTab.project-git-light.png)
+
+### The Thread
+
+The **Thread** stays on the right whatever tab is in front: the chat, its proposal cards, the start picker, and the composer with **Ask for ideas**, **Send** and the idea being discussed. See [Thread](#thread).
+
+### Before the supervisor is set up
+
+The Thread's place says **The supervisor isn’t set up** with **Set up in Settings**. The **Goals**, **Ideas** and **Notes** tabs say so too, and show no counts. **Overview** shows what needs you and the summary's placeholder. **Sessions** and **Git** work as usual.
+
+![A project page before the supervisor is set up](../../Tests/MCUITests/__Snapshots__/ProjectPageViewTests/notConfigured.project-not-configured-light.png)
 
 ## What the supervisor is
 
@@ -74,7 +128,7 @@ Notes are short facts about the project that the supervisor should always keep i
 
 ![Notes and proposed notes](../../Tests/MCUITests/__Snapshots__/ProjectNotesTests/theNotesListAndTheCards.project-notes-light.png)
 
-- **Add a note.** Type it in **Add a note…** at the top of the right column, then press **Add** or Return. The field empties as soon as the note is sent; the note shows in the list once the Studio has saved it. If the Studio refuses it, a message says why and the typed text is not kept.
+- **Add a note.** Type it in **Add a note…** on the **Notes** tab (or the Overview), then press **Add** or Return. The field empties as soon as the note is sent; the note shows in the list once the Studio has saved it. If the Studio refuses it, a message says why and the typed text is not kept.
 - **Save a proposed note.** When you ask the supervisor in the Thread to remember something, it answers with a **Proposed note** card. Nothing is saved until you press **Save note**; on a laptop, Touch ID (or your password) confirms exactly that note, as it does for retiring one. A long note opens with **Show all** first. While the Studio saves it, the card shows **Saving…**; once the note is saved, **Saved**.
 - **Delete a note** with its trash button. It leaves the list once the Studio has deleted it.
 - **On a laptop**, adding and deleting a note ask for Touch ID (or your password) for exactly that note. If you cancel, nothing is sent.
@@ -86,7 +140,7 @@ Notes are short facts about the project that the supervisor should always keep i
 
 ## Goals and plans
 
-A **goal** is one line of what you want done in the project, such as "Ship the login" or "Cut cold start under a second". Its **plan** is a list of steps. The **Goals** board on the project page shows each goal of the project with its steps. It appears only with a Studio that serves it.
+A **goal** is one line of what you want done in the project, such as "Ship the login" or "Cut cold start under a second". Its **plan** is a list of steps. The **Goals** tab of the project page (⌘3) shows each goal of the project with its steps. It appears only with a Studio that serves it. The Overview shows each open goal's progress.
 
 ![The goals board](../../Tests/MCUITests/__Snapshots__/SupervisorCardTests/theBoardShowsGoalsStepsAndTheNextStep.goals-board-light.png)
 
@@ -120,7 +174,7 @@ Its buttons:
 - **Discuss**: talk the idea over in the Thread. The composer then reads "What do you think of this idea?"; the x on the idea chip stops the discussion.
 - **Dismiss**: hides the idea at once and shows "Idea dismissed" with **Undo**. **Undo** (or ⌘Z outside text fields) puts the idea back, with its discussion if it had one. The dismissal goes to the Studio when the toast closes. If the Studio can't be reached then, the idea comes back and "Not connected to the Studio: the idea was not dismissed." says why.
 
-**Open Idea** on an idea's row in **Suggestions** (Home or the Supervisor page) opens this page on that idea: its card scrolls into view with an accent outline, its rationale shows in full, and the keyboard is on it. The outline goes when you move the keyboard to another idea card or start a discussion. If the idea arrives after you moved to another field or list, the keyboard stays where you put it. See [Suggestions](suggestions.md#each-row).
+**Open Idea** on an idea's row in **Suggestions** (Home or the Supervisor page) opens this page on its **Ideas** tab: the idea's card scrolls into view with an accent outline, its rationale shows in full, and the keyboard is on it. The outline goes when you move the keyboard to another idea card or start a discussion. If the idea arrives after you moved to another field or list, the keyboard stays where you put it; if that field or list is in another tab (the board, **Add a note…**, the suggestions), that tab stays in front too. See [Suggestions](suggestions.md#each-row).
 
 ### Ideas the supervisor has by itself
 
@@ -660,7 +714,7 @@ Normally every session, message and control the supervisor proposes waits for yo
 
 ## The project logo
 
-The **Logo** card sets the image shown wherever the project appears:
+Click the logo at the left of the project page's header. Its panel sets the image shown wherever the project appears:
 
 - **Find a logo** looks through the project for images that could be its logo. Pick one to set it.
 - **Choose file…** uses a PNG, JPEG, SVG or ICNS file of 1 MB at most.

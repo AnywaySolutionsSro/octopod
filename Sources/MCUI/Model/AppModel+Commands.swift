@@ -255,6 +255,7 @@ extension AppModel {
         case .memory(let row): takeMemory(row: row)
         case .feed(let row, let project):
             guard let feed = project ? projectFeed : suggestions else { return }
+            if project { selectProjectTab(.overview) }
             row.map(feed.select)
             feed.takeKeyboard()
         }

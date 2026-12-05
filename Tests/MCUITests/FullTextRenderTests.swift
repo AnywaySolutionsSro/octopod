@@ -359,13 +359,15 @@ struct CardTextLayoutTests {
         #expect(slow.slowUntil.count < 10 && slow.verdicts.isEmpty)
     }
 
-    /// The narrowest window still gives the supervisor column, the panel and the dock room
-    /// for the narrowest card, so a card is never laid out narrower than it is measured.
+    /// The narrowest window still gives a project page's tabs and its Thread, the panel and
+    /// the dock room for the narrowest card, so a card is never laid out narrower than it is
+    /// measured.
     @Test func everySurfaceHasRoomForTheNarrowestCard() {
         let window: CGFloat = 960
-        let column = window - Metrics.sidebarWidth - 2 * Metrics.windowInset - 2 * Metrics.contentInset
-            - ProjectPage.leftWidth - Metrics.lg
-        #expect(column >= CardTextLayout.minColumnWidth)
+        let content: CGFloat = window - Metrics.sidebarWidth - 2 * Metrics.windowInset - 2 * Metrics.contentInset
+        let tabs: CGFloat = content - ProjectPage.threadWidth - Metrics.lg
+        #expect(tabs >= CardTextLayout.minColumnWidth)
+        #expect(ProjectPage.threadWidth >= CardTextLayout.minColumnWidth)
         #expect(SupervisorPanelOverlay.width >= CardTextLayout.minPanelWidth)
         #expect(HomeLayout.dockWidth >= CardTextLayout.minPanelWidth)
         #expect(CardTextLayout.minTextWidth == CardTextLayout.minCardWidth - 52)

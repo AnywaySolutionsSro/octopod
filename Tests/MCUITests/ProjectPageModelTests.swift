@@ -410,11 +410,14 @@ struct ProjectPageModelTests {
         #expect(!model.handle(KeyInput(key: KeyEquivalent.escape.character, modifiers: [])))
     }
 
-    @Test func commandDigitsLeaveThePage() {
+    /// PRJ2: on the page ⌘1–⌘6 are its tabs; ⌘0 still leaves for Home.
+    @Test func commandDigitsSwitchTabsAndCommandZeroLeaves() {
         let model = opened()
         #expect(model.handle(key("2", .command)))
+        #expect(model.isShowingProject && model.projectPage?.tab == .sessions)
+        #expect(model.handle(key("0", .command)))
         #expect(!model.isShowingProject)
-        #expect(model.selection.area == .sessions)
+        #expect(model.selection.area == .home)
     }
 
     @Test func pIsInTheKeyMap() {

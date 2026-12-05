@@ -61,12 +61,12 @@ struct ProjectLogoViewTests {
                     ProjectLogoCard(model: searching, page: searching.projectPage!)
                     ProjectLogoCard(model: offline, page: offline.projectPage!)
                 }
-                .frame(width: ProjectPage.leftWidth)
+                .frame(width: ProjectLogoButton.panelWidth)
                 VStack(spacing: 12) {
                     ProjectLogoCard(model: found, page: found.projectPage!)
                     ProjectLogoCard(model: nothing, page: nothing.projectPage!)
                 }
-                .frame(width: ProjectPage.leftWidth)
+                .frame(width: ProjectLogoButton.panelWidth)
             }
         }
         assertAppearances(of: view, size: CGSize(width: 840, height: 520), named: "logo-card")

@@ -262,12 +262,14 @@ struct StartFromSupervisorSnapshotTests {
 
     @Test func ideaCardPickerAndProposalCard() {
         let model = Models.projectPage(state: F.state(ideas: [F.ideas[0]], thread: F.threadWithProposal))
+        model.selectProjectTab(.ideas)
         model.openStartPicker(.idea(Fixtures.id(101)))
         assertAppearances(of: ProjectPageSnapshotTests.window(model), size: SnapshotSize.window, named: "project-start-picker")
     }
 
     @Test func proposalCardPickerAndAStartedIdea() {
         let model = Models.projectPage(state: F.state(ideas: [F.ideas[2]], thread: F.threadWithProposal))
+        model.selectProjectTab(.ideas)
         model.startShown(.idea(Fixtures.id(103)), mode: .rules)
         model.openStartPicker(.message(Fixtures.id(202)))
         assertAppearances(of: ProjectPageSnapshotTests.window(model), size: SnapshotSize.window, named: "project-proposal-picker")

@@ -205,12 +205,15 @@ public enum KeyIntent: Hashable, Sendable {
     /// ⇧ with an arrow extends the selection, ⌘A selects every cell, ⌘C copies the selection,
     /// Return sorts by the selected cell's column.
     case moveLeft, moveRight, extendUp, extendDown, extendLeft, extendRight, selectAllCells, copySelection, sortColumn
+    /// ⌘1–⌘6 on a project page: its Overview, Sessions, Goals, Ideas, Notes or Git tab (in
+    /// place of the areas' ⌘1–⌘5 while the page is shown).
+    case projectTab(ProjectTab)
 
     /// The window's own shortcuts: the only intents a ⌘ chord may run while a text field
     /// has the keyboard. Never a decision.
     var isWindowShortcut: Bool {
         switch self {
-        case .newSession, .focusSearch, .showArea, .showShortcuts: true
+        case .newSession, .focusSearch, .showArea, .showShortcuts, .projectTab: true
         default: false
         }
     }
@@ -234,6 +237,7 @@ public enum KeyIntent: Hashable, Sendable {
         .addMcpServer, .editMcpServer, .removeMcpServer, .signInMcpServer, .refreshMcpServers, .switchMcpAgent, .toggleMcpUse,
         .moveLeft, .moveRight, .extendUp, .extendDown, .extendLeft, .extendRight, .selectAllCells, .copySelection, .sortColumn,
     ] + AppArea.allCases.map(KeyIntent.showArea) + (0..<sessionKeys).map(KeyIntent.session)
+        + ProjectTab.allCases.map(KeyIntent.projectTab)
 }
 
 /// A key's meaning on a list with nothing open: what `KeyRouter` answers for the sidebar's

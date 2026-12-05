@@ -237,7 +237,7 @@ struct GitPanelTests {
         #expect(git.preview == nil)
         model.apply(.gitActionPreview(GitFixtures.preview))
         sheet.run()
-        ProjectGitCard(model: git, projectPath: "/p").open()
+        ProjectGitChip(model: model, projectPath: "/p").open()
         #expect(git.sheet?.target == .project(path: "/p"))
         GitChip(model: git, info: info, projectPath: "/p").toggle()
         #expect(sent.all == [
@@ -294,8 +294,8 @@ struct GitPanelTests {
                 GitChip(model: model.git, info: GitFixtures.info(), projectPath: "/p")
                 GitChip(model: model.git, info: GitFixtures.info(checks: [], worktree: nil), projectPath: "/p")
                 GitChip(model: model.git, info: GitFixtures.info(branch: nil, problem: "fatal: not a git repository"), projectPath: "/p")
-                ProjectGitCard(model: model.git, projectPath: "/Users/me/code/gallery").frame(width: 360)
-                ProjectGitCard(model: model.git, projectPath: "/Users/me/code/unread").frame(width: 360)
+                ProjectGitChip(model: model, projectPath: "/Users/me/code/gallery")
+                ProjectGitChip(model: model, projectPath: "/Users/me/code/unread")
             }
         }
         model.apply(.gitInfo(GitFixtures.info(GitFixtures.project, branch: "main")))

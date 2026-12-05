@@ -110,15 +110,19 @@ public struct AppCommands: Commands {
             Button("Home", action: actions.showHome)
                 .keyboardShortcut("0")
             Button("Inbox", action: actions.showInbox)
-                .keyboardShortcut("1")
+                .keyboardShortcut(actions.areaShortcut("1"))
             Button("Sessions", action: actions.showSessions)
-                .keyboardShortcut("2")
+                .keyboardShortcut(actions.areaShortcut("2"))
             Button("Decided for You", action: actions.showDecided)
-                .keyboardShortcut("3")
+                .keyboardShortcut(actions.areaShortcut("3"))
             Button("Supervisor", action: actions.showSupervisor)
-                .keyboardShortcut("4")
+                .keyboardShortcut(actions.areaShortcut("4"))
             Button("Dashboard", action: actions.showDashboard)
-                .keyboardShortcut("5")
+                .keyboardShortcut(actions.areaShortcut("5"))
+            if actions.showsProjectPage {
+                Divider()
+                ForEach(actions.projectTabs, content: projectTabItem)
+            }
             Divider()
             Button("Command Palette…", action: actions.openPalette)
                 .keyboardShortcut("k")
@@ -184,6 +188,13 @@ public struct AppCommands: Commands {
                 .keyboardShortcut("l", modifiers: [.control, .command])
                 .disabled(!actions.canLock)
         }
+    }
+
+    /// A project page's tab in the Go menu, with its ⌘-digit (the page's tabs take ⌘1–⌘6 while
+    /// it is shown).
+    func projectTabItem(_ tab: ProjectTab) -> some View {
+        Button("Project: " + tab.title, action: actions.projectTab(tab))
+            .keyboardShortcut(KeyEquivalent(tab.key.key))
     }
 
     /// "Session n" in Go to Session: ⌥⌘n opens the nth session of the sidebar (`index`
@@ -256,6 +267,26 @@ struct CommandActions {
     }
 
     func showShortcuts() { perform(.showShortcuts) }
+
+    /// A project page is shown: its tabs own ⌘1–⌘6 (`ShortcutCatalog.projectTabs`).
+    var showsProjectPage: Bool {
+        isRunning && shell.model.isShowingProject
+    }
+
+    /// The tabs the shown page offers.
+    var projectTabs: [ProjectTab] {
+        shell.model.projectTabs
+    }
+
+    /// An area's ⌘-digit, or none while a project page's tab takes that key.
+    func areaShortcut(_ key: Character) -> KeyboardShortcut? {
+        let input = KeyInput(key: key, modifiers: .command)
+        return showsProjectPage && ShortcutCatalog.projectTabs.contains { $0.keys == input } ? nil : KeyboardShortcut(KeyEquivalent(key))
+    }
+
+    func projectTab(_ tab: ProjectTab) -> () -> Void {
+        { perform(.projectTab(tab)) }
+    }
 
     /// The shown session runs an older build than the one installed, and is idle.
     var canRestartSession: Bool {

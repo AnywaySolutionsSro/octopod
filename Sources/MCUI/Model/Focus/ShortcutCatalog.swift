@@ -30,6 +30,9 @@ public struct Shortcut: Equatable, Identifiable, Sendable {
         /// The full table view: its keys are its view's own (`TableViewerModel`), read from
         /// these rows.
         case tableViewer
+        /// A project page's tabs: ⌘1–⌘6 while the page is shown, in place of the areas' keys
+        /// (`AppModel.projectTabIntent(for:)`, and the Go menu).
+        case projectPage
     }
 
     public init(
@@ -60,7 +63,19 @@ public enum ShortcutCatalog {
     private static let tabKey = KeyEquivalent.tab.character
 
     public static let all: [Shortcut] = anywhere + session + composer + list + approvalCard + transient + assistant + grants + suggestions
-        + mcp + tableView + appLock
+        + mcp + tableView + appLock + projectTabs
+
+    /// A project page's tabs (layout B), ⌘1 for Overview to ⌘6 for Git.
+    static let projectTabs: [Shortcut] = ProjectTab.allCases.map { tab in
+        Shortcut("project-tab-\(tab.title.lowercased())", tab.key, tab.title + " tab", .projectTab(tab), .projectPage)
+    }
+
+    /// The overlay's rows on a project page: the tabs' keys stand in for the areas' keys they
+    /// take over while the page is shown.
+    static func onProjectPage(_ rows: [Shortcut]) -> [Shortcut] {
+        let taken = Set(projectTabs.map(\.keys))
+        return rows.filter { $0.scope != .anywhere || !taken.contains($0.keys) } + projectTabs
+    }
 
     /// The MCP servers sheet (a project's page, Settings › Agents, a session's MCP panel).
     static let mcp: [Shortcut] = [

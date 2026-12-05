@@ -24,7 +24,9 @@ struct ShortcutCatalogTests {
             shortcut.intent == .pagePrevious || shortcut.intent == .pageNext ? .transient(.shortcuts) : .transient(.rewind)
         // The Supervisor's keys are routed by `AssistantKeys`, the feed's by `SuggestionKey`
         // (both checked below), not by focus.
-        case .thread, .proposalCard, .board, .briefSheet, .palette, .memory, .noteEditor, .suggestions, .mcpServers, .tableViewer: .sidebar
+        // A project page's tabs are routed by the model while the page shows (checked below).
+        case .thread, .proposalCard, .board, .briefSheet, .palette, .memory, .noteEditor, .suggestions, .mcpServers, .tableViewer,
+             .projectPage: .sidebar
         }
     }
 
@@ -61,7 +63,11 @@ struct ShortcutCatalogTests {
         for shortcut in ShortcutCatalog.all where shortcut.scope == .suggestions {
             #expect(SuggestionKey(shortcut.keys)?.intent ?? (shortcut.keys == .escape ? .cancel : nil) == shortcut.intent, "\(shortcut.id)")
         }
-        for shortcut in ShortcutCatalog.all where !assistant.contains(shortcut.scope) && shortcut.scope != .suggestions {
+        // A project page's tabs: the model routes them while the page is shown.
+        for shortcut in ShortcutCatalog.all where shortcut.scope == .projectPage {
+            #expect(ShortcutCatalog.intent(for: shortcut.keys, in: [.projectPage]) == shortcut.intent, "\(shortcut.id)")
+        }
+        for shortcut in ShortcutCatalog.all where !assistant.contains(shortcut.scope) && ![.suggestions, .projectPage].contains(shortcut.scope) {
             // The press before the last one of a double press did nothing, just now.
             let lastEscape = shortcut.taps > 1 ? now - 0.1 : nil
             let routed = KeyRouter.intent(

@@ -7,7 +7,7 @@ Nothing here acts by itself. Every update, every dismissal and every mute is you
 ## Where you see them
 
 - **Home** has a **Suggestions** card under **Usage**. It lists everything, urgent first, then soon, then the oldest. It shows at most 50; under them, "12 more, shown as you clear these" counts the rest. With nothing to suggest it says "Nothing to suggest right now."
-- **A project page** shows its own **Suggestions** above **Ideas**, only when it has any: problems in that project's agent setup. The project's ideas stay in **Ideas**.
+- **A project page** shows its own **Suggestions** in **Needs you** on its **Overview** tab, only when it has any: problems in that project's agent setup. The project's ideas stay in the **Ideas** tab.
 - **The Supervisor page** shows the same list as Home in its right column (see [The Supervisor page](project-page-and-supervisor.md#the-supervisor-page)). On a narrow window it is hidden; **Suggestions** or ⌃⌘U shows it over the thread.
 - **The sidebar** shows the number on **Home**, as a quiet count.
 
@@ -29,7 +29,7 @@ The row's button sits on the title's line when the row is wide (Home on a wide w
 | **Open Software Update** (macOS) | Opens Software Update on the Studio. Nothing is installed. |
 | **Review Clean-up** (disk, clean-up) | Goes to Home's **Housekeeping** card. Nothing is removed until you confirm there. |
 | **Open Doctor** (a setup problem) | Opens the supervisor panel in Doctor mode with a first message about the problem. You send it. |
-| **Open Idea** | Opens the idea's project page with that idea in view: its card is outlined, its rationale shows in full, and the keyboard is on it, so `s` opens the start picker (once its prompt is shown in full, see [Ideas](project-page-and-supervisor.md#ideas)). If the page is still loading its ideas, the idea shows as soon as they arrive; if you have moved to another field or list meanwhile, the keyboard stays there. If the idea is gone (dismissed, for example), "That idea is no longer on the project page." says so. If the supervisor isn't set up, "The supervisor isn’t set up, so its ideas can’t be shown." If the ideas don't arrive within 20 seconds, "The project’s ideas did not load, so the idea could not be shown." |
+| **Open Idea** | Opens the idea's project page on its **Ideas** tab with that idea in view: its card is outlined, its rationale shows in full, and the keyboard is on it, so `s` opens the start picker (once its prompt is shown in full, see [Ideas](project-page-and-supervisor.md#ideas)). If the page is still loading its ideas, the idea shows as soon as they arrive; if you have moved to another field or list meanwhile, the keyboard stays there. If the idea is gone (dismissed, for example), "That idea is no longer on the project page." says so. If the supervisor isn't set up, "The supervisor isn’t set up, so its ideas can’t be shown." If the ideas don't arrive within 20 seconds, "The project’s ideas did not load, so the idea could not be shown." |
 
 A warning such as "Codex 0.180 is not supported by this Octopod" has no button.
 

@@ -9,7 +9,7 @@ struct NoGitTag: View {
     }
 }
 
-/// In place of the Git card on a project page whose folder has no git.
+/// The Git tab of a project page whose folder has no git.
 struct NoGitCard: View {
     static let reason = "Not a git repository: the Git panel, Review changes and separate worktrees need one."
 

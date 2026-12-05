@@ -208,8 +208,10 @@ extension AppModel {
         return true
     }
 
-    /// The board takes the keyboard (a click on it), on `row` when given.
+    /// The board takes the keyboard (a click on it), on `row` when given. On a project page
+    /// its Goals tab comes forward, so the keyboard never lands on a board out of sight.
     public func takeBoard(row: UUID? = nil) {
+        selectProjectTab(.goals)
         if let row { board.select(row) }
         board.hasKeyboard = true
     }

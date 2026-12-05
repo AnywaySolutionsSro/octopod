@@ -37,8 +37,15 @@ public final class ProjectPageStore {
     /// next state, or its error for `addSupervisorNote`, clears them.
     public private(set) var savingNotes: Set<String> = []
 
+    /// The tab shown (layout B); a page opens on Overview.
+    public internal(set) var tab: ProjectTab = .overview
     /// The thread composer's text.
     public var draft = ""
+    /// "Add a note…"'s text, kept while the tabs change (the field is on Overview and Notes).
+    public var noteDraft = ""
+    /// A one-shot request for the note field to take the keyboard (`focusNoteField`): the
+    /// field consumes it as it acts on it, so a field drawn again later takes nothing.
+    public internal(set) var noteFieldWantsKeyboard = false
     /// The idea the next message is about ("Discuss"), if any.
     public internal(set) var discussingIdeaId: UUID?
     /// Ideas dismissed here and not yet confirmed by the host, with whether each was under
@@ -88,6 +95,9 @@ public final class ProjectPageStore {
     /// Something else holds the keyboard now (a text input, a list on the page): an idea
     /// shown later than the click then leaves it there.
     @ObservationIgnored var keyboardIsTaken: (@MainActor () -> Bool)?
+    /// Something inside the tabs holds the keyboard (the board, the feed, an idea card, the
+    /// note field): an idea shown later than the click then leaves the tab as it is.
+    @ObservationIgnored var tabKeyboardIsTaken: (@MainActor () -> Bool)?
 
     init(projectPath: String, name: String, budget: SupervisorBudget?) {
         self.projectPath = projectPath

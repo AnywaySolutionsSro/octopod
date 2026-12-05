@@ -419,6 +419,8 @@ extension AppModel {
     /// The key's intent where focus is now. An Escape that does nothing is remembered: a
     /// second one within `KeyRouter.doubleEscape` is Esc Esc.
     private func routed(_ input: KeyInput) -> KeyIntent? {
+        // On a project page ⌘1–⌘6 are its tabs, not the areas.
+        if let tab = projectTabIntent(for: input) { return tab }
         let now = clock()
         let intent = KeyRouter.intent(
             for: input, focus: focus.current, context: keyContext, lastEscapeAt: focusClock.lastEscapeAt, now: now)
@@ -482,6 +484,7 @@ extension AppModel {
         case .newSession: beginNewSession()
         case .focusSearch: requestSearchFocus()
         case .showArea(let area): show(area)
+        case .projectTab(let tab): return selectProjectTabByKey(tab)
         case .openProject: return openSelectedProject()
         // What is left is `r` and `o`/Return: they act on what is selected.
         default:
