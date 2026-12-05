@@ -1,3 +1,4 @@
+import MCProtocol
 import SwiftUI
 
 /// The tabs of a project page (layout B): Overview, Sessions, Goals, Ideas, Notes and Git.
@@ -31,13 +32,21 @@ public enum ProjectTab: Int, CaseIterable, Hashable, Sendable, Identifiable {
 
 extension ProjectPageStore {
     /// Shows `tab`. Nothing else moves: the caller says where the keyboard goes.
+    /// A request for the note field that was not used goes with the tab it was made for.
     func select(_ tab: ProjectTab) {
         self.tab = tab
+        noteFieldWantsKeyboard = false
     }
 
-    /// The note field takes the keyboard when it is drawn (⌘5).
+    /// "Add a note…" is drawn: the project has fewer than its twenty notes.
+    var noteFieldShows: Bool {
+        noteCount < SupervisorNoteLimits.maxNotes
+    }
+
+    /// The note field takes the keyboard when it is drawn (⌘5); never while it is not, so the
+    /// request can't outlive it and take the keyboard later unasked.
     func focusNoteField() {
-        noteFieldWantsKeyboard = true
+        noteFieldWantsKeyboard = noteFieldShows
     }
 
     /// The field acted on the request.

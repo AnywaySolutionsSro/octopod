@@ -108,15 +108,19 @@ struct ProjectGitChip: View {
 
     var body: some View {
         if model.isGitProject(projectPath) {
+            let info = model.git.info[.project(path: projectPath)]
             Button(action: open) {
                 HStack(spacing: Metrics.xs + 1) {
                     Image(systemName: "arrow.triangle.branch")
                         .font(.system(size: 10, weight: .bold))
-                    Text(verbatim: Self.label(model.git.info[.project(path: projectPath)]))
+                    Text(verbatim: Self.label(info))
                         .font(Typography.small.weight(.semibold))
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .frame(maxWidth: 220)
+                    if let pr = info?.pullRequest {
+                        Chip(text: Self.pullRequest(pr), tone: GitStyle.tone(pr.state)).fixedSize()
+                    }
                 }
                 .foregroundStyle(Palette.textSecondary)
                 .padding(.horizontal, Metrics.sm + 2)
@@ -133,11 +137,14 @@ struct ProjectGitChip: View {
         }
     }
 
-    /// "main · PR #41", or "Git" until the host has answered.
+    /// The branch ("main"), or "Git" until the host has answered.
     static func label(_ info: GitInfo?) -> String {
-        guard let info else { return "Git" }
-        let branch = GitStyle.branchLabel(info)
-        return info.pullRequest.map { branch + " · PR #\($0.number)" } ?? branch
+        info.map(GitStyle.branchLabel) ?? "Git"
+    }
+
+    /// The pull request and its state, toned as its state: "#41 Open", "#41 Merged", "#41 Draft".
+    static func pullRequest(_ pr: PullRequestInfo) -> String {
+        "#\(pr.number) " + GitStyle.label(pr.state)
     }
 
     func open() {
