@@ -1,0 +1,53 @@
+import SwiftUI
+
+/// The tabs of a project page (layout B): Overview, Sessions, Goals, Ideas, Notes and Git.
+/// ⌘1–⌘6 switch them while the page is shown (`ShortcutCatalog.projectTabs`).
+public enum ProjectTab: Int, CaseIterable, Hashable, Sendable, Identifiable {
+    case overview, sessions, goals, ideas, notes, git
+
+    public var id: Int { rawValue }
+
+    public var title: String {
+        switch self {
+        case .overview: "Overview"
+        case .sessions: "Sessions"
+        case .goals: "Goals"
+        case .ideas: "Ideas"
+        case .notes: "Notes"
+        case .git: "Git"
+        }
+    }
+
+    /// ⌘1 for Overview … ⌘6 for Git.
+    public var key: KeyInput {
+        KeyInput(key: Character("\(rawValue + 1)"), modifiers: .command)
+    }
+
+    /// The tab needs the supervisor: until it is set up it says so instead.
+    var needsSupervisor: Bool {
+        self == .goals || self == .ideas || self == .notes
+    }
+}
+
+extension ProjectPageStore {
+    /// Shows `tab`. Nothing else moves: the caller says where the keyboard goes.
+    func select(_ tab: ProjectTab) {
+        self.tab = tab
+    }
+
+    /// The note field takes the keyboard when it is drawn (⌘5).
+    func focusNoteField() {
+        noteFieldWantsKeyboard = true
+    }
+
+    /// The field acted on the request.
+    func noteFieldTookKeyboard() {
+        noteFieldWantsKeyboard = false
+    }
+
+    /// The first idea's card takes the keyboard (⌘4): a one-shot request, as "Open Idea" makes.
+    func requestKeyboardOnFirstIdea() {
+        revealToken &+= 1
+        keyboardRequest = ideas.first.map { KeyboardRequest(ideaId: $0.id, token: revealToken) }
+    }
+}

@@ -3,7 +3,8 @@ import UniformTypeIdentifiers
 
 /// The project's logo and the ways to set it: "Find a logo" (the host looks through the
 /// repository and shows what it found, to pick from), "Choose file…" and "Remove". Nothing
-/// here needs the supervisor or its key.
+/// here needs the supervisor or its key. It opens from the header's logo
+/// (`ProjectLogoButton`), which also holds the file picker.
 struct ProjectLogoCard: View {
     let model: AppModel
     let page: ProjectPageStore
@@ -11,7 +12,6 @@ struct ProjectLogoCard: View {
     static let fileTypes: [UTType] = [.png, .jpeg, .svg, .icns]
 
     var body: some View {
-        @Bindable var logos = model.logos
         VStack(alignment: .leading, spacing: Metrics.md) {
             HStack(spacing: Metrics.md) {
                 ProjectBadge(logos: model.logos, projectPath: page.projectPath, name: page.name, size: 40)
@@ -50,7 +50,6 @@ struct ProjectLogoCard: View {
         }
         .padding(Metrics.lg)
         .flatLayer(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
-        .fileImporter(isPresented: $logos.isPickingFile, allowedContentTypes: Self.fileTypes, onCompletion: model.logoFilePicked)
     }
 
     static func caption(hasLogo: Bool) -> String {

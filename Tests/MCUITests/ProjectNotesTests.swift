@@ -158,8 +158,10 @@ import Testing
 
     @Test func theFieldSendsItsTrimmedText() throws {
         let page = try #require(model.projectPage)
-        NoteField(model: model, page: page, text: "  Fridays only  ").submit()
+        page.noteDraft = "  Fridays only  "
+        NoteField(model: model, page: page).submit()
         #expect(sent.all == [.addSupervisorNote(projectPath: F.path, text: "Fridays only")])
+        #expect(page.noteDraft.isEmpty, "the field empties once the note is sent")
     }
 
     @Test func aDoubleClickSendsOnceUntilTheHostAnswers() throws {
@@ -209,7 +211,7 @@ import Testing
     }
 }
 
-/// The notes list above the ideas, and the card's three endings.
+/// The Notes tab's list, and the card's three endings.
 @MainActor
 @Suite(.serialized, .snapshots(record: .missing), .timeLimit(.minutes(15)))
 struct ProjectNotesSnapshotTests {

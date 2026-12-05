@@ -108,6 +108,7 @@ struct ProposalStartSnapshotTests {
 
     @Test func startedRunningEndedAndStartableCards() {
         let model = Models.projectPage(state: F.state(ideas: F.startedIdeas, thread: F.startedThread))
+        model.selectProjectTab(.ideas)
         assertAppearances(of: ProjectPageSnapshotTests.window(model), size: SnapshotSize.window, named: "project-proposal-starts")
     }
 

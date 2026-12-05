@@ -58,6 +58,7 @@ extension AppModel {
             let page = ProjectPageStore(projectPath: path, name: name, budget: supervisorBudget)
             page.onRevealFailed = { [weak self] note in self?.showToast(.info, note) }
             page.keyboardIsTaken = { [weak self] in self?.pageKeyboardIsTaken == true }
+            page.tabKeyboardIsTaken = { [weak self] in self?.tabKeyboardIsTaken == true }
             return page
         }
         if let path = selection.projectPath {

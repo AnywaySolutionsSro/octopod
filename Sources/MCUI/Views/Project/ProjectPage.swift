@@ -1,249 +1,181 @@
 import MCProtocol
 import SwiftUI
 
-/// A project's page: its sessions and the supervisor's summary on the left, the
-/// supervisor's ideas and the discussion thread on the right. Drawn on flat layers.
+/// A project's page, layout B: the header strip on top; below it the tabs (Overview,
+/// Sessions, Goals, Ideas, Notes, Git) on the left and the Thread with the supervisor always
+/// docked on the right. Drawn on flat layers.
 struct ProjectPage: View {
     let model: AppModel
     let page: ProjectPageStore
     /// The host runs on this Mac (artifacts are revealed, not downloaded).
     let isLocal: Bool
 
-    static let leftWidth: CGFloat = 380
+    /// The docked Thread's width. The tabs keep at least `CardTextLayout.minColumnWidth`, the
+    /// width an idea card's text is measured at, even in the narrowest window.
+    static let threadWidth: CGFloat = 380
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.xl) {
+        VStack(alignment: .leading, spacing: Metrics.lg) {
             ProjectHeader(model: model, page: page)
             HStack(alignment: .top, spacing: Metrics.lg) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Metrics.lg) {
-                        ProjectLogoCard(model: model, page: page)
-                        if model.isGitProject(page.projectPath) {
-                            ProjectGitCard(model: model.git, projectPath: page.projectPath)
-                        } else {
-                            NoGitCard()
-                        }
-                        ProjectSessionsSection(model: model, isLocal: isLocal)
-                        ProjectSummaryCard(model: model, page: page)
-                    }
+                VStack(alignment: .leading, spacing: Metrics.md) {
+                    ProjectTabBar(model: model, page: page)
+                    ProjectTabContent(model: model, page: page, isLocal: isLocal)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
-                .scrollIndicators(.never)
-                .frame(width: Self.leftWidth)
-                ProjectSupervisorColumn(model: model, page: page)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(minWidth: CardTextLayout.minColumnWidth, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                ProjectThreadColumn(model: model, page: page)
+                    .frame(width: Self.threadWidth)
+                    .frame(maxHeight: .infinity)
             }
         }
         .padding(Metrics.contentInset)
+        .background { ProjectBoardKeeper(model: model, projectPath: page.projectPath) }
     }
 }
 
-/// Name, path and the supervisor's state, with a way back.
-struct ProjectHeader: View {
+/// The tab bar: each tab with its count, the shown one underlined with its key. A click
+/// shows a tab; ⌘1–⌘6 also move the keyboard into it (`AppModel.selectProjectTabByKey`).
+struct ProjectTabBar: View {
     let model: AppModel
     let page: ProjectPageStore
 
     var body: some View {
-        HStack(alignment: .top, spacing: Metrics.lg) {
-            ProjectBadge(logos: model.logos, projectPath: page.projectPath, name: page.name, size: 48)
-            VStack(alignment: .leading, spacing: Metrics.xs) {
-                Text(verbatim: page.name)
-                    .font(Typography.display)
-                    .foregroundStyle(Palette.textPrimary)
-                    .lineLimit(1)
-                Text(verbatim: page.displayPath)
-                    .font(Typography.monoSmall)
-                    .foregroundStyle(Palette.textSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+        HStack(spacing: Metrics.lg) {
+            ForEach(model.projectTabs) { tab in
+                ProjectTabButton(model: model, tab: tab, count: Self.count(tab, model: model, page: page), isSelected: page.tab == tab)
             }
-            Spacer(minLength: Metrics.lg)
-            if let budget = page.budget {
-                BudgetPill(budget: budget)
-            }
-            ProjectPortsButton(ports: model.ports, sessionIds: model.projectPageSessions.map(\.id))
-            Button(action: mcpServers) {
-                PillLabel(title: "MCP servers", symbol: "server.rack", key: nil)
-            }
-            .buttonStyle(PillStyle(kind: .outline))
-            .fixedSize()
-            .disabled(model.mcpServersUnavailable != nil)
-            .help(model.mcpServersUnavailable ?? "Add, edit, remove and sign in to this project's MCP servers")
-            Button(action: close) {
-                PillLabel(title: "Back", symbol: "chevron.left", key: "esc")
-            }
-            .buttonStyle(PillStyle(kind: .outline))
-            .help("Leave the project page (Escape)")
+            Spacer(minLength: 0)
         }
-    }
-
-    func close() {
-        model.closeProjectPage()
-    }
-
-    func mcpServers() {
-        model.openMcpServers(projectPath: page.projectPath)
-    }
-}
-
-/// "Supervisor · Active", "Limited · $162 of $200", "Stopped", or "Not configured" with a
-/// way into Settings. The reason is the tooltip.
-struct BudgetPill: View {
-    let budget: BudgetPillModel
-
-    var body: some View {
-        HStack(spacing: Metrics.sm) {
-            Chip(text: "Supervisor · " + budget.label, tone: Self.tone(budget.tone))
-                .help(budget.reason)
-            if budget.state == .notConfigured {
-                SettingsLink {
-                    Text("Set up in Settings")
-                        .font(Typography.small.weight(.semibold))
-                        .foregroundStyle(Palette.accent)
-                }
-                .buttonStyle(.plain)
-            }
+        .padding(.horizontal, Metrics.xs)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Palette.stroke).frame(height: 1)
         }
-        .frame(height: Metrics.pillHeight)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Project tabs")
     }
 
-    static func tone(_ tone: BudgetPillModel.Tone) -> ChipTone {
-        switch tone {
-        case .success: .success
-        case .warning: .signal
-        case .neutral: .neutral
-        case .danger: .danger
+    /// What a tab counts: sessions, open goals, ideas, notes ("3/20"); nothing for Overview
+    /// and Git, nor for the supervisor's tabs until it is set up and has loaded.
+    static func count(_ tab: ProjectTab, model: AppModel, page: ProjectPageStore) -> String? {
+        let supervisorReady = page.hasLoaded && !page.isNotConfigured
+        switch tab {
+        case .overview, .git: return nil
+        case .sessions: return "\(model.projectPageSessions.count)"
+        case .goals:
+            guard supervisorReady, model.board.hasLoaded else { return nil }
+            return "\(model.board.shownGoals.filter { GoalBoardStore.isOpen($0.goal) }.count)"
+        case .ideas: return supervisorReady ? "\(page.ideas.count)" : nil
+        case .notes: return supervisorReady ? "\(page.noteCount)/\(SupervisorNoteLimits.maxNotes)" : nil
         }
     }
 }
 
-/// The dev servers of the project's sessions, once it has any session.
-struct ProjectPortsButton: View {
-    let ports: PortsModel
-    let sessionIds: [String]
-
-    var body: some View {
-        if !sessionIds.isEmpty {
-            // A new button per set of sessions, so what it watches follows them.
-            PortsButton(ports: ports, sessionIds: sessionIds)
-                .id(sessionIds)
-                .fixedSize()
-        }
-    }
-}
-
-/// The project's sessions: the board's rows, `j`/`k` to move, Open (or `o`) to watch one.
-struct ProjectSessionsSection: View {
+/// One tab: its title and count, underlined while shown, with its key beside it then.
+struct ProjectTabButton: View {
     let model: AppModel
-    let isLocal: Bool
-
-    var body: some View {
-        let rows = model.projectPageSessions
-        VStack(alignment: .leading, spacing: Metrics.xs) {
-            SectionLabel(title: "Sessions")
-                .padding(.horizontal, Metrics.md)
-                .padding(.bottom, Metrics.xs)
-            if rows.isEmpty {
-                Text("No sessions in this project. Start one with New session (⌘N).")
-                    .font(Typography.secondary)
-                    .foregroundStyle(Palette.textSecondary)
-                    .padding(Metrics.md)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            ForEach(rows) { row in
-                ProjectSessionRow(model: model, row: row, isSelected: row.id == model.selection.sessionId, isLocal: isLocal)
-            }
-        }
-        .padding(Metrics.sm)
-        .flatLayer(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
-    }
-}
-
-/// A session row with an Open button beside it, and its changes and artifacts below.
-struct ProjectSessionRow: View {
-    let model: AppModel
-    let row: SessionRowModel
+    let tab: ProjectTab
+    let count: String?
     let isSelected: Bool
+
+    var body: some View {
+        Button(action: select) {
+            HStack(spacing: Metrics.xs + 2) {
+                Text(verbatim: tab.title)
+                    .font(Typography.bodyEmphasis)
+                    .foregroundStyle(isSelected ? Palette.textPrimary : Palette.textSecondary)
+                if let count {
+                    Text(verbatim: count)
+                        .font(Typography.numeric)
+                        .foregroundStyle(Palette.textTertiary)
+                }
+                if isSelected {
+                    KeyCap(label: tab.key.display)
+                }
+            }
+            .padding(.vertical, Metrics.sm + 2)
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(isSelected ? Palette.accent : .clear)
+                    .frame(height: 2)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(tab.title + " (" + tab.key.display + ")")
+        .accessibilityLabel(Text(verbatim: Self.accessibilityLabel(tab, count: count)))
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    }
+
+    /// A click: the tab shows (`AppModel.selectProjectTab`).
+    func select() {
+        model.selectProjectTab(tab)
+    }
+
+    /// "Ideas, 4", for VoiceOver.
+    static func accessibilityLabel(_ tab: ProjectTab, count: String?) -> String {
+        count.map { tab.title + ", " + $0 } ?? tab.title
+    }
+}
+
+/// The shown tab's content. Goals, Ideas and Notes say the supervisor isn't set up until it is.
+struct ProjectTabContent: View {
+    let model: AppModel
+    let page: ProjectPageStore
     let isLocal: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.xs) {
-            HStack(spacing: Metrics.xs) {
-                SessionRow(model: model, row: row, isSelected: isSelected)
-                Button(action: open) {
-                    Text("Open")
-                }
-                .buttonStyle(PillStyle(kind: .quiet))
-                .help("Watch this session live")
+        if page.tab.needsSupervisor, page.isNotConfigured {
+            ProjectTabScroll { SupervisorNotConfiguredNote() }
+        } else {
+            switch page.tab {
+            case .overview: ProjectOverview(model: model, page: page, isLocal: isLocal)
+            case .sessions: ProjectTabScroll { ProjectSessionsSection(model: model, isLocal: isLocal) }
+            case .goals: ProjectTabScroll { BoardView(model: model, projectPath: page.projectPath) }
+            case .ideas: ProjectIdeasTab(model: model, page: page)
+            case .notes: ProjectTabScroll { ProjectNotes(model: model, page: page) }
+            case .git: ProjectTabScroll { ProjectGitTab(model: model, projectPath: page.projectPath) }
             }
-            HStack(spacing: Metrics.sm) {
-                ReviewChangesButton(model: model, sessionId: row.id)
-                ArtifactsButton(model: model, sessionId: row.id, projectName: row.projectName, isLocal: isLocal)
-            }
-            .padding(.leading, Metrics.md)
-            .padding(.bottom, Metrics.xs)
+        }
+    }
+}
+
+/// A tab's own scroll view.
+struct ProjectTabScroll<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ScrollView {
+            content
+                .padding(.horizontal, Metrics.xxs)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollIndicators(.never)
+    }
+}
+
+/// Keeps the project's goals coming while the page shows, whichever tab is in front: the
+/// Overview's progress and the Goals tab's count read them. Only with a host that serves the
+/// board.
+struct ProjectBoardKeeper: View {
+    let model: AppModel
+    let projectPath: String
+
+    var body: some View {
+        if model.hostServesAssistant {
+            Color.clear
+                .onAppear(perform: open)
+                .onDisappear(perform: model.closeBoard)
+                .onChange(of: projectPath, projectChanged)
         }
     }
 
     func open() {
-        model.openLiveView(sessionId: row.id)
-    }
-}
-
-/// The supervisor's summary of the project, as of a commit and a time, with Refresh.
-struct ProjectSummaryCard: View {
-    let model: AppModel
-    let page: ProjectPageStore
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.md) {
-            HStack(spacing: Metrics.sm) {
-                SectionLabel(title: "Summary")
-                Spacer(minLength: Metrics.sm)
-                if page.busy {
-                    ProgressView().controlSize(.small)
-                }
-                Button(action: refresh) {
-                    PillLabel(title: "Refresh", symbol: "arrow.clockwise", key: nil)
-                }
-                .buttonStyle(PillStyle(kind: .outline))
-                .disabled(!model.canRefreshProject)
-            }
-            content
-        }
-        .padding(Metrics.lg)
-        .flatLayer(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
+        model.openBoard(projectPath: projectPath)
     }
 
-    @ViewBuilder private var content: some View {
-        if let summary = page.summary {
-            Text(verbatim: Self.asOf(summary, now: model.now))
-                .font(Typography.small)
-                .foregroundStyle(Palette.textTertiary)
-            ProjectMarkdown(text: summary.body, font: Typography.secondary, color: Palette.textPrimary, rendersMarkdown: true)
-        } else {
-            Text(verbatim: Self.placeholder(page))
-                .font(Typography.secondary)
-                .foregroundStyle(Palette.textSecondary)
-        }
-    }
-
-    func refresh() {
-        model.refreshProjectSummary()
-    }
-
-    static func asOf(_ summary: SummaryCardModel, now: Date) -> String {
-        let age = Age.format(from: summary.generatedAt, to: now)
-        let when = age == "now" ? "just now" : age + " ago"
-        return summary.sha.map { "As of " + $0 + " · " + when } ?? "As of " + when
-    }
-
-    static func placeholder(_ page: ProjectPageStore) -> String {
-        if page.isNotConfigured {
-            return "The supervisor writes a summary of this project once it is set up."
-        }
-        if !page.hasLoaded {
-            return "Loading the supervisor’s summary…"
-        }
-        return page.busy ? "The supervisor is writing a summary…" : "No summary yet. Refresh asks the supervisor for one."
+    /// Another project's page in the same place: the board follows it.
+    func projectChanged(_ old: String, _ path: String) {
+        model.showBoard(projectPath: path)
     }
 }

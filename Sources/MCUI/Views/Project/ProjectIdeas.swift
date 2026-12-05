@@ -1,57 +1,36 @@
 import MCProtocol
 import SwiftUI
 
-/// The right column: the project's notes, its suggestions (only when it has any), its goals
-/// board (from a host that serves one), the supervisor's ideas, then the thread, with the
-/// composer below. Until the supervisor is set up it explains where to do that instead. It is never
-/// narrower than `CardTextLayout.minColumnWidth`, the width the cards' text is measured at.
-struct ProjectSupervisorColumn: View {
+/// The Ideas tab: the supervisor's ideas, newest first, with "Supervisor is working…" or why
+/// its last run failed beside the label. "Open Idea" brings this tab forward and scrolls the
+/// shown idea to the middle (`ProjectPageStore.scrollToken`). It is never narrower than
+/// `CardTextLayout.minColumnWidth`, the width the cards' text is measured at.
+struct ProjectIdeasTab: View {
     let model: AppModel
     let page: ProjectPageStore
 
     var body: some View {
-        content.frame(minWidth: CardTextLayout.minColumnWidth)
-    }
-
-    @ViewBuilder private var content: some View {
-        if page.isNotConfigured {
-            SupervisorNotConfigured()
-        } else {
-            VStack(spacing: Metrics.md) {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: Metrics.lg) {
-                            ProjectNotes(model: model, page: page)
-                            if let feed = model.projectFeed {
-                                SuggestionsFeed(model: model, store: feed, showsWhenEmpty: false)
-                            }
-                            if model.hostServesAssistant {
-                                BoardView(model: model, projectPath: page.projectPath)
-                            }
-                            ideasSection
-                            ProjectThreadView(model: model, page: page)
-                        }
-                        .padding(.horizontal, Metrics.xxs)
-                    }
-                    .scrollIndicators(.never)
-                    .defaultScrollAnchor(.bottom)
-                    .coordinateSpace(.named(Self.scrollSpace))
-                    .onGeometryChange(for: CGFloat.self, of: \.size.height, action: viewportChanged)
-                    .onChange(of: page.scrollToken, initial: true) { scrollToRevealed(proxy) }
-                }
-                ThreadComposer(model: model, page: page)
+        ScrollViewReader { proxy in
+            ScrollView {
+                ideasSection
+                    .padding(.horizontal, Metrics.xxs)
             }
+            .scrollIndicators(.never)
+            .coordinateSpace(.named(Self.scrollSpace))
+            .onGeometryChange(for: CGFloat.self, of: \.size.height, action: viewportChanged)
+            .onChange(of: page.scrollToken, initial: true) { scrollToRevealed(proxy) }
         }
+        .frame(minWidth: CardTextLayout.minColumnWidth)
     }
 
-    /// The column's scroll view, which the shown card measures itself against.
+    /// The tab's scroll view, which the shown card measures itself against.
     nonisolated static let scrollSpace = "ideasScroll"
 
     func viewportChanged(_ height: CGFloat) {
         page.ideasViewportHeight = height
     }
 
-    /// The idea "Open Idea" showed, in the middle of the column (`ProjectPageStore.scrollToken`).
+    /// The idea "Open Idea" showed, in the middle of the tab (`ProjectPageStore.scrollToken`).
     func scrollToRevealed(_ proxy: ScrollViewProxy) {
         guard let id = page.revealedIdeaId else { return }
         proxy.scrollTo(id, anchor: .center)
@@ -61,15 +40,7 @@ struct ProjectSupervisorColumn: View {
         VStack(alignment: .leading, spacing: Metrics.sm) {
             HStack(spacing: Metrics.sm) {
                 SectionLabel(title: "Ideas")
-                if page.busy {
-                    ProgressView().controlSize(.small)
-                }
-                if let status = Self.status(page) {
-                    Text(verbatim: status)
-                        .font(Typography.small)
-                        .foregroundStyle(Palette.textTertiary)
-                        .lineLimit(2)
-                }
+                ProjectSupervisorStatus(page: page)
             }
             .padding(.horizontal, Metrics.xs)
             if page.ideas.isEmpty {
@@ -99,14 +70,6 @@ struct ProjectSupervisorColumn: View {
         }
     }
 
-    /// Beside the Ideas label: the supervisor at work, or why its last run failed.
-    static func status(_ page: ProjectPageStore) -> String? {
-        if page.busy {
-            return "Supervisor is working…"
-        }
-        return page.runFailure.map { "Last run failed: \($0)" }
-    }
-
     static func noIdeas(_ page: ProjectPageStore) -> String {
         if !page.hasLoaded {
             return "Loading the supervisor’s ideas…"
@@ -117,7 +80,32 @@ struct ProjectSupervisorColumn: View {
     }
 }
 
-/// Shown instead of ideas and thread until the supervisor has its key.
+/// Beside the Ideas label (the tab's and the Overview's): a spinner and "Supervisor is
+/// working…" while it works on the project, or "Last run failed:" and why.
+struct ProjectSupervisorStatus: View {
+    let page: ProjectPageStore
+
+    var body: some View {
+        if page.busy {
+            ProgressView().controlSize(.small)
+        }
+        if let status = Self.status(page) {
+            Text(verbatim: status)
+                .font(Typography.small)
+                .foregroundStyle(Palette.textTertiary)
+                .lineLimit(2)
+        }
+    }
+
+    static func status(_ page: ProjectPageStore) -> String? {
+        if page.busy {
+            return "Supervisor is working…"
+        }
+        return page.runFailure.map { "Last run failed: \($0)" }
+    }
+}
+
+/// Shown in the Thread's place until the supervisor has its key.
 struct SupervisorNotConfigured: View {
     var body: some View {
         VStack(spacing: Metrics.md) {
@@ -142,6 +130,30 @@ struct SupervisorNotConfigured: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .flatLayer(RoundedRectangle(cornerRadius: Metrics.layerRadius, style: .continuous))
+    }
+}
+
+/// In the Goals, Ideas and Notes tabs until the supervisor has its key (the Thread beside
+/// them says the rest).
+struct SupervisorNotConfiguredNote: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: Metrics.sm) {
+            Text("The supervisor isn’t set up")
+                .font(Typography.bodyEmphasis)
+                .foregroundStyle(Palette.textPrimary)
+            Text("Goals, ideas and notes show here once it is.")
+                .font(Typography.secondary)
+                .foregroundStyle(Palette.textSecondary)
+            SettingsLink {
+                Text("Set up in Settings")
+                    .font(Typography.small.weight(.semibold))
+                    .foregroundStyle(Palette.accent)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(Metrics.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .flatLayer(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
     }
 }
 

@@ -202,7 +202,7 @@ extension AppModel {
     /// What the overlay lists: every shortcut that works where focus was when it opened, and
     /// the suggestions feed's keys while a feed's list has the keyboard.
     public var activeShortcuts: [Shortcut] {
-        ShortcutCatalog.active(
+        let rows = ShortcutCatalog.active(
             for: focus.underlying, session: isShowingSession ? selectedSession.flatMap { liveSession($0.id) } : nil,
             grants: grantsAvailable, appLock: canLockApp)
             + ShortcutCatalog.assistant(
@@ -210,6 +210,7 @@ extension AppModel {
                 board: hostServesAssistant && (projectPage != nil || (isShowingSupervisorPage && supervisorPage.tab == .goals && isGoalsColumnShown)),
                 memory: isShowingSupervisorPage && supervisorPage.tab == .memory && isGoalsColumnShown, palette: true)
             + (suggestions.hasKeyboard || projectFeed?.hasKeyboard == true ? ShortcutCatalog.suggestions : [])
+        return isShowingProject ? ShortcutCatalog.onProjectPage(rows) : rows
     }
 
     /// The Supervisor page's goals or memory column is on screen (a column or over the thread).

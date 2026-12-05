@@ -194,13 +194,14 @@ struct SuggestionsFeedTests {
                           named: "suggestions-settings-laptop")
     }
 
+    /// The project's problems are in the Overview's Needs you, above its blocks.
     @Test func aProjectPageShowsItsProblemsAboveItsIdeas() throws {
         let model = Models.projectPage(state: ProjectSupervisorState(
             projectPath: ProjectFixtures.path, summary: nil, ideas: ProjectFixtures.ideas, thread: [], busy: false,
             suggestions: [S.env, S.ideaItem]))
         let page = try #require(model.projectPage)
         #expect(model.projectFeed?.rows.map(\.id) == [S.env.id])
-        let column = Canvas(alignment: .top) { ProjectSupervisorColumn(model: model, page: page).frame(width: 520, height: 720) }
+        let column = Canvas(alignment: .top) { ProjectOverview(model: model, page: page, isLocal: true).frame(width: 520, height: 720) }
         assertAppearances(of: column, size: CGSize(width: 580, height: 780), named: "project-suggestions")
     }
 

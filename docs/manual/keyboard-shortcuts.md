@@ -3,7 +3,7 @@
 Press ⌘/ anywhere, or `?` on a list, for the **Keyboard shortcuts** overlay. It lists every shortcut that works where the keyboard is at that moment. ↑, ↓, Page Up and Page Down scroll it. Escape, ⌘/ or a click outside closes it.
 
 Single-letter keys work when no text field has the keyboard. Escape leaves a text field.
-⌘N, ⌘F, ⌘0–⌘5 and ⌘/ also work while you are typing in the composer, a reply or the search field. They wait while the New session panel or the lock is in front.
+⌘N, ⌘F, ⌘0–⌘5 and ⌘/ also work while you are typing in the composer, a reply or the search field. On a project page ⌘1–⌘6 are its tabs (see [Project page](#project-page)). They wait while the New session panel or the lock is in front.
 
 ## Anywhere
 
@@ -193,9 +193,23 @@ These work after you click a row of a **Suggestions** list (see [Suggestions](su
 
 The shortcut overlay lists these while a **Suggestions** list has the keyboard. On a trackpad, a two-finger swipe right on a row does what Return does, and a swipe left dismisses it with **Undo** (see [Swiping a row](suggestions.md#swiping-a-row)).
 
+## Project page
+
+While a project page is shown, ⌘1–⌘6 are its tabs, in place of the areas' ⌘1–⌘5 (press Escape first to use those). They work while you type, too.
+
+| Keys | Does |
+|---|---|
+| ⌘1 | **Overview** |
+| ⌘2 | **Sessions** |
+| ⌘3 | **Goals**, with the keyboard on the board |
+| ⌘4 | **Ideas**, with the keyboard on the first idea (`s` opens its start picker) |
+| ⌘5 | **Notes**, with the keyboard in **Add a note…** |
+| ⌘6 | **Git** |
+| Escape | Leave the page |
+
 ## Goals board
 
-These work after you click a goal or a step on a project page's **Goals** board (see [Goals and plans](project-page-and-supervisor.md#goals-and-plans)).
+These work after you click a goal or a step on a project page's **Goals** board, or press ⌘3 there (see [Goals and plans](project-page-and-supervisor.md#goals-and-plans)).
 
 | Keys | Does |
 |---|---|

@@ -181,9 +181,11 @@ public struct RootView: View {
     /// focus state to false cleared the first responder, which knocked the keyboard out of the
     /// composer (or terminal) that had just asked for it — the composer then reported "not
     /// focused", the root took the keyboard back, and the composer could never be focused.
-    /// When the root is not focusable, whoever claims the keyboard simply takes it.
+    /// When the root is not focusable, whoever claims the keyboard simply takes it. A project
+    /// page's tab that is taking the keyboard (`AppModel.projectTabClaimsKeyboard`) keeps it:
+    /// the field it replaced letting go must not hand it to the root instead.
     func focusKeyboard() {
-        if model.rootTakesKeyboard {
+        if model.rootTakesKeyboard, !model.projectTabClaimsKeyboard {
             keyboardFocused = true
         }
     }

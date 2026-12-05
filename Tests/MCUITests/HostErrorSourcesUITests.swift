@@ -98,7 +98,7 @@ struct HostErrorSourcesUITests {
         #expect(page.runFailure == nil)
         model.apply(run(ProjectFixtures.path))
         #expect(page.runFailure == "supervisor: boom")
-        #expect(ProjectSupervisorColumn.status(page) == "Last run failed: supervisor: boom")
+        #expect(ProjectSupervisorStatus.status(page) == "Last run failed: supervisor: boom")
         // A request's answer naming the path is not a run's failure.
         page.apply(ProjectFixtures.state())
         model.apply(.failure(HostError(.failed, message: "x", subject: HostErrorSubject(request: "requestIdeas", path: ProjectFixtures.path))))
@@ -106,9 +106,9 @@ struct HostErrorSourcesUITests {
         // The next run clears it.
         page.apply(ProjectFixtures.state(busy: true))
         #expect(page.runFailure == nil)
-        #expect(ProjectSupervisorColumn.status(page) == "Supervisor is working…")
+        #expect(ProjectSupervisorStatus.status(page) == "Supervisor is working…")
         page.apply(ProjectFixtures.state())
-        #expect(ProjectSupervisorColumn.status(page) == nil)
+        #expect(ProjectSupervisorStatus.status(page) == nil)
     }
 
     @Test func onlyAPanelRequestForAGoneSessionIsQuiet() {

@@ -93,7 +93,12 @@ extension ProjectPageStore {
         onRevealFailed?(note)
     }
 
+    /// The Ideas tab comes forward unless something in another tab holds the keyboard (a
+    /// late idea never takes a field or the board away from the user).
     private func show(_ id: UUID, takesKeyboard: Bool) {
+        if takesKeyboard || tabKeyboardIsTaken?() != true {
+            tab = .ideas
+        }
         revealedIdeaId = id
         revealedCardHadKeyboard = false
         revealToken &+= 1

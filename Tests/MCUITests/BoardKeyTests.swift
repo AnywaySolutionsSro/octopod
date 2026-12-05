@@ -269,7 +269,7 @@ struct ThreadCardKeyWindowTests {
         let message = A.message(41, .savePlan(SupervisorCardTests.longPlan(steps: 2)))
         let (model, _) = A.page([message])
         let page = try #require(model.projectPage)
-        let window = window(ProjectSupervisorColumn(model: model, page: page).frame(width: 520, height: 860))
+        let window = window(ProjectThreadColumn(model: model, page: page).frame(width: 520, height: 860))
         defer { window.close() }
         let editor = try await editor(in: window)
         editor.keyDown(with: Self.optionArrow(126, in: window))

@@ -97,36 +97,3 @@ struct GitSheets: ViewModifier {
         GitConfirmSheet(model: model, preview: preview)
     }
 }
-
-/// A project's Git at a glance, with its full panel one click away (for the project page).
-struct ProjectGitCard: View {
-    let model: GitPanelModel
-    let projectPath: String
-
-    var body: some View {
-        let info = model.info[.project(path: projectPath)]
-        HStack(spacing: Metrics.sm) {
-            Image(systemName: "arrow.triangle.branch")
-                .foregroundStyle(Palette.accent)
-            Text(verbatim: info.map(GitStyle.branchLabel) ?? "Git")
-                .font(Typography.mono.weight(.semibold))
-                .foregroundStyle(Palette.textPrimary)
-                .lineLimit(1)
-            if let pr = info?.pullRequest {
-                Chip(text: "#\(pr.number) " + GitStyle.label(pr.state), tone: GitStyle.tone(pr.state))
-            }
-            Spacer(minLength: Metrics.sm)
-            Button(action: open) { PillLabel(title: "Git…", symbol: nil, key: nil) }
-                .buttonStyle(PillStyle(kind: .outline))
-                .fixedSize()
-        }
-        .padding(.horizontal, Metrics.lg)
-        .padding(.vertical, Metrics.md)
-        .flatLayer(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
-        .modifier(GitRefresh(model: model, target: .project(path: projectPath)))
-    }
-
-    func open() {
-        model.showProject(projectPath)
-    }
-}

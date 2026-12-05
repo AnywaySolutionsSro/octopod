@@ -74,13 +74,13 @@ struct ProjectPageActionTests {
 
         let store = ProjectPageStore(projectPath: F.path, name: "mc", budget: nil)
         #expect(ProjectSummaryCard.placeholder(store) == "Loading the supervisor’s summary…")
-        #expect(ProjectSupervisorColumn.noIdeas(store) == "Loading the supervisor’s ideas…")
+        #expect(ProjectIdeasTab.noIdeas(store) == "Loading the supervisor’s ideas…")
         store.apply(F.state(summary: nil, ideas: [], busy: true))
         #expect(ProjectSummaryCard.placeholder(store) == "The supervisor is writing a summary…")
-        #expect(ProjectSupervisorColumn.noIdeas(store).hasPrefix("The supervisor is thinking"))
+        #expect(ProjectIdeasTab.noIdeas(store).hasPrefix("The supervisor is thinking"))
         store.apply(F.state(summary: nil, ideas: []))
         #expect(ProjectSummaryCard.placeholder(store).hasPrefix("No summary yet"))
-        #expect(ProjectSupervisorColumn.noIdeas(store).hasPrefix("No ideas yet"))
+        #expect(ProjectIdeasTab.noIdeas(store).hasPrefix("No ideas yet"))
         store.apply(F.budget(.notConfigured))
         #expect(ProjectSummaryCard.placeholder(store).hasSuffix("once it is set up."))
 
@@ -155,20 +155,78 @@ struct ProjectPageActionTests {
     }
 }
 
-/// The project page in dark and light: populated, empty, not configured and busy.
+/// The project page (layout B) in dark and light: each tab, and the empty, not configured,
+/// busy, loading, no-git and hostile states.
 @MainActor
 @Suite(.testWindows, .serialized, .snapshots(record: .missing))
 struct ProjectPageSnapshotTests {
     typealias F = ProjectFixtures
+    typealias A = AssistantFixtures
 
     static func window(_ model: AppModel) -> RootView {
         RootView(model: model, terminalHost: HostAddress("studio.local"), sidebar: SidebarLayout(isPinned: true))
     }
 
+    /// Notes the supervisor keeps in mind, for the Overview and the Notes tab.
+    static let notes = [
+        ProjectNotesTests.note(1, "We release on Fridays."),
+        ProjectNotesTests.note(2, "Never touch the -L mission-control tmux server in tests."),
+        ProjectNotesTests.note(3, "Docs change in the same commit as behaviour."),
+        ProjectNotesTests.note(4, "CI runs on the Studio."),
+    ]
+
+    /// A page of a host that serves the board, with a goal on it, notes, its branch and pull
+    /// request, on `tab`.
+    static func full(_ tab: ProjectTab = .overview) -> AppModel {
+        let model = Models.projectPage(state: F.state(notes: notes))
+        model.apply(hostFeatures: [.supervisorAssistant, .assistantEdits])
+        model.apply(.boardState([A.plan, GoalWithSteps(goal: A.goal("Cut cold start under a second", id: Fixtures.id(901), follows: true), steps: [])]))
+        model.apply(.gitInfo(GitFixtures.info(.project(path: F.path), branch: "main", worktree: nil, upstream: "origin/main")))
+        model.selectProjectTab(tab)
+        return model
+    }
+
     @Test func populated() {
-        let model = Models.projectPage()
+        let model = Self.full()
         model.projectPage?.discuss(Fixtures.id(102))
         assertAppearances(of: Self.window(model), size: SnapshotSize.window, named: "project")
+    }
+
+    /// The Overview in a wide window: its blocks side by side.
+    @Test func overviewWide() {
+        let model = Self.full()
+        assertAppearances(of: Self.window(model), size: CGSize(width: 1440, height: 900), named: "project-overview-wide")
+    }
+
+    @Test func sessionsTab() {
+        assertAppearances(of: Self.window(Self.full(.sessions)), size: SnapshotSize.window, named: "project-sessions")
+    }
+
+    @Test func goalsTab() {
+        assertAppearances(of: Self.window(Self.full(.goals)), size: SnapshotSize.window, named: "project-goals")
+    }
+
+    @Test func ideasTab() {
+        let model = Self.full(.ideas)
+        model.projectPage?.discuss(Fixtures.id(102))
+        assertAppearances(of: Self.window(model), size: SnapshotSize.window, named: "project-ideas")
+    }
+
+    @Test func notesTab() {
+        assertAppearances(of: Self.window(Self.full(.notes)), size: SnapshotSize.window, named: "project-notes-tab")
+    }
+
+    @Test func gitTab() {
+        assertAppearances(of: Self.window(Self.full(.git)), size: SnapshotSize.window, named: "project-git")
+    }
+
+    /// A folder without git: "no git" in the header, and the reason in the Git tab.
+    @Test func noGit() {
+        let model = Self.full()
+        model.apply(.projects([ProjectInfo(name: "mission-control", path: F.path, hasGit: false)]))
+        assertAppearances(of: Self.window(model), size: SnapshotSize.window, named: "project-no-git")
+        model.selectProjectTab(.git)
+        assertAppearances(of: Self.window(model), size: SnapshotSize.window, named: "project-no-git-tab")
     }
 
     @Test func empty() {
@@ -179,6 +237,8 @@ struct ProjectPageSnapshotTests {
     @Test func notConfigured() {
         let model = Models.projectPage(budget: F.budget(.notConfigured), state: F.state(summary: nil, ideas: [], thread: []))
         assertAppearances(of: Self.window(model), size: SnapshotSize.window, named: "project-not-configured")
+        model.selectProjectTab(.ideas)
+        assertAppearances(of: Self.window(model), size: SnapshotSize.window, named: "project-not-configured-ideas")
     }
 
     @Test func busyAndLimited() {
@@ -187,6 +247,13 @@ struct ProjectPageSnapshotTests {
             state: F.state(ideas: [], busy: true)
         )
         assertAppearances(of: Self.window(model), size: SnapshotSize.window, named: "project-busy")
+    }
+
+    /// The last run failed: the Ideas tab says why beside its label.
+    @Test func lastRunFailed() {
+        let model = Self.full(.ideas)
+        model.projectPage?.noteRunFailure(path: F.path, "supervisor: the API refused the request")
+        assertAppearances(of: Self.window(model), size: SnapshotSize.window, named: "project-run-failed")
     }
 
     @Test func loadingAndStopped() {
@@ -210,5 +277,7 @@ struct ProjectPageSnapshotTests {
             )
         )
         assertAppearances(of: Self.window(model), size: SnapshotSize.window, named: "project-hostile")
+        model.selectProjectTab(.ideas)
+        assertAppearances(of: Self.window(model), size: SnapshotSize.window, named: "project-hostile-ideas")
     }
 }

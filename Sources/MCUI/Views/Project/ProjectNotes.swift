@@ -1,7 +1,7 @@
 import MCProtocol
 import SwiftUI
 
-/// The project's notes, above its ideas: each note the user saved, with Delete, and a field to
+/// The project's notes (the Notes tab): each note the user saved, with Delete, and a field to
 /// add one. Every later supervisor run of the project reads them. The list shows what the
 /// host last sent; adding or deleting asks the host, and the list follows its answer.
 struct ProjectNotes: View {
@@ -68,11 +68,11 @@ struct ProjectNoteRow: View {
 }
 
 /// "Add a note…": Return or Add sends it; the field empties once it is sent. When the project
-/// has its twenty notes, it says so instead.
+/// has its twenty notes, it says so instead. Its text is the page's (`noteDraft`), so it stays
+/// while the tabs change; ⌘5 asks it to take the keyboard (`noteFieldWantsKeyboard`).
 struct NoteField: View {
     let model: AppModel
-    let page: ProjectPageStore
-    @State var text = ""
+    @Bindable var page: ProjectPageStore
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -80,16 +80,17 @@ struct NoteField: View {
             Chip(text: NoteSaveBlock.full.label, tone: .neutral, symbol: nil)
         } else {
             HStack(spacing: Metrics.sm) {
-                SetupField(placeholder: "Add a note…", text: $text, mono: false)
+                SetupField(placeholder: "Add a note…", text: $page.noteDraft, mono: false)
                     .focused($focused)
                     .onSubmit(submit)
                     .onChange(of: focused, reportFocus)
+                    .onChange(of: page.noteFieldWantsKeyboard, initial: true, takeKeyboard)
                     .onDisappear(perform: endEditing)
                 Button(action: submit) {
                     Text("Add")
                 }
                 .buttonStyle(PillStyle(kind: .outline))
-                .disabled(!Self.canAdd(text, in: model, page: page))
+                .disabled(!Self.canAdd(page.noteDraft, in: model, page: page))
                 .help("Save this note for the project; every later run reads it")
             }
         }
@@ -101,9 +102,16 @@ struct NoteField: View {
     }
 
     func submit() {
-        guard Self.canAdd(text, in: model, page: page) else { return }
-        model.addNote(text)
-        text = ""
+        guard Self.canAdd(page.noteDraft, in: model, page: page) else { return }
+        model.addNote(page.noteDraft)
+        page.noteDraft = ""
+    }
+
+    /// ⌘5's request: the field takes the keyboard and the request is used up.
+    func takeKeyboard() {
+        guard page.noteFieldWantsKeyboard else { return }
+        focused = true
+        page.noteFieldTookKeyboard()
     }
 
     func reportFocus() {

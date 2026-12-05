@@ -194,6 +194,27 @@ struct AppViewTests {
         #expect(running.phase == .choosingRole)
     }
 
+    /// PRJ2: on a project page the Go menu gives ⌘1–⌘5 to the page's tabs and lists them
+    /// with ⌘1–⌘6; off the page the areas have them again.
+    @Test func theGoMenuGivesTheDigitsToAProjectPagesTabs() throws {
+        let rig = try ShellRig()
+        rig.store.save(role: .both, clientConfig: nil)
+        let running = shell(rig)
+        let actions = CommandActions(shell: running)
+        #expect(!actions.showsProjectPage)
+        #expect(actions.areaShortcut("1") == KeyboardShortcut("1"))
+        running.model.openProject("/Users/me/code/mission-control")
+        #expect(actions.showsProjectPage)
+        #expect(actions.areaShortcut("1") == nil && actions.areaShortcut("5") == nil)
+        #expect(actions.projectTabs == running.model.projectTabs)
+        _ = AppCommands(shell: running).body
+        _ = AppCommands(shell: running).projectTabItem(.git)
+        actions.projectTab(.notes)()
+        #expect(running.model.projectPage?.tab == .notes)
+        running.model.closeProjectPage()
+        #expect(actions.areaShortcut("5") == KeyboardShortcut("5"))
+    }
+
     static func keyEvent(repeat isRepeat: Bool, type: NSEvent.EventType = .keyDown) -> NSEvent? {
         NSEvent.keyEvent(
             with: type, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0, context: nil,

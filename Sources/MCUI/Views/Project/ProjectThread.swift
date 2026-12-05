@@ -2,6 +2,31 @@ import AppKit
 import MCProtocol
 import SwiftUI
 
+/// The Thread, always docked on the right of the project page: the chat and its cards,
+/// scrolled to the newest, with the composer below. Until the supervisor is set up it says
+/// where to do that instead. It is never narrower than `CardTextLayout.minColumnWidth`.
+struct ProjectThreadColumn: View {
+    let model: AppModel
+    let page: ProjectPageStore
+
+    var body: some View {
+        if page.isNotConfigured {
+            SupervisorNotConfigured()
+        } else {
+            VStack(spacing: Metrics.md) {
+                ScrollView {
+                    ProjectThreadView(model: model, page: page)
+                        .padding(.horizontal, Metrics.xxs)
+                }
+                .scrollIndicators(.never)
+                .defaultScrollAnchor(.bottom)
+                ThreadComposer(model: model, page: page)
+            }
+            .frame(minWidth: CardTextLayout.minColumnWidth)
+        }
+    }
+}
+
 /// The discussion with the supervisor: your messages on the right in the accent tint, the
 /// supervisor's on the left on a flat panel, as in the session view. A session the
 /// supervisor proposes follows its message as a card the user may start.
@@ -118,14 +143,15 @@ struct ThreadComposer: View {
                 ThreadEditor(model: model, page: page, focusToken: page.composerFocusToken)
                     .frame(height: 44)
             }
+            if let idea = page.discussingIdea {
+                discussing(idea)
+            }
             HStack(spacing: Metrics.sm) {
-                if let idea = page.discussingIdea {
-                    discussing(idea)
-                }
                 Button(action: askForIdeas) {
                     PillLabel(title: "Ask for ideas", symbol: "sparkles", key: nil)
                 }
                 .buttonStyle(PillStyle(kind: .outline))
+                .fixedSize()
                 .disabled(!model.canRefreshProject)
                 Spacer(minLength: Metrics.sm)
                 Button(action: send) {
@@ -146,7 +172,6 @@ struct ThreadComposer: View {
             Text(verbatim: idea.title)
                 .font(Typography.small.weight(.semibold))
                 .lineLimit(1)
-                .frame(maxWidth: 220, alignment: .leading)
             Button(action: stopDiscussing) {
                 Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
             }
