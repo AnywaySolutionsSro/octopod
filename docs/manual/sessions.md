@@ -73,7 +73,7 @@ The session header is one line. From left to right:
 - the model and how full the context is ("claude-opus-5-5 · 14% context");
 - **Interrupt** (⌘.);
 - the inspector button (⌃⌘I, see [The inspector](#the-inspector));
-- **…**: **Rename**, **Open in terminal** (or **Return to Octopod**), **Review changes (N)**, **Ports**, **Artifacts**, and the session's panels (see [Panels](#panels));
+- **…**: **Rename**, **Open in terminal** (or **Return to Octopod**), **Review changes (N)**, **Ports**, **Artifacts** (⌥⌘A), and the session's panels (see [Panels](#panels));
 - **End session**.
 
 The header never wraps. When the window is narrower, it leaves out the model and context first, then the project and branch, then the agent and permission mode, and last the words on **Interrupt** and **End session** (their icons stay; hover them for their names). Whatever it leaves out is listed at the top of the **…** menu.
@@ -115,7 +115,7 @@ Its parts fold away with their headers:
 - **Agents:** each subagent and background task with its state; for an idle session with work in the background, that the agent continues when it ends, with **Stop** on each task. **Agents view (⌘⇧A)** opens the Agents view.
 - **Plan:** while the agent has a plan, how many steps are done and each step.
 - **Changes:** the branch and how many files changed, with **Review changes**.
-- **Artifacts:** the session's files, with **Preview** and **Download** (**Show in Finder** on the Studio). **All artifacts…** opens the Artifacts sheet.
+- **Artifacts:** the session's files, with **Preview**, **Open** and **Download** (**Show in Finder** on the Studio). **All artifacts…** opens the Artifacts sheet.
 - **Ports:** the dev servers the session listens on, with **Open** and **Stop**.
 - **Context and usage:** how full the context is, the session's cost estimate (list price, not a bill), the agent's subscription meters, and the **Context** and **Usage and limits** panels.
 - **MCP servers:** each server's state, with **Sign in** on one that needs it, and the MCP servers panel. **Sign in** opens the MCP servers panel and starts the sign-in there, so you see its page. A server that is **Off in Octopod** has no **Sign in** and doesn't count in "need sign-in".

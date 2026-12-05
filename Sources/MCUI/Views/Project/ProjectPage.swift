@@ -2,7 +2,7 @@ import MCProtocol
 import SwiftUI
 
 /// A project's page, layout B: the header strip on top; below it the tabs (Overview,
-/// Sessions, Goals, Ideas, Notes, Git) on the left and the Thread with the supervisor always
+/// Sessions, Goals, Ideas, Notes, Git, Artifacts) on the left and the Thread with the supervisor always
 /// docked on the right. Drawn on flat layers.
 struct ProjectPage: View {
     let model: AppModel
@@ -35,7 +35,7 @@ struct ProjectPage: View {
 }
 
 /// The tab bar: each tab with its count, the shown one underlined with its key. A click
-/// shows a tab; ⌘1–⌘6 also move the keyboard into it (`AppModel.selectProjectTabByKey`).
+/// shows a tab; ⌘1–⌘7 also move the keyboard into it (`AppModel.selectProjectTabByKey`).
 struct ProjectTabBar: View {
     let model: AppModel
     let page: ProjectPageStore
@@ -55,13 +55,14 @@ struct ProjectTabBar: View {
         .accessibilityLabel("Project tabs")
     }
 
-    /// What a tab counts: sessions, open goals, ideas, notes ("3/20"); nothing for Overview
+    /// What a tab counts: sessions, open goals, ideas, notes ("3/20"), artifacts; nothing for Overview
     /// and Git, nor for the supervisor's tabs until it is set up and has loaded.
     static func count(_ tab: ProjectTab, model: AppModel, page: ProjectPageStore) -> String? {
         let supervisorReady = page.hasLoaded && !page.isNotConfigured
         switch tab {
         case .overview, .git: return nil
         case .sessions: return "\(model.projectPageSessions.count)"
+        case .artifacts: return ProjectArtifactsTab.count(model: model)
         case .goals:
             guard supervisorReady, model.board.hasLoaded else { return nil }
             return "\(model.board.shownGoals.filter { GoalBoardStore.isOpen($0.goal) }.count)"
@@ -135,6 +136,7 @@ struct ProjectTabContent: View {
             case .ideas: ProjectIdeasTab(model: model, page: page)
             case .notes: ProjectTabScroll { ProjectNotes(model: model, page: page) }
             case .git: ProjectTabScroll { ProjectGitTab(model: model, projectPath: page.projectPath) }
+            case .artifacts: ProjectArtifactsTab(model: model, isLocal: isLocal)
             }
         }
     }

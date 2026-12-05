@@ -3,7 +3,7 @@
 Press ⌘/ anywhere, or `?` on a list, for the **Keyboard shortcuts** overlay. It lists every shortcut that works where the keyboard is at that moment. ↑, ↓, Page Up and Page Down scroll it. Escape, ⌘/ or a click outside closes it.
 
 Single-letter keys work when no text field has the keyboard. Escape leaves a text field.
-⌘N, ⌘F, ⌘0–⌘5 and ⌘/ also work while you are typing in the composer, a reply or the search field. On a project page ⌘1–⌘6 are its tabs (see [Project page](#project-page)). They wait while the New session panel or the lock is in front.
+⌘N, ⌘F, ⌘0–⌘5 and ⌘/ also work while you are typing in the composer, a reply or the search field. On a project page ⌘1–⌘7 are its tabs (see [Project page](#project-page)). They wait while the New session panel or the lock is in front.
 
 ## Anywhere
 
@@ -89,6 +89,7 @@ After a decision moves the keyboard to the next waiting card, and when the windo
 | ⌘⇧R | Rename the session. Nothing while a sheet is open |
 | ⌘K | Open or close the command palette, with the session's commands first. It doesn't open while a sheet is open |
 | ⇧⌘A | Open or close the Agents view |
+| ⌥⌘A | Open or close the session's Artifacts panel. Nothing while another sheet is open |
 
 On the conversation, `j` and `k` move through the turns, `o` or Return opens or folds a tool strip, and End or ⌘↓ goes back to the newest message. Any other letter goes into the composer.
 
@@ -197,7 +198,7 @@ The shortcut overlay lists these while a **Suggestions** list has the keyboard. 
 
 ## Project page
 
-While a project page is shown, ⌘1–⌘6 are its tabs, in place of the areas' ⌘1–⌘5 (press Escape first to use those). They work while you type, too.
+While a project page is shown, ⌘1–⌘7 are its tabs, in place of the areas' ⌘1–⌘5 (press Escape first to use those). They work while you type, too.
 
 | Keys | Does |
 |---|---|
@@ -207,7 +208,18 @@ While a project page is shown, ⌘1–⌘6 are its tabs, in place of the areas' 
 | ⌘4 | **Ideas**, with the keyboard on the first idea (`s` opens its start picker) |
 | ⌘5 | **Notes**, with the keyboard in **Add a note…** |
 | ⌘6 | **Git** |
+| ⌘7 | **Artifacts** |
+| ⌘O | On **Artifacts**: open the selected file (or the newest) on this Mac |
 | Escape | Leave the page |
+
+## Artifacts panel
+
+In a session's Artifacts panel (⌥⌘A), a click selects a row.
+
+| Keys | Does |
+|---|---|
+| ⌘O | Open the selected file (or the first) on this Mac; HTML in your browser |
+| Escape | Close the panel (**Done**) |
 
 ## Goals board
 

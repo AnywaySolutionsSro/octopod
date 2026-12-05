@@ -79,6 +79,7 @@ struct ArtifactsPanel: View {
                 PillLabel(title: "Refresh", symbol: "arrow.clockwise", key: nil)
             }
             .buttonStyle(PillStyle(kind: .quiet))
+            ArtifactOpenSelectedButton(isEnabled: selected.map(ArtifactsModel.canOpen) == true, action: openSelected)
             Button(action: onClose) {
                 PillLabel(title: "Done", symbol: nil, key: nil)
             }
@@ -100,7 +101,8 @@ struct ArtifactsPanel: View {
                         SectionLabel(title: ArtifactText.title(group.origin)).padding(.top, Metrics.sm)
                         ForEach(group.items) { artifact in
                             ArtifactRow(
-                                model: model, artifact: artifact, sessionId: sessionId, isLocal: isLocal, now: now)
+                                model: model, artifact: artifact, sessionId: sessionId, isLocal: isLocal, now: now,
+                                isSelected: artifact.id == selected?.id)
                         }
                     }
                 }
@@ -132,6 +134,22 @@ struct ArtifactsPanel: View {
         model.refresh(sessionId: sessionId)
     }
 
+    /// The listing in the order shown (grouped by origin).
+    var shownItems: [ArtifactInfo] {
+        ArtifactText.groups(items).flatMap(\.items)
+    }
+
+    /// The row ⌘O opens: the one clicked last, else the first.
+    var selected: ArtifactInfo? {
+        model.selected(shownItems) { ArtifactsModel.key($0, sessionId: sessionId) }
+    }
+
+    /// ⌘O: opens the selected row.
+    func openSelected() {
+        guard let selected else { return }
+        model.open(selected, sessionId: sessionId, isLocal: isLocal)
+    }
+
     func pin() {
         model.pinDrafted(sessionId: sessionId)
     }
@@ -148,6 +166,10 @@ struct ArtifactRow: View {
     let sessionId: String
     let isLocal: Bool
     let now: Date
+    /// The row ⌘O opens: outlined.
+    var isSelected = false
+    /// In the project's Artifacts tab: the session that listed it, shown first; no Pin.
+    var sessionName: String?
 
     var body: some View {
         HStack(spacing: Metrics.md) {
@@ -161,7 +183,7 @@ struct ArtifactRow: View {
                     .foregroundStyle(Palette.textPrimary)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text(verbatim: Self.detail(artifact, now: now))
+                Text(verbatim: Self.detail(artifact, now: now, sessionName: sessionName))
                     .font(Typography.small)
                     .foregroundStyle(Palette.textSecondary)
                     .lineLimit(1)
@@ -174,11 +196,18 @@ struct ArtifactRow: View {
         .padding(.horizontal, Metrics.md)
         .padding(.vertical, Metrics.sm)
         .flatLayer(RoundedRectangle(cornerRadius: Metrics.rowRadius, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: Metrics.rowRadius, style: .continuous)
+                .strokeBorder(isSelected ? Palette.accent : .clear, lineWidth: 1.5)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(perform: select)
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 
-    static func detail(_ artifact: ArtifactInfo, now: Date) -> String {
-        [ArtifactText.folder(artifact.relativePath, root: artifact.root), ArtifactText.size(artifact.sizeBytes), ArtifactText.age(artifact.modifiedAt, now: now)]
-            .joined(separator: " · ")
+    static func detail(_ artifact: ArtifactInfo, now: Date, sessionName: String? = nil) -> String {
+        let parts = [ArtifactText.folder(artifact.relativePath, root: artifact.root), ArtifactText.size(artifact.sizeBytes), ArtifactText.age(artifact.modifiedAt, now: now)]
+        return ((sessionName.map { [$0] } ?? []) + parts).joined(separator: " · ")
     }
 
     @ViewBuilder private var transfer: some View {
@@ -193,15 +222,24 @@ struct ArtifactRow: View {
         case nil:
             EmptyView()
         }
+        switch model.opens[artifact.id] {
+        case .fetching?:
+            ProgressView().controlSize(.small)
+        case .failed(let message)?:
+            Text(verbatim: message).font(Typography.small).foregroundStyle(Palette.danger).lineLimit(1)
+        case nil:
+            EmptyView()
+        }
     }
 
     @ViewBuilder private var actions: some View {
         if ArtifactPreviewKind.of(artifact) != nil {
             iconButton("eye", help: "Preview", action: preview)
+            iconButton("arrow.up.forward.app", help: ArtifactOpenText.help(artifact), action: open)
         }
         iconButton(isLocal ? "folder" : "arrow.down.circle", help: isLocal ? "Show in Finder" : "Download to this Mac", action: download)
-        // Only project paths are pinned.
-        if !artifact.isInScratchpad {
+        // Only project paths are pinned, and only in the session's own panel.
+        if !artifact.isInScratchpad, sessionName == nil {
             iconButton(artifact.origin == .pinned ? "pin.slash" : "pin", help: artifact.origin == .pinned ? "Unpin" : "Pin", action: togglePin)
         }
     }
@@ -219,12 +257,23 @@ struct ArtifactRow: View {
         .accessibilityLabel(Text(verbatim: help))
     }
 
+    /// In the project's tab the preview has its own sheet; in the panel it replaces the list.
     func preview() {
-        model.openPreview(artifact, sessionId: sessionId, isLocal: isLocal)
+        model.openPreview(artifact, sessionId: sessionId, isLocal: isLocal, inline: sessionName != nil)
     }
 
     func download() {
         model.download(artifact, sessionId: sessionId, isLocal: isLocal)
+    }
+
+    func open() {
+        select()
+        model.open(artifact, sessionId: sessionId, isLocal: isLocal)
+    }
+
+    /// A click on the row: ⌘O opens it.
+    func select() {
+        model.selectedKey = ArtifactsModel.key(artifact, sessionId: sessionId)
     }
 
     func cancel() {
@@ -242,5 +291,28 @@ struct ArtifactRow: View {
         } else {
             model.pin(artifact.relativePath, sessionId: sessionId)
         }
+    }
+}
+
+/// The header's **Open** with ⌘O: opens the selected row (ART2).
+struct ArtifactOpenSelectedButton: View {
+    let isEnabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            PillLabel(title: "Open", symbol: "arrow.up.forward.app", key: "⌘O")
+        }
+        .buttonStyle(PillStyle(kind: .quiet))
+        .keyboardShortcut("o", modifiers: .command)
+        .disabled(!isEnabled)
+        .help("Open the selected file on this Mac (⌘O)")
+    }
+}
+
+/// What **Open** says it does.
+enum ArtifactOpenText {
+    static func help(_ artifact: ArtifactInfo) -> String {
+        artifact.kind == .html ? "Open in your browser" : "Open in its app on this Mac"
     }
 }

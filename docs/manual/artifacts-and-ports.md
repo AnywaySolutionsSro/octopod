@@ -2,7 +2,9 @@
 
 ## Artifacts
 
-**Artifacts** are files a session made or changed, its build outputs, and files you pinned. Open the panel from the session's **…** menu (**Artifacts**), or with the box button on a session's row on the project page.
+**Artifacts** are files a session made or changed, its build outputs, and files you pinned. Open the panel from the session's **…** menu (**Artifacts**), with ⌥⌘A in the session (or **Session › Artifacts…**), or with the box button on a session's row on the project page. ⌥⌘A again closes it.
+
+To see the artifacts of every session in a project at once, use the project page's **Artifacts** tab (⌘7): see [All of a project's artifacts](#all-of-a-projects-artifacts).
 
 ![The artifacts panel](../../Tests/MCUITests/__Snapshots__/ArtifactsUITests/panelSnapshots.artifacts-panel-light.png)
 
@@ -16,14 +18,17 @@ The panel groups them:
 Each row shows the name, folder, size and age. Its buttons:
 
 - **Preview**: images, PDFs, HTML, Markdown and text. Files over 50 MB can only be downloaded.
+- **Open**: the same kinds of file, in this Mac's own app for them. An HTML page opens in your default browser. See [Opening a file](#opening-a-file).
 - **Download to this Mac** (on the laptop) or **Show in Finder** (on the Studio).
 - **Pin** or **Unpin**.
+
+Click a row to select it (it is outlined). **Open** (⌘O) at the top opens the selected row, or the first row when you haven't selected one.
 
 To pin a file that isn't listed, type its path relative to the project in **Pin a file in the project (relative path)** and press **Pin**.
 
 **Refresh** reloads the panel; **Done** closes it.
 
-The same files also appear as chips in the conversation, with **Preview**, **Download** or **Show in Finder**.
+The same files also appear as chips in the conversation, with **Preview**, **Open**, **Download** or **Show in Finder**.
 
 ### Downloads
 
@@ -33,9 +38,29 @@ An app bundle is packed on the Studio, checked on arrival and unpacked. If the c
 
 Octopod never serves secret-looking files or files outside the project. Downloads are limited to 2 GB.
 
+### Opening a file
+
+**Open** opens the file only when you click it (or press ⌘O). It is offered for images, PDFs, HTML, Markdown and text files. Apps, installers, disk images, archives and files of unknown kind have no **Open**: use **Download** or **Show in Finder** for those.
+
+- On the Studio the file opens where it is.
+- On the laptop Octopod first fetches a copy, with the same checks as **Download**, into `~/Library/Caches/Octopod/Opened Artifacts/SESSION/PROJECT/`, then opens the copy. While it fetches, the row shows a spinner. Opening the same file again replaces the copy. macOS may clear the folder at any time.
+- An HTML page opens in your default browser, which runs it as it runs any page, scripts included. **Preview** stays script-free. On the laptop only the page itself is fetched, so images or styles it loads from next to it may be missing; on the Studio they load.
+
+If no app opens the file: "No app on this Mac opens this file". If the fetch fails, the row shows why, for example "The host stopped answering".
+
 ### Previews
 
 On the laptop a preview downloads a temporary copy, which is deleted when the preview closes. On the Studio the file is shown in place. HTML is shown without scripts, network access, popups or forms, so a page can look different from the browser.
+
+### All of a project's artifacts
+
+The project page's **Artifacts** tab (⌘7) lists the newest artifacts across the project's sessions, newest first: live sessions and ended ones the Studio still lists. It lists the 20 most recently active sessions and shows up to 200 files. A file that several sessions list (sessions in the same checkout) shows once.
+
+Each row shows the file name, then the session, folder, size and age. Its buttons are **Preview**, **Open** and **Download to this Mac** (or **Show in Finder** on the Studio). Rows have no **Pin**: pin from the session's own panel. A preview opens in its own sheet; **Close** closes it.
+
+Click a row to select it; **Open** (⌘O) opens the selected row, or the newest. **Refresh** lists the sessions again. The tab's count is the number of rows.
+
+![The Artifacts tab](../../Tests/MCUITests/__Snapshots__/ProjectArtifactsTabTests/theTab.project-artifacts-light.png)
 
 ## Ports
 

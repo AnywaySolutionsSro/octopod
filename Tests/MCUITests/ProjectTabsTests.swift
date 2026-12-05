@@ -4,7 +4,7 @@ import SwiftUI
 import Testing
 @testable import MCUI
 
-/// PRJ2, layout B: the project page's tabs. A click shows one; ⌘1–⌘6 show one and move the
+/// PRJ2, layout B: the project page's tabs. A click shows one; ⌘1–⌘7 show one and move the
 /// keyboard into it; leaving a tab lets go of what held the keyboard there; "Open Idea" and
 /// the Overview's ideas bring the Ideas tab forward.
 @MainActor
@@ -45,7 +45,7 @@ struct ProjectTabsTests {
 
     @Test func goalsIsOfferedOnlyByAHostThatServesTheBoard() {
         let (model, page) = opened(features: [])
-        #expect(model.projectTabs == [.overview, .sessions, .ideas, .notes, .git])
+        #expect(model.projectTabs == [.overview, .sessions, .ideas, .notes, .git, .artifacts])
         model.selectProjectTab(.goals)
         #expect(page.tab == .overview)
         #expect(!model.handle(Self.command("3")))
@@ -55,10 +55,10 @@ struct ProjectTabsTests {
     }
 
     @Test func eachTabHasItsCommandDigit() {
-        #expect(ProjectTab.allCases.map(\.key.display) == ["⌘1", "⌘2", "⌘3", "⌘4", "⌘5", "⌘6"])
-        #expect(ProjectTab.allCases.map(\.title) == ["Overview", "Sessions", "Goals", "Ideas", "Notes", "Git"])
+        #expect(ProjectTab.allCases.map(\.key.display) == ["⌘1", "⌘2", "⌘3", "⌘4", "⌘5", "⌘6", "⌘7"])
+        #expect(ProjectTab.allCases.map(\.title) == ["Overview", "Sessions", "Goals", "Ideas", "Notes", "Git", "Artifacts"])
         #expect(ProjectTab.allCases.filter(\.needsSupervisor) == [.goals, .ideas, .notes])
-        #expect(ProjectTab.allCases.map(\.id) == [0, 1, 2, 3, 4, 5])
+        #expect(ProjectTab.allCases.map(\.id) == [0, 1, 2, 3, 4, 5, 6])
     }
 
     // MARK: Keys
@@ -77,6 +77,8 @@ struct ProjectTabsTests {
         #expect(page.tab == .sessions)
         #expect(model.handle(Self.command("6")))
         #expect(page.tab == .git)
+        #expect(model.handle(Self.command("7")))
+        #expect(page.tab == .artifacts)
         #expect(model.handle(Self.command("1")))
         #expect(page.tab == .overview)
         #expect(model.isShowingProject, "the areas' ⌘1–⌘5 wait while the page shows")

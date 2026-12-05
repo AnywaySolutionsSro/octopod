@@ -140,6 +140,8 @@ public struct AppCommands: Commands {
                 .keyboardShortcut("r", modifiers: [.command, .shift])
             Button("Agents…", action: actions.openAgents)
                 .keyboardShortcut("a", modifiers: [.command, .shift])
+            Button("Artifacts…", action: actions.openArtifacts)
+                .keyboardShortcut("a", modifiers: [.option, .command])
             Divider()
             Button("Next Session", action: actions.nextSession)
                 .keyboardShortcut(.tab, modifiers: .control)
@@ -190,7 +192,7 @@ public struct AppCommands: Commands {
         }
     }
 
-    /// A project page's tab in the Go menu, with its ⌘-digit (the page's tabs take ⌘1–⌘6 while
+    /// A project page's tab in the Go menu, with its ⌘-digit (the page's tabs take ⌘1–⌘7 while
     /// it is shown).
     func projectTabItem(_ tab: ProjectTab) -> some View {
         Button("Project: " + tab.title, action: actions.projectTab(tab))
@@ -246,6 +248,7 @@ struct CommandActions {
     func renameSession() { perform(.renameSession) }
     func openPalette() { perform(.openPalette) }
     func openAgents() { perform(.openAgents) }
+    func openArtifacts() { perform(.openArtifacts) }
     func showDashboard() { perform(.showArea(.dashboard)) }
     func nextSession() { perform(.nextSession) }
     func previousSession() { perform(.previousSession) }
@@ -268,7 +271,7 @@ struct CommandActions {
 
     func showShortcuts() { perform(.showShortcuts) }
 
-    /// A project page is shown: its tabs own ⌘1–⌘6 (`ShortcutCatalog.projectTabs`).
+    /// A project page is shown: its tabs own ⌘1–⌘7 (`ShortcutCatalog.projectTabs`).
     var showsProjectPage: Bool {
         isRunning && shell.model.isShowingProject
     }

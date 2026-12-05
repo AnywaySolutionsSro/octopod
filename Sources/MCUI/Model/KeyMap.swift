@@ -169,6 +169,8 @@ public enum KeyIntent: Hashable, Sendable {
     case jumpToLatest
     /// ⌘⇧A: opens or closes the Agents view over the open session.
     case openAgents
+    /// ⌥⌘A: opens or closes the open session's Artifacts panel (ART2).
+    case openArtifacts
     /// `x` in the Agents view: stops the highlighted subagent or background task.
     case stopAgent
     /// ⌃X in the Agents view: the first key of ⌃X ⌃K.
@@ -205,7 +207,7 @@ public enum KeyIntent: Hashable, Sendable {
     /// ⇧ with an arrow extends the selection, ⌘A selects every cell, ⌘C copies the selection,
     /// Return sorts by the selected cell's column.
     case moveLeft, moveRight, extendUp, extendDown, extendLeft, extendRight, selectAllCells, copySelection, sortColumn
-    /// ⌘1–⌘6 on a project page: its Overview, Sessions, Goals, Ideas, Notes or Git tab (in
+    /// ⌘1–⌘7 on a project page: its Overview, Sessions, Goals, Ideas, Notes, Git or Artifacts tab (in
     /// place of the areas' ⌘1–⌘5 while the page is shown).
     case projectTab(ProjectTab)
 
@@ -228,7 +230,7 @@ public enum KeyIntent: Hashable, Sendable {
         .toggleSupervisorDoctor, .revokeAllGrants, .lockApp,
         .nextSession, .previousSession, .renameSession, .openPalette, .openRewind, .cycleMode,
         .historyPrevious, .historyNext, .acceptCompletion, .approvalAllow, .approvalDeny,
-        .approvalAllowForSession, .jumpToApproval, .showShortcuts, .jumpToLatest, .openAgents, .stopAgent,
+        .approvalAllowForSession, .jumpToApproval, .showShortcuts, .jumpToLatest, .openAgents, .openArtifacts, .stopAgent,
         .stopAllAgents, .previousCard, .nextCard, .cardPrimary, .dismissCard, .boardOpen, .newGoal, .editGoal, .markDone,
         .toggleFollow, .removeGoal, .moveGoalUp, .moveGoalDown, .collapseGoal, .expandGoal, .startBrief,
         .askSupervisor, .openNote, .editNote, .deleteNote,

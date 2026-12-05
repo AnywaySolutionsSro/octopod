@@ -38,8 +38,9 @@ From left to right:
 | **Ideas** | ⌘4 | The supervisor's ideas |
 | **Notes** | ⌘5 | The project's notes |
 | **Git** | ⌘6 | The project's Git panel |
+| **Artifacts** | ⌘7 | The newest artifacts across the project's sessions |
 
-Each tab shows its count: sessions, open goals, ideas and notes ("3/20"). The tab in front shows its key. While a project page is shown, ⌘1–⌘6 switch its tabs instead of going to Inbox, Sessions, Decided for you, the Supervisor page and the Dashboard; ⌘0 still goes Home, and the Go menu lists the tabs. Press Escape first to use the areas' keys. The page opens on **Overview**.
+Each tab shows its count: sessions, open goals, ideas, notes ("3/20") and artifacts. The tab in front shows its key. While a project page is shown, ⌘1–⌘7 switch its tabs instead of going to Inbox, Sessions, Decided for you, the Supervisor page and the Dashboard; ⌘0 still goes Home, and the Go menu lists the tabs. Press Escape first to use the areas' keys. The page opens on **Overview**.
 
 A tab's key also puts the keyboard in it: ⌘3 on the board, ⌘4 on the first idea, ⌘5 in **Add a note…** (not with 20 notes, when there is no field). A click on a tab only shows it. When you leave a tab, whatever had the keyboard there lets go of it.
 
@@ -69,13 +70,15 @@ In a wide window the blocks sit side by side.
 
 ![The Git tab](../../Tests/MCUITests/__Snapshots__/ProjectPageViewTests/gitTab.project-git-light.png)
 
+**Artifacts** lists the newest files the project's sessions made, changed, built or mentioned, each with its session, and **Preview**, **Open** and **Download** (or **Show in Finder**). Click a row to select it; ⌘O opens it. See [All of a project's artifacts](artifacts-and-ports.md#all-of-a-projects-artifacts).
+
 ### The Thread
 
 The **Thread** stays on the right whatever tab is in front: the chat, its proposal cards, the start picker, and the composer with **Ask for ideas**, **Send** and the idea being discussed. See [Thread](#thread).
 
 ### Before the supervisor is set up
 
-The Thread's place says **The supervisor isn’t set up** with **Set up in Settings**. The **Goals**, **Ideas** and **Notes** tabs say so too, and show no counts. **Overview** shows what needs you and the summary's placeholder. **Sessions** and **Git** work as usual.
+The Thread's place says **The supervisor isn’t set up** with **Set up in Settings**. The **Goals**, **Ideas** and **Notes** tabs say so too, and show no counts. **Overview** shows what needs you and the summary's placeholder. **Sessions**, **Git** and **Artifacts** work as usual.
 
 ![A project page before the supervisor is set up](../../Tests/MCUITests/__Snapshots__/ProjectPageViewTests/notConfigured.project-not-configured-light.png)
 

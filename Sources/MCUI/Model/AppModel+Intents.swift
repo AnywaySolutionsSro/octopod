@@ -419,7 +419,7 @@ extension AppModel {
     /// The key's intent where focus is now. An Escape that does nothing is remembered: a
     /// second one within `KeyRouter.doubleEscape` is Esc Esc.
     private func routed(_ input: KeyInput) -> KeyIntent? {
-        // On a project page ⌘1–⌘6 are its tabs, not the areas.
+        // On a project page ⌘1–⌘7 are its tabs, not the areas.
         if let tab = projectTabIntent(for: input) { return tab }
         let now = clock()
         let intent = KeyRouter.intent(

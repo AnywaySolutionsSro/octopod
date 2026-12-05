@@ -22,7 +22,6 @@ struct SessionMoreButton: View {
     var folded: () -> [String] = { [] }
     @State private var isOpen = false
     @State private var panel: SessionMorePanel
-    @State private var isShowingArtifacts = false
 
     /// `panel` is what the popover shows first (previews and tests; the menu otherwise).
     init(
@@ -56,7 +55,7 @@ struct SessionMoreButton: View {
         .help(Self.title)
         .accessibilityLabel(Text(verbatim: Self.title))
         .popover(isPresented: $isOpen, arrowEdge: .bottom, content: popover)
-        .sheet(isPresented: $isShowingArtifacts, content: artifacts)
+        .sheet(isPresented: isShowingArtifacts, content: artifacts)
         .onAppear(perform: appeared)
         .onDisappear(perform: disappeared)
     }
@@ -131,13 +130,18 @@ struct SessionMoreButton: View {
         model.open(panel, sessionId: session.id)
     }
 
+    /// The session's Artifacts panel: from the menu, or ⌥⌘A (`AppModel.toggleArtifactsPanel`).
+    var isShowingArtifacts: Binding<Bool> {
+        Binding(get: { model.artifacts.panelSessionId == session.id }, set: { if !$0 { closeArtifacts() } })
+    }
+
     func openArtifacts() {
         isOpen = false
-        isShowingArtifacts = true
+        model.artifacts.panelSessionId = session.id
     }
 
     func closeArtifacts() {
-        isShowingArtifacts = false
+        model.artifacts.panelSessionId = nil
     }
 
     func appeared() {
