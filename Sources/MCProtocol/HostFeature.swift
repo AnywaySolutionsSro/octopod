@@ -90,6 +90,10 @@ public enum HostFeature: String, Sendable, CaseIterable {
     /// conversation (`PresenceStatement.start(projectPath:mode:agent:prompt:conversationId:)`).
     /// A client signs these forms only for a host with it, and the old forms otherwise.
     case boundPresence
+    /// Hands a web page a session's agent opens (its `BROWSER`) to the clients that announced
+    /// `ClientFeature.openRequests`, as `ServerMessage.openRequest`, instead of opening a
+    /// browser on the Studio (OPEN1).
+    case openRequests
 
     /// What a host built from this code announces. Listed by hand: a feature is announced
     /// only once the host serves it.
@@ -97,7 +101,7 @@ public enum HostFeature: String, Sendable, CaseIterable {
         .ping, .linkAck, .adaptiveAck, .structuredErrors, .structuredSessions, .confirmsInput, .signInTerminal, .runsProposedControls,
         .supervisorAssistant, .assistantEdits, .grants, .memoryView, .supervisorStreaming, .supervisorHelping,
         .messageAuthors, .agentUsage, .mcpServers, .folderTrust, .startOutcomes, .mcpUseInOctopod,
-        .boundPresence,
+        .boundPresence, .openRequests,
     ]
 
     /// The features a snapshot line announces, read without decoding anything else.
@@ -172,10 +176,14 @@ public enum ClientFeature: String, Sendable, CaseIterable {
     /// (note changes, the bound start). The host tells a client without it, whose request it
     /// refuses for a missing or unmatched proof, to update Octopod on the laptop.
     case boundPresence
+    /// Reads `ServerMessage.openRequest` and offers the page with **Open** (OPEN1). An older
+    /// client is not sent it.
+    case openRequests
 
     /// What a client built from this code announces.
     public static let current: Set<ClientFeature> = [
         .structuredErrors, .notesCards, .timelineAppend, .lineParts, .adaptiveAck, .threadDeltas, .agentUsage, .boundPresence,
+        .openRequests,
     ]
 
     /// `current` as the `hello` carries it: raw values, sorted.

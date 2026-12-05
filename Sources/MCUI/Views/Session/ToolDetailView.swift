@@ -22,6 +22,13 @@ struct ToolDetailView: View {
             }
             content.fixedSize(horizontal: false, vertical: true)
             HStack {
+                // Claude's artifact links open in this Mac's browser (OPEN1).
+                ForEach(ArtifactLinks.find(in: call.detail), id: \.self) { url in
+                    Link(destination: url) {
+                        PillLabel(title: ArtifactLinks.label(url), symbol: "safari", key: nil)
+                    }
+                    .buttonStyle(PillStyle(kind: .outline))
+                }
                 Spacer(minLength: 0)
                 Button(action: copy) {
                     PillLabel(title: "Copy", symbol: "doc.on.doc", key: nil)

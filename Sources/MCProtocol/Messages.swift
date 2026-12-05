@@ -537,6 +537,10 @@ public enum ServerMessage: Codable, Sendable, Hashable {
     /// R1-auth: the sign-in pages a session watched for its ports shows, each waiting on a
     /// localhost callback the session listens on (empty once there are none). SignIn.swift.
     case signInLinks(sessionId: String, links: [SignInLink])
+    /// OPEN1: a web page a session's agent asked to open (`OpenPageRequest`, OpenRequests.swift).
+    /// Only to a client that announced `ClientFeature.openRequests`, from a host that
+    /// announces `HostFeature.openRequests`. The client offers it; nothing opens without a click.
+    case openRequest(OpenPageRequest)
     /// The global thread, oldest first, replacing what the client holds (on `openSupervisor`).
     /// Its new messages come as `threadMessage` with `ThreadMessage.globalThread` as project.
     case supervisorThread([ThreadMessage])

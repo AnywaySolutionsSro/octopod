@@ -18,6 +18,17 @@ The **Conversation** view shows the session as a chat: your messages, the agent'
 - **Copying.** Hover a message for **Copy**. Code blocks have their own **Copy**. Text can be selected.
 - **Tables.** A Markdown table in a reply shows as a table: a header row, columns aligned as the agent wrote them, and cells that wrap. A table wider than the conversation scrolls sideways in its own frame. A long table shows its first 20 rows and **Show all N rows**. Above the table, **Copy** copies it as Markdown, and **Open** opens the full table view. Text in the table can be selected. Links in a table read as text and do not open.
 
+### Pages the agent opens
+
+The agent runs on the Studio. When it opens a web page, for example a `claude.ai/artifact/…` link after publishing an artifact, nothing opens on the Studio. A slim chip appears above the approvals instead: "The agent wants to open claude.ai/artifact/…".
+
+- **Open** opens the page in the default browser of the Mac you are using: the MacBook when you work from it, the Studio when you work there.
+- × puts the chip away. Nothing opens unless you click **Open**, on the Studio too.
+- Only plain web pages (`http` and `https`) are offered. A session shows its three newest.
+- A Mac with an older Octopod doesn't show these chips.
+
+Links in the agent's replies are clickable and open on the Mac you are using. A tool's details (click a tool step) show **Open claude.ai/artifact/…** for each Claude artifact link in its output; other links there stay plain text.
+
 ### The full table view
 
 **Open** shows the whole table in a sheet that covers the window and follows it when you resize the window. It opens at the table's first column, with the header at the top:

@@ -53,6 +53,8 @@ public final class HostRuntime {
     private(set) var supervisor: SupervisorService?
     /// Reconciles sessions with tmux and prunes old decisions while the host runs.
     private var maintenance: Task<Void, Never>?
+    /// Offers the pages the sessions' agents open (`HostEngine.relayOpenRequests`, OPEN1).
+    private var openRelay: Task<Void, Never>?
     /// Keeps the Studio awake while sessions run (`KeepAwake`), following the engine.
     public private(set) var keepAwake: KeepAwake?
     private var awakeFollower: Task<Void, Never>?
@@ -169,6 +171,7 @@ public final class HostRuntime {
             try marker.markRunning()
             await engine.configureHousekeeping(home: home)
             maintenance = Task { await engine.maintain() }
+            openRelay = Task { await engine.relayOpenRequests() }
             startResilience(engine, resilience)
             log("host: started (previous run: \(cause.rawValue))")
         } catch HostLockError.alreadyRunning {
@@ -411,6 +414,8 @@ public final class HostRuntime {
         }
         maintenance?.cancel()
         maintenance = nil
+        openRelay?.cancel()
+        openRelay = nil
         supervisor?.stopInitiative()
         awakeFollower?.cancel()
         awakeFollower = nil

@@ -359,7 +359,8 @@ extension HostEngine {
 
     /// What a driver starts the session's agent with: the agent's executable, the folder the
     /// session runs in (its worktree, when it has one), the model and effort it was started
-    /// with, and the app's environment scrubbed of API keys with the login shell's `PATH`.
+    /// with, and the app's environment scrubbed of API keys with the login shell's `PATH`,
+    /// with Octopod's `octopod-open` as its browser (`openEnvironment(for:)`).
     ///
     /// `folderTrusted` only lets a driver ask the agent: the Codex driver loads a folder
     /// writable only when Codex's own user config records it as trusted. The engine has no
@@ -392,7 +393,7 @@ extension HostEngine {
             workingDirectory: URL(fileURLWithPath: directory), conversation: conversation, mode: session.permissionMode,
             model: record.model, effort: record.effort, extraDirectories: compose.extraDirectories[session.id] ?? [],
             folderTrusted: true,
-            environment: AgentEnvironment.scrubbed(agentEnvironment(), path: await cleanedSessionPath()),
+            environment: withOpener(AgentEnvironment.scrubbed(agentEnvironment(), path: await cleanedSessionPath()), for: session.id),
             gitRoot: Self.gitRoot(of: session.projectPath), lastAppliedPolicy: storedPolicy(of: session.id),
             uploadFolder: uploadFolder(of: session.id))
     }

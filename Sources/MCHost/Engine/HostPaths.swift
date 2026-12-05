@@ -30,6 +30,10 @@ public struct HostPaths: Sendable, Equatable {
     public var binDir: URL { root.appendingPathComponent("bin") }
     /// The `mc-relay` the app key's `authorized_keys` line runs (`installRelay(from:)`).
     public var installedRelay: URL { binDir.appendingPathComponent("mc-relay") }
+    /// The `BROWSER` of every session's agent (`installOpenHelper()`, `OpenDrop`).
+    public var openHelper: URL { binDir.appendingPathComponent("octopod-open") }
+    /// The sessions' folders for the pages their agents open (`OpenDrop`).
+    public var openDropDir: URL { root.appendingPathComponent("open") }
     /// What the app's tmux server is started with (`TmuxLockdown`, `installTmuxConfig()`).
     public var tmuxConfig: URL { root.appendingPathComponent("tmux.conf") }
     /// Project logos, one PNG per project (`ProjectLogoStore`).
