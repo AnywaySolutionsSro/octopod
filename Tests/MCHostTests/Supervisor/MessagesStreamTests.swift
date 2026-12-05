@@ -279,12 +279,43 @@ final class StreamStubProtocol: URLProtocol, @unchecked Sendable {
             .object(["type": .string("tool_use"), "id": .string(""), "name": .string(""), "input": .object([:])]),
             .null,
         ])
-        // A delta with no delta at all fits no block.
+        // A delta with no delta at all adds nothing.
         let bare = event(["type": .string("content_block_delta"), "index": .number(0)])
-        #expect(throws: MessagesStream.Failure.self) {
-            var stream = MessagesStream()
-            for line in SSE.start() + SSE.textBlock(0, []) + [bare] { _ = try stream.read(line) }
+        #expect(try Self.read(SSE.start() + SSE.textBlock(0, ["a"]) + [bare] + SSE.end()).result.get().content
+            == [.object(["type": .string("text"), "text": .string("a")])])
+    }
+
+    /// The "a delta for no block of its kind" failure the owner saw: a thinking block's
+    /// deltas, a citation on a text block and a delta kind added later are all read.
+    @Test func thinkingCitationsAndLaterDeltaKindsAreRead() throws {
+        func event(_ fields: [String: JSONValue]) -> String { SSE.data(.object(fields)) }
+        func delta(_ index: Int, _ fields: [String: JSONValue]) -> String {
+            event(["type": .string("content_block_delta"), "index": .number(Double(index)), "delta": .object(fields)])
         }
+        let lines = SSE.start() + [
+            event(["type": .string("content_block_start"), "index": .number(0),
+                   "content_block": .object(["type": .string("thinking"), "thinking": .string("")])]),
+            delta(0, ["type": .string("thinking_delta"), "thinking": .string("Let me ")]),
+            delta(0, ["type": .string("thinking_delta"), "thinking": .string("look.")]),
+            delta(0, ["type": .string("thinking_delta")]),
+            delta(0, ["type": .string("signature_delta"), "signature": .string("sig")]),
+            delta(0, ["type": .string("signature_delta")]),
+            delta(0, ["type": .string("something_new"), "x": .string("y")]),
+            event(["type": .string("content_block_stop"), "index": .number(0)]),
+            // A block start with no block: deltas for it change nothing.
+            event(["type": .string("content_block_start"), "index": .number(2)]),
+            delta(2, ["type": .string("thinking_delta"), "thinking": .string("lost")]),
+            delta(2, ["type": .string("signature_delta"), "signature": .string("lost")]),
+        ] + SSE.textBlock(1, ["Done"]) + [
+            delta(1, ["type": .string("citations_delta"), "citation": .object([:])]),
+        ] + SSE.end()
+        let (texts, result) = Self.read(lines)
+        #expect(texts == ["Done"])
+        #expect(try result.get().content == [
+            .object(["type": .string("thinking"), "thinking": .string("Let me look."), "signature": .string("sig")]),
+            .object(["type": .string("text"), "text": .string("Done")]),
+            .null,
+        ])
     }
 
 }
