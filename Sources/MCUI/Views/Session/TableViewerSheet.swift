@@ -2,18 +2,46 @@ import AppKit
 import SwiftUI
 
 /// Hosts the full table view for every table under it: puts a `TableOpener` in the
-/// environment and shows the opened table in a sheet over the window. Closed with the
-/// window's content (the app lock takes it away with the rest). `presence` tells the model
-/// while the view is up, so the session's menu chords leave the session behind it alone.
+/// environment and shows the opened table in a sheet that covers the window, less `inset`,
+/// and follows it when the window is resized. Closed with the window's content (the app lock
+/// takes it away with the rest). `presence` tells the model while the view is up, so the
+/// session's menu chords leave the session behind it alone.
 struct TableViewerHost: ViewModifier {
+    /// The room left between the sheet and the window's edges.
+    static let inset: CGFloat = Metrics.windowInset
     @State private var viewer: TableViewerModel?
+    /// The size of the content the host is on: the window's content area under `RootView`.
+    @State private var windowSize: CGSize = .zero
     var pasteboard: PasteboardWriter = .general
     var presence: @MainActor (Bool) -> Void = { _ in }
 
     func body(content: Content) -> some View {
         content
             .environment(\.tableOpener, TableOpener(open: open))
-            .sheet(item: $viewer, onDismiss: dismissed, content: TableViewerSheet.init)
+            .onGeometryChange(for: CGSize.self, of: \.size, action: measured)
+            .sheet(item: shown, onDismiss: dismissed, content: sheet)
+    }
+
+    func sheet(_ model: TableViewerModel) -> some View {
+        let size = Self.sheetSize(in: windowSize)
+        return TableViewerSheet(model: model).frame(width: size.width, height: size.height)
+    }
+
+    /// The opened table, once the window is measured: a sheet takes its size when it is
+    /// presented, so it waits for the window's.
+    var shown: Binding<TableViewerModel?> {
+        Binding(get: { windowSize == .zero ? nil : viewer }, set: { viewer = $0 })
+    }
+
+    func measured(_ size: CGSize) {
+        windowSize = size
+    }
+
+    /// The window's size less `inset` on every side, never under the sheet's minimum.
+    static func sheetSize(in window: CGSize) -> CGSize {
+        CGSize(
+            width: max(window.width - 2 * inset, TableViewerSheet.minimumSize.width),
+            height: max(window.height - 2 * inset, TableViewerSheet.minimumSize.height))
     }
 
     func open(_ table: MarkdownTable) {
@@ -68,6 +96,9 @@ struct TableViewerSheet: View {
         .onChange(of: model.filterRequests, focusFilter)
     }
 
+    /// The rows are exactly as wide as the columns (a lazy stack in a two-way scroll view does
+    /// not measure that itself, and centred its rows past the leading edge), and the scroll view
+    /// starts, and aligns a short table, at its top-leading corner.
     private var grid: some View {
         ScrollView([.horizontal, .vertical]) {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
@@ -77,7 +108,9 @@ struct TableViewerSheet: View {
                     headerRow
                 }
             }
+            .frame(width: model.widths.reduce(0, +), alignment: .leading)
         }
+        .defaultScrollAnchor(.topLeading)
         .flatLayer(RoundedRectangle(cornerRadius: Metrics.tileRadius, style: .continuous), fill: Palette.well)
         .clipShape(RoundedRectangle(cornerRadius: Metrics.tileRadius, style: .continuous))
         .focusable()

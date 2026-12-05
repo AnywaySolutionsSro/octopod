@@ -1165,7 +1165,13 @@ Cells are selectable text. **Open** and "Show all" call the
 
 `TableViewerHost` (`Views/Session/TableViewerSheet.swift`), on `RootView`, puts the opener in
 the environment and shows `TableViewerSheet` as a sheet. The app has no second window, and a
-sheet goes away with the window's content when the app locks. `TableViewerModel`
+sheet goes away with the window's content when the app locks. The host measures its content
+(`onGeometryChange`) and sizes the sheet to it less `TableViewerHost.inset` on each side
+(`sheetSize(in:)`, never under `TableViewerSheet.minimumSize`), so the sheet covers the window
+and follows a resize. In the grid, the `LazyVStack` is framed to the sum of the column widths
+(a lazy stack in a two-way `ScrollView` does not measure its rows' width, and centred them
+past the leading edge), and `defaultScrollAnchor(.topLeading)` starts the scroll view, and
+aligns a short table, at its top-leading corner. `TableViewerModel`
 (`Model/Timeline/TableViewerModel.swift`) holds its state:
 
 - `order`: the rows shown, filtered (`setFilter`: a cell containing the text, ignoring case
