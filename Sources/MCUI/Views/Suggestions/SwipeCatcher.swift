@@ -33,6 +33,10 @@ extension SwipeEvent {
 /// part with nothing laid over it (`showsRow(at:)`), and an event is swallowed only when
 /// `receive` takes it (the row's sideways swipe); every other event passes on untouched, so
 /// the feed scrolls as usual. Clicks pass through it.
+///
+/// The supervisor panel's swipe uses the same view with its own rule for where a gesture is
+/// its own (`claim`, `PanelSwipeCatcher`). Rows in a window are listed (`rows`), so the
+/// panel leaves every gesture that starts on a row to the row.
 final class SwipeCatcherView: NSView {
     typealias AddMonitor = @MainActor (NSEvent.EventTypeMask, @escaping (NSEvent) -> NSEvent?) -> Any?
 
@@ -49,6 +53,21 @@ final class SwipeCatcherView: NSView {
 
     var hasMonitor: Bool { monitor != nil }
 
+    /// The suggestion rows in a window now (weakly held).
+    static let rows = NSHashTable<SwipeCatcherView>.weakObjects()
+
+    /// Where a gesture beginning at a point (in the window) is this catcher's; nil for a
+    /// suggestion row's catcher, whose gestures begin on the row as drawn (`showsRow(at:)`).
+    var claim: (@MainActor (SwipeCatcherView, NSPoint) -> Bool)?
+
+    /// A suggestion row's catcher (listed in `rows`), not the panel's.
+    var isRow: Bool { claim == nil }
+
+    /// `point` (in `window`) is on a suggestion row as drawn: a gesture starting there is the row's.
+    static func rowShows(at point: NSPoint, in window: NSWindow?) -> Bool {
+        rows.allObjects.contains { $0.isRow && $0.window != nil && $0.window === window && $0.showsRow(at: point) }
+    }
+
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func viewDidMoveToWindow() {
@@ -58,7 +77,11 @@ final class SwipeCatcherView: NSView {
             self.monitor = nil
         }
         tracking = false
-        guard window != nil else { return }
+        guard window != nil else {
+            Self.rows.remove(self)
+            return
+        }
+        if isRow { Self.rows.add(self) }
         // Local monitors run on the main thread.
         monitor = addMonitor(.scrollWheel) { [weak self] event in
             let taken = MainActor.assumeIsolated { self?.takes(event) == true }
@@ -73,13 +96,25 @@ final class SwipeCatcherView: NSView {
     }
 
     /// A gesture's start decides whether it is this row's: it began in this view's window,
-    /// over the part of the row that shows (`showsRow(at:)`). Every later event of it goes to
-    /// the row, wherever the pointer is.
+    /// where `claims(at:)` takes it (for a row, over the part of the row that shows). Every
+    /// later event of it goes to the row, wherever the pointer is.
     func route(_ swipe: SwipeEvent, window eventWindow: NSWindow?, at point: NSPoint) -> Bool {
         if swipe.phase == .began {
-            tracking = eventWindow != nil && eventWindow === window && showsRow(at: point)
+            tracking = eventWindow != nil && eventWindow === window && claims(at: point)
         }
         return tracking && receive(swipe)
+    }
+
+    /// A gesture that begins at `point` (in the window) is this catcher's: for a row, it
+    /// begins on the row as drawn.
+    func claims(at point: NSPoint) -> Bool {
+        claim.map { $0(self, point) } ?? showsRow(at: point)
+    }
+
+    /// The view a click at `point` (in the window) would reach, or nil outside the window's content.
+    func viewHit(at point: NSPoint) -> NSView? {
+        guard let content = window?.contentView, let frameView = content.superview else { return nil }
+        return content.hitTest(frameView.convert(point, from: nil))
     }
 
     /// `point` (in the window) is on the row as drawn: inside the row's visible part, not on a
@@ -89,8 +124,7 @@ final class SwipeCatcherView: NSView {
     /// outside it, AppKit's or SwiftUI's own, takes the point instead.
     func showsRow(at point: NSPoint) -> Bool {
         guard visibleRect.intersection(bounds).contains(convert(point, from: nil)),
-              let content = window?.contentView, let frameView = content.superview,
-              let hit = content.hitTest(frameView.convert(point, from: nil)) else { return false }
+              let content = window?.contentView, let hit = viewHit(at: point) else { return false }
         return isDescendant(of: hit) && hit.isDescendant(of: enclosingScrollView ?? content)
     }
 }
