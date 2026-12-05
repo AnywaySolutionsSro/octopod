@@ -306,6 +306,10 @@ final class StreamStubProtocol: URLProtocol, @unchecked Sendable {
             event(["type": .string("content_block_start"), "index": .number(2)]),
             delta(2, ["type": .string("thinking_delta"), "thinking": .string("lost")]),
             delta(2, ["type": .string("signature_delta"), "signature": .string("lost")]),
+            // A thinking block that starts without its text gets it from the first delta.
+            event(["type": .string("content_block_start"), "index": .number(3),
+                   "content_block": .object(["type": .string("thinking")])]),
+            delta(3, ["type": .string("thinking_delta"), "thinking": .string("x")]),
         ] + SSE.textBlock(1, ["Done"]) + [
             delta(1, ["type": .string("citations_delta"), "citation": .object([:])]),
         ] + SSE.end()
@@ -315,6 +319,7 @@ final class StreamStubProtocol: URLProtocol, @unchecked Sendable {
             .object(["type": .string("thinking"), "thinking": .string("Let me look."), "signature": .string("sig")]),
             .object(["type": .string("text"), "text": .string("Done")]),
             .null,
+            .object(["type": .string("thinking"), "thinking": .string("x")]),
         ])
     }
 
