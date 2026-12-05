@@ -20,7 +20,7 @@ The **Conversation** view shows the session as a chat: your messages, the agent'
 
 ### The full table view
 
-**Open** shows the whole table in a large sheet over the window:
+**Open** shows the whole table in a sheet that covers the window and follows it when you resize the window. It opens at the table's first column, with the header at the top:
 
 - Every row and every cell in full. The header stays on top while you scroll.
 - Click a column's header to sort by it: ascending, then descending, then back to the original order. Numbers sort as numbers.

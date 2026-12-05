@@ -176,6 +176,8 @@ struct MarkdownTableViewActionTests {
         let view = NSHostingView(rootView: Color.clear.modifier(host))
         view.layoutSubtreeIfNeeded()
         host.open(table)
+        // Escape: the sheet sets its binding to nil.
+        host.shown.wrappedValue = nil
         host.close()
         host.dismissed()
         // The model hears while the view is up, so the session's chords wait (I3).
@@ -419,5 +421,54 @@ struct TableViewerSheetWindowTests {
         window.makeKeyAndOrderFront(nil)
         #expect(await eventually { window.attachedSheet != nil })
         window.attachedSheet.map { window.endSheet($0) }
+    }
+
+    /// The sheet covers the window it is shown in, with a small inset, and follows a resize.
+    @Test(.timeLimit(.minutes(15)))
+    func theSheetFillsTheWindow() async throws {
+        let window = TestWindow(contentRect: CGRect(x: 0, y: 0, width: 1_300, height: 900), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(
+            rootView: OpensOnAppear(table: TableSamples.table(TableSamples.narrow)).modifier(TableViewerHost(pasteboard: PasteboardWriter { _ in })))
+        window.makeKeyAndOrderFront(nil)
+        #expect(await eventually { window.attachedSheet != nil })
+        let inset = 2 * TableViewerHost.inset
+        #expect(await eventually { window.attachedSheet?.frame.width == 1_300 - inset })
+        #expect(window.attachedSheet?.contentLayoutRect.height == 900 - inset, "\(String(describing: window.attachedSheet?.frame))")
+        window.setContentSize(CGSize(width: 1_100, height: 760))
+        #expect(await eventually { window.attachedSheet?.frame.width == 1_100 - inset })
+        #expect(window.attachedSheet?.contentLayoutRect.height == 760 - inset)
+        window.attachedSheet.map { window.endSheet($0) }
+        #expect(TableViewerHost.sheetSize(in: .zero) == TableViewerSheet.minimumSize)
+    }
+
+    /// A wide, short table opens at its first column with the header at the top: nothing
+    /// scrolled away to the left, nothing empty above the header.
+    @Test(.timeLimit(.minutes(15)))
+    func theGridOpensAtItsTopLeadingCorner() async throws {
+        let table = TableSamples.table(TableSamples.wide)
+        let model = TableViewerModel(table: table, pasteboard: PasteboardWriter { _ in }, close: {})
+        let window = TestWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: OpensOnAppear(table: table).modifier(TableViewerHost(pasteboard: PasteboardWriter { _ in })))
+        window.makeKeyAndOrderFront(nil)
+        #expect(await eventually { window.attachedSheet.flatMap { Self.scrollView(in: $0.contentView) } != nil })
+        let sheet = try #require(window.attachedSheet)
+        defer { window.endSheet(sheet) }
+        sheet.contentView?.layoutSubtreeIfNeeded()
+        let scroll = try #require(Self.scrollView(in: sheet.contentView))
+        let document = try #require(scroll.documentView)
+        #expect(await eventually { document.frame.width >= model.widths.reduce(0, +) })
+        let visible = scroll.documentVisibleRect
+        // The first column at the leading edge.
+        #expect(visible.minX == document.frame.minX)
+        // The header at the top: the document starts at the top of the visible area.
+        #expect(visible.minY == (document.isFlipped ? document.frame.minY : document.frame.maxY - visible.height))
+        // All columns reachable: the document is as wide as the columns.
+        #expect(abs(document.frame.width - model.widths.reduce(0, +)) < 1)
+    }
+
+    static func scrollView(in view: NSView?) -> NSScrollView? {
+        guard let view else { return nil }
+        if let scroll = view as? NSScrollView { return scroll }
+        return view.subviews.lazy.compactMap { scrollView(in: $0) }.first
     }
 }
