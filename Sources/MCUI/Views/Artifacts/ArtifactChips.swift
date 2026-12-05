@@ -125,8 +125,8 @@ struct ArtifactChipRow: View {
     }
 }
 
-/// One mentioned file: its kind and name, then Preview and Download (Show in Finder on the
-/// Studio), with the download's progress.
+/// One mentioned file: its kind and name, then Preview, Open and Download (Show in Finder on
+/// the Studio), with the download's progress.
 struct ArtifactChip: View {
     let context: ArtifactMentionContext
     let artifact: ArtifactInfo
@@ -151,6 +151,7 @@ struct ArtifactChip: View {
             transfer
             if ArtifactPreviewKind.of(artifact) != nil {
                 chipButton("Preview", symbol: "eye", action: preview)
+                chipButton("Open", symbol: "arrow.up.forward.app", action: open)
             }
             chipButton(context.isLocal ? "Show in Finder" : "Download", symbol: context.isLocal ? "folder" : "arrow.down.circle", action: download)
         }
@@ -169,6 +170,16 @@ struct ArtifactChip: View {
             ProgressView(value: fraction).frame(width: 60)
         case .done?:
             chipButton("Show download", symbol: "magnifyingglass", action: revealDownloaded)
+        case .failed(let message)?:
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(Palette.danger)
+                .help(message)
+        case nil:
+            EmptyView()
+        }
+        switch model.opens[artifact.id] {
+        case .fetching?:
+            ProgressView().controlSize(.mini)
         case .failed(let message)?:
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(Palette.danger)
@@ -198,6 +209,11 @@ struct ArtifactChip: View {
 
     func download() {
         model.download(artifact, sessionId: context.sessionId, isLocal: context.isLocal)
+    }
+
+    /// Opens the file on this Mac (ART2).
+    func open() {
+        model.open(artifact, sessionId: context.sessionId, isLocal: context.isLocal)
     }
 
     func revealDownloaded() {

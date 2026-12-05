@@ -1,6 +1,6 @@
 import Foundation
 
-/// The project page's tabs (layout B): a click shows one; ⌘1–⌘6 show one and move the
+/// The project page's tabs (layout B): a click shows one; ⌘1–⌘7 show one and move the
 /// keyboard into it, so its keys work at once. Leaving a tab lets go of what held the
 /// keyboard in it (the board, the feed, an idea card), and the window takes it back: the
 /// keyboard is never left in a view that is gone.
@@ -26,7 +26,7 @@ extension AppModel {
         page.select(tab)
     }
 
-    /// ⌘1–⌘6: the tab shows with the keyboard in it: the board (Goals), the first idea's card
+    /// ⌘1–⌘7: the tab shows with the keyboard in it: the board (Goals), the first idea's card
     /// (Ideas) or the note field (Notes); elsewhere the window keeps it. False when the page
     /// is not shown or does not offer the tab.
     func selectProjectTabByKey(_ tab: ProjectTab) -> Bool {

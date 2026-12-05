@@ -79,6 +79,29 @@ A refusal is `artifactError(id:code:message:)`. `ArtifactErrorCode` is `notFound
 - A packed bundle is checked against its SHA-256, listed with `zipinfo`, then unpacked with `ditto` (`DittoExtractor`).
 - Cancelling the task removes the partial files.
 
+`ArtifactsModel` (`Sources/MCUI/Views/Artifacts/ArtifactsModel.swift`) runs the panel, the chips and the project tab. It keeps one `ArtifactDownloader` for **Download** (`~/Downloads/Octopod`), one for previews (a temporary folder) and, for **Open**, one per session.
+
+### Open
+
+**Open** (`ArtifactsModel+Open.swift`) opens an artifact in this Mac's default app, HTML in the default browser. It runs only on a click, or ⌘O on the selected row.
+
+- `canOpen` is the same set as Preview (`ArtifactPreviewKind.of`): HTML, PDF, image, Markdown and text files, never a directory. Apps, installers, disk images, archives and `other` have no Open, because opening them can run code.
+- On the Studio (`isLocal`) it opens `projectPath/relativePath` in place.
+- On the laptop it downloads through `openDownloader(sessionId)`, an `ArtifactDownloader` rooted at `openRoot/<session>` (`ArtifactsModel.defaultOpenRoot`, `~/Library/Caches/Octopod/Opened Artifacts`; the session folder keeps letters, digits and `-` only, `folderName`). The host checks are the download's: the id must be in that session's listing, and `ArtifactScope` checks the path again. The copy from the previous Open of the same file in the same session is removed first (`openedCopies`), so the name stays the same.
+- `opens[artifactId]` is `.fetching` while it downloads, `.failed(message)` when it fails or no app opens the file. The task is `tasks["open:<id>"]`; the host's errors for it are not the panel's notice.
+- `ArtifactOpening` is what opens: `NSWorkspace` in the app, `OpenRecorder` in tests. For HTML, `urlForApplication(toOpen:)` with an `https` URL finds the default browser and `open(_:withApplicationAt:configuration:completionHandler:)` opens the file in it; without one, `open(_:)`.
+- `selectedKey` (`ArtifactsModel.key`: session id and artifact id) is the row a click selected. `ArtifactOpenSelectedButton` (⌘O) opens it, or the first row shown when it is not listed.
+
+### The project's Artifacts tab
+
+`ProjectArtifactsTab` (`Sources/MCUI/Views/Project/ProjectArtifactsTab.swift`, `ProjectTab.artifacts`, ⌘7) lists the newest artifacts across a project's sessions. There is no project listing on the wire: the client sends `listArtifacts` for each of the project's sessions (`AppModel.projectPageSessions`, live and ended), the 20 most recently active (`ProjectArtifacts.maxSessions`). So every row is one the host listed, and checked, for that session, and its Preview, Open and Download name that session.
+
+`ProjectArtifacts.rows` merges the listings: each file once (by `projectPath/relativePath`, the most recently active session keeps it), newest `modifiedAt` first, at most 200 (`maxShown`). Rows reuse `ArtifactRow` with `sessionName`, which puts the session first in the detail line, leaves out Pin, and opens Preview in the tab's own sheet (`Preview.isInline`).
+
+### The panel's key
+
+⌥⌘A (`KeyIntent.openArtifacts`, Session menu **Artifacts…**) runs `AppModel.toggleArtifactsPanel` (`AppModel+ArtifactsPanel.swift`). It sets `ArtifactsModel.panelSessionId` to the shown session, or clears it, and does nothing under another sheet (`hasOpenSheet`). `SessionMoreButton` presents its Artifacts sheet from `panelSessionId`, so the **…** menu and the key open the same sheet.
+
 ## Attachments
 
 An attachment is a screenshot, image or file the user sends with a message. Protocol types are in `Sources/MCProtocol/Attachments.swift`.

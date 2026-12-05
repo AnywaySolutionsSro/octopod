@@ -30,7 +30,7 @@ public struct Shortcut: Equatable, Identifiable, Sendable {
         /// The full table view: its keys are its view's own (`TableViewerModel`), read from
         /// these rows.
         case tableViewer
-        /// A project page's tabs: ⌘1–⌘6 while the page is shown, in place of the areas' keys
+        /// A project page's tabs: ⌘1–⌘7 while the page is shown, in place of the areas' keys
         /// (`AppModel.projectTabIntent(for:)`, and the Go menu).
         case projectPage
     }
@@ -65,7 +65,7 @@ public enum ShortcutCatalog {
     public static let all: [Shortcut] = anywhere + session + composer + list + approvalCard + transient + assistant + grants + suggestions
         + mcp + tableView + appLock + projectTabs
 
-    /// A project page's tabs (layout B), ⌘1 for Overview to ⌘6 for Git.
+    /// A project page's tabs (layout B), ⌘1 for Overview to ⌘7 for Artifacts.
     static let projectTabs: [Shortcut] = ProjectTab.allCases.map { tab in
         Shortcut("project-tab-\(tab.title.lowercased())", tab.key, tab.title + " tab", .projectTab(tab), .projectPage)
     }
@@ -178,6 +178,7 @@ public enum ShortcutCatalog {
             "rename-session", KeyInput(key: "r", modifiers: [.command, .shift]), "Rename session", .renameSession,
             .session),
         Shortcut("agents", KeyInput(key: "a", modifiers: [.command, .shift]), "Agents and background tasks", .openAgents, .session),
+        Shortcut("artifacts", KeyInput(key: "a", modifiers: [.option, .command]), "Artifacts panel", .openArtifacts, .session),
     ]
 
     static let composer: [Shortcut] = [

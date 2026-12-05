@@ -209,7 +209,7 @@ extension AppModel {
 
     // MARK: Commands
 
-    /// `⌘T`, `⌘.`, `⌘E`, `⌘K` and `⌘⇧A`, which work whatever has the keyboard (they are menu
+    /// `⌘T`, `⌘.`, `⌘E`, `⌘K`, `⌘⇧A` and `⌥⌘A`, which work whatever has the keyboard (they are menu
     /// commands too); nil for every other intent. `⌘L` is `focusComposerByKey`'s. Under an
     /// open sheet (`hasOpenSheet`) those that act on the session behind it do nothing.
     func performSessionCommand(_ intent: KeyIntent) -> Bool? {
@@ -220,6 +220,7 @@ extension AppModel {
         case .renameSession: !hasOpenSheet && renameShown()
         case .openPalette: (palette != nil || !hasOpenSheet) && togglePalette()
         case .openAgents: toggleAgents()
+        case .openArtifacts: toggleArtifactsPanel()
         case .jumpToLatest: jumpToLatestByKey()
         default: nil
         }

@@ -64,6 +64,12 @@ public final class ArtifactsModel {
     /// The last refusal from the host (shown under the list).
     public internal(set) var notice: String?
     public var pinDraft = ""
+    /// Files being fetched to open on this Mac, or why that failed, by artifact id (ART2).
+    public internal(set) var opens: [String: OpenState] = [:]
+    /// The row ⌘O opens, as `ArtifactsModel.key(_:sessionId:)`; nil picks the first row.
+    public var selectedKey: String?
+    /// The session whose Artifacts panel ⌥⌘A opened from the session view (ART2).
+    public var panelSessionId: String?
     /// When each session was last listed for paths its messages mention (A2).
     @ObservationIgnored var mentionRefreshes: [String: Date] = [:]
 
@@ -71,18 +77,32 @@ public final class ArtifactsModel {
     @ObservationIgnored let downloader: ArtifactDownloader
     @ObservationIgnored let previewDownloader: ArtifactDownloader
     @ObservationIgnored let revealer: any ArtifactRevealing
+    @ObservationIgnored let opener: any ArtifactOpening
+    @ObservationIgnored let openRoot: URL
+    @ObservationIgnored let timing: ArtifactDownloader.Timing
+    @ObservationIgnored let extractor: any ArchiveExtracting
+    /// One downloader per session, each writing under its own folder of `openRoot`.
+    @ObservationIgnored var openDownloaders: [String: ArtifactDownloader] = [:]
+    /// The last copy fetched to open, per session and artifact: removed before the next.
+    @ObservationIgnored var openedCopies: [String: URL] = [:]
     @ObservationIgnored var tasks: [String: Task<Void, Never>] = [:]
 
     public init(
         downloadRoot: URL,
         previewRoot: URL = FileManager.default.temporaryDirectory.appendingPathComponent("mc-artifact-previews"),
+        openRoot: URL = ArtifactsModel.defaultOpenRoot,
         timing: ArtifactDownloader.Timing = .init(),
         extractor: any ArchiveExtracting = DittoExtractor(),
         revealer: any ArtifactRevealing = NSWorkspace.shared,
+        opener: any ArtifactOpening = NSWorkspace.shared,
         send: @escaping @MainActor @Sendable (ClientMessage) -> Void
     ) {
         self.send = send
         self.revealer = revealer
+        self.opener = opener
+        self.openRoot = openRoot
+        self.timing = timing
+        self.extractor = extractor
         let relay: ArtifactDownloader.Send = { message in
             await MainActor.run { send(message) }
         }
@@ -112,7 +132,7 @@ public final class ArtifactsModel {
         default:
             break
         }
-        let downloaders = [downloader, previewDownloader]
+        let downloaders = [downloader, previewDownloader] + openDownloaders.values
         Task {
             for downloader in downloaders {
                 await downloader.receive(message)
@@ -125,7 +145,7 @@ public final class ArtifactsModel {
     static let noticeCodes: Set<ArtifactErrorCode> = [.refused, .notFound, .tooLarge]
 
     private func isIdle(_ id: String) -> Bool {
-        tasks[id] == nil && preview?.id != id
+        tasks[id] == nil && tasks[Self.openTask(id)] == nil && preview?.id != id
     }
 
     // MARK: Intents

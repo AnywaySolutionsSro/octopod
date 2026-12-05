@@ -1,10 +1,11 @@
 import MCProtocol
 import SwiftUI
 
-/// The tabs of a project page (layout B): Overview, Sessions, Goals, Ideas, Notes and Git.
-/// ⌘1–⌘6 switch them while the page is shown (`ShortcutCatalog.projectTabs`).
+/// The tabs of a project page (layout B): Overview, Sessions, Goals, Ideas, Notes, Git and
+/// Artifacts.
+/// ⌘1–⌘7 switch them while the page is shown (`ShortcutCatalog.projectTabs`).
 public enum ProjectTab: Int, CaseIterable, Hashable, Sendable, Identifiable {
-    case overview, sessions, goals, ideas, notes, git
+    case overview, sessions, goals, ideas, notes, git, artifacts
 
     public var id: Int { rawValue }
 
@@ -16,10 +17,11 @@ public enum ProjectTab: Int, CaseIterable, Hashable, Sendable, Identifiable {
         case .ideas: "Ideas"
         case .notes: "Notes"
         case .git: "Git"
+        case .artifacts: "Artifacts"
         }
     }
 
-    /// ⌘1 for Overview … ⌘6 for Git.
+    /// ⌘1 for Overview … ⌘6 for Git, ⌘7 for Artifacts.
     public var key: KeyInput {
         KeyInput(key: Character("\(rawValue + 1)"), modifiers: .command)
     }
