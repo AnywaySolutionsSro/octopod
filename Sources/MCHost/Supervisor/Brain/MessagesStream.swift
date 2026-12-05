@@ -139,17 +139,38 @@ struct MessagesStream: Sendable {
     private mutating func delta(_ event: JSONValue) throws -> String? {
         let index = try self.index(event)
         let delta = event["delta"] ?? .null
-        switch (blocks[index], delta["type"]?.stringValue) {
-        case (.text?, "text_delta"):
+        guard let block = blocks[index] else { throw Failure(reason: "a delta for no block of its kind") }
+        switch (block, delta["type"]?.stringValue) {
+        case (.text, "text_delta"):
             let more = delta["text"]?.stringValue ?? ""
             parts[index]?.append(more)
             return more.isEmpty ? nil : more
-        case (.tool?, "input_json_delta"):
+        case (.tool, "input_json_delta"):
             parts[index]?.append(delta["partial_json"]?.stringValue ?? "")
-            return nil
+        case (.other(let kept), "thinking_delta"):
+            blocks[index] = .other(Self.appending(delta["thinking"], to: "thinking", in: kept))
+        case (.other(let kept), "signature_delta"):
+            blocks[index] = .other(Self.setting(delta["signature"], to: "signature", in: kept))
         default:
-            throw Failure(reason: "a delta for no block of its kind")
+            // A delta of a kind it does not keep (a citation, or one added later) adds nothing
+            // to the answer; the block stays as it was.
+            break
         }
+        return nil
+    }
+
+    /// `block` with `more` (a string) appended to its string field `key`.
+    private static func appending(_ more: JSONValue?, to key: String, in block: JSONValue) -> JSONValue {
+        guard case .object(var fields) = block, let more = more?.stringValue else { return block }
+        fields[key] = .string((fields[key]?.stringValue ?? "") + more)
+        return .object(fields)
+    }
+
+    /// `block` with its field `key` set to `value` (a string).
+    private static func setting(_ value: JSONValue?, to key: String, in block: JSONValue) -> JSONValue {
+        guard case .object(var fields) = block, let value = value?.stringValue else { return block }
+        fields[key] = .string(value)
+        return .object(fields)
     }
 
     private func index(_ event: JSONValue) throws -> Int {
