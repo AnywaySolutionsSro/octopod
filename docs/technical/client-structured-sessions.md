@@ -1072,6 +1072,11 @@ stray piece.
 - `BubbleColumn` (`Views/Session/Bubbles.swift`) keeps a `RowHeightCache` as its layout
   cache. A bubble is measured once per width and the answer is reused to place it. SwiftUI
   empties the cache when the bubble's content changes.
+- A bubble's widest size is a share of the reading column: `BubbleText.userWidthFraction`
+  (0.70, trailing) for the user, `BubbleText.assistantWidthFraction` (1.0, leading) for the
+  agent, its question cards included. The column runs between the side panels
+  (`ConversationList.maxContentWidth` is unbounded), and the list's gutters match the
+  composer's, so a reply's edges line up with the composer's (WIDE1).
 - `SettledMentions` shows a reply's artifact chips for its text once the text has rested for
   300 ms. While the reply streams, the mentions are not searched on every update.
 - `BubbleText.timestamp` keeps up to 512 formatted tooltip dates, so a bubble drawn again

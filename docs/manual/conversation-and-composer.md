@@ -8,6 +8,7 @@ The **Conversation** view shows the session as a chat: your messages, the agent'
 
 ## Reading the conversation
 
+- **Width.** The agent's replies, tool steps, tables and code use the whole width between the side panels, and their edges line up with the composer's. Your own messages sit on the right, at most about two thirds of that width.
 - **The session header** shows what the session is doing: its status with the active plan step, the agent, the project, the model and how full the context is ("N% context"). The whole plan is in the inspector. See [Plans](questions-and-plans.md#plans).
 - **Tool steps.** Each run of commands and file reads folds into one line, such as "Working · 4 steps", "1 failed" or "+12 −4 in 2 files". Click it to show the steps (**Show the steps** / **Hide the steps**). Click a step to see its output or diff, how long it took, and **Copy**. **Settings › General › Tool steps** picks whether they start **Collapsed** or **Expanded**.
 - **Background work.** When the agent waits on something running in the background, the card says so, for example "Idle · 1 background shell running · Claude continues when it finishes", with **Show** and **Hide**.
