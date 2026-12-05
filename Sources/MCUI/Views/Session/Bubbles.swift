@@ -6,8 +6,9 @@ import Synchronization
 enum BubbleText {
     /// A user bubble is at most this share of the reading column.
     static let userWidthFraction: CGFloat = 0.70
-    /// An assistant bubble is at most this share of the reading column.
-    static let assistantWidthFraction: CGFloat = 0.78
+    /// An assistant bubble may use the whole reading column, between the side panels:
+    /// its edges line up with the composer's.
+    static let assistantWidthFraction: CGFloat = 1.0
     /// Extra leading between lines, for the mockup's airy reading rhythm.
     static let lineSpacing: CGFloat = 4
     /// Both speakers' bubbles share one inset, on the 8-point grid.
