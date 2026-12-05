@@ -57,9 +57,10 @@ jobs:
 
       - name: scripts/check.sh (100% coverage gate)
         env:
-          # check.sh's hang watchdog, build included. The runner's cold build alone takes
-          # about 18 minutes; 90 minutes leaves the job time for build-app.sh and e2e.sh.
-          MC_TEST_DEADLINE: "5400"
+          # check.sh's hang watchdog, build included. A whole check takes about 45 minutes
+          # there (an 18-minute cold build included); a helper that stops fails within the
+          # hour, and the job keeps time for build-app.sh and e2e.sh.
+          MC_TEST_DEADLINE: "3600"
         run: scripts/check.sh
 
       - name: scripts/build-app.sh (ad hoc)

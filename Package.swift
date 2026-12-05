@@ -47,6 +47,9 @@ let package = Package(
         .testTarget(name: "MCCoreTests", dependencies: ["MCCore"]),
         // Fixtures are read from disk by path (#filePath), not bundled.
         .testTarget(name: "MCHostTests", dependencies: ["MCHost"], exclude: ["Fixtures"]),
+        // SharedPoolTests holds Dispatch's whole shared pool: in a process of its own, so no
+        // other test waits on it (docs/technical/testing.md, "Slow CI runner").
+        .testTarget(name: "MCHostPoolTests", dependencies: ["MCHost"]),
         .testTarget(name: "MCClientTests", dependencies: ["MCClient"]),
         .testTarget(
             name: "MCUpdateTests",

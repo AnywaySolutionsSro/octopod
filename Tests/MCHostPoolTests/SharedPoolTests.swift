@@ -8,6 +8,11 @@ import Testing
 /// All of them run at once inside one hold, so a full run holds the pool once, for about
 /// 2 s. A deadline that queued on the pool would fire only after the parked blocks gave up
 /// (`hold`), which `expired` shows; the outcomes then say which one took that long.
+///
+/// The suite is the only one in its test target, so its helper process runs nothing else.
+/// The pool's limit is five threads per core (`kern.wq_max_constrained_threads`), and the
+/// CI runner has few cores: inside MCHostTests, a hold taken as the whole target started
+/// left that helper stalled until the job's time ran out.
 @Suite(.realProcesses, .serialized, .timeLimit(.minutes(15))) struct SharedPoolTests {
     /// Far beyond every deadline below: one that needed the pool would come back only after it.
     static let hold: Duration = .seconds(60)

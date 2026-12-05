@@ -246,6 +246,25 @@ struct SessionIsolationTests {
         window.contentView?.layoutSubtreeIfNeeded()
     }
 
+    /// Runs `body` with every composer's focus report held, so waiting for the window to
+    /// settle (`settledFocus`) lets no late report land before the test delivers it. The
+    /// held reports then go to the main queue, as they would have at once.
+    func holdingFocusReports<Value>(_ body: () async throws -> Value) async rethrows -> Value {
+        ComposerEditorCoordinator.holdFocusReports()
+        defer { ComposerEditorCoordinator.releaseFocusReports() }
+        return try await body()
+    }
+
+    /// The window's first responder once `isSettled` holds for it: read at once, and only
+    /// when it does not hold yet, after turns of the run loop (a slower machine applies the
+    /// switch's update there). Reports are held meanwhile (`holdingFocusReports`).
+    func settledFocus(in window: NSWindow, _ isSettled: @escaping (NSResponder?) -> Bool) async -> NSResponder? {
+        if !isSettled(window.firstResponder) {
+            _ = await SuggestionsFocusTests.settled { isSettled(window.firstResponder) }
+        }
+        return window.firstResponder
+    }
+
     /// The composer that is not `old`, while both are on screen.
     func composer(other old: ComposerTextView..., in window: NSWindow) throws -> ComposerTextView {
         try #require(findAll(ComposerTextView.self, in: window.contentView).first { new in !old.contains { $0 === new } })
@@ -256,11 +275,14 @@ struct SessionIsolationTests {
     @Test(.timeLimit(.minutes(15))) func aViewUpdateBetweenTheLateFocusReportsLeavesTheNewComposerTheKeyboard() async throws {
         let model = makeModel()
         let (window, first) = try await focusedBoard(model)
-        model.select(session: Self.live.id)
-        window.contentView?.layoutSubtreeIfNeeded()
-        let second = try composer(other: first, in: window)
-        #expect(window.firstResponder === second)
-        try deliverWithUpdates([first, second], in: window)
+        let second = try await holdingFocusReports {
+            model.select(session: Self.live.id)
+            window.contentView?.layoutSubtreeIfNeeded()
+            let second = try composer(other: first, in: window)
+            #expect(await settledFocus(in: window) { $0 === second } === second)
+            try deliverWithUpdates([first, second], in: window)
+            return second
+        }
         #expect(window.firstResponder === second)
         #expect(model.isComposerFocused && model.focus.current == .composer(sessionId: Self.live.id))
         // Whatever the main queue still holds changes nothing.
@@ -273,14 +295,20 @@ struct SessionIsolationTests {
     @Test(.timeLimit(.minutes(15))) func rapidSwitchesBackAndForthLeaveTheLastComposerTheKeyboard() async throws {
         let model = makeModel()
         let (window, first) = try await focusedBoard(model)
-        model.select(session: Self.live.id)
-        window.contentView?.layoutSubtreeIfNeeded()
-        let second = try composer(other: first, in: window)
-        model.select(session: Self.ended.id)
-        window.contentView?.layoutSubtreeIfNeeded()
-        let back = try #require(window.firstResponder as? ComposerTextView)
-        #expect(back !== second)
-        try deliverWithUpdates([first, second, back], in: window)
+        let back = try await holdingFocusReports {
+            model.select(session: Self.live.id)
+            window.contentView?.layoutSubtreeIfNeeded()
+            let second = try composer(other: first, in: window)
+            model.select(session: Self.ended.id)
+            window.contentView?.layoutSubtreeIfNeeded()
+            // On a slower machine the way back is applied in a later turn: wait for it, with
+            // every late report still held.
+            let settled = await settledFocus(in: window) { $0 is ComposerTextView && $0 !== second }
+            let back = try #require(settled as? ComposerTextView)
+            #expect(back !== second)
+            try deliverWithUpdates([first, second, back], in: window)
+            return back
+        }
         #expect(window.firstResponder === back)
         #expect(model.isComposerFocused && model.focus.current == .composer(sessionId: Self.ended.id))
         #expect(await eventually { findAll(ComposerTextView.self, in: window.contentView).count == 1 })

@@ -88,7 +88,10 @@ jobs:
       # images were recorded on, so snapshots are rendered here but compared only on that
       # macOS version (Tests/MCUITests/__Snapshots__/RECORDED_ON). The renders are
       # uploaded so a reviewer can look at them.
+      # The step takes about 35 minutes there, its test build included. It has no watchdog, so a
+      # test helper that stops ends here, with the job's time left to upload the renders.
       - name: swift test (no coverage)
+        timeout-minutes: 50
         env:
           MC_SNAPSHOT_OUT: ${{ runner.temp }}/snapshots
           # A slower macOS VM: motion tests skip their frame-exact parts (testing.md, "Slow CI runner").

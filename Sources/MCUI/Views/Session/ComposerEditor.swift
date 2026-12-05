@@ -142,8 +142,37 @@ final class ComposerEditorCoordinator: NSObject, NSTextViewDelegate, EditorComma
     func focusChanged(_ focused: Bool) {
         pendingFocus = focused
         reportWindow = textView.window
+        if Self.holdsReports {
+            Self.heldReports.append(self)
+            return
+        }
         DispatchQueue.main.async {
             self.deliverFocus()
+        }
+    }
+
+    /// Tests only: whether focus reports wait for `releaseFocusReports()` instead of going to
+    /// the main queue at once. A test can then let the window settle and still deliver the
+    /// late reports in the order it chooses. Window tests take turns, so only one holds them.
+    private(set) static var holdsReports = false
+    /// Tests only: the coordinators whose report is held, in the order they reported.
+    private static var heldReports: [ComposerEditorCoordinator] = []
+
+    /// Tests only: holds every focus report from now on, until `releaseFocusReports()`.
+    static func holdFocusReports() {
+        holdsReports = true
+    }
+
+    /// Tests only: queues each held report's delivery on the main queue, as it would have
+    /// been at once; one the test already delivered finds nothing pending.
+    static func releaseFocusReports() {
+        holdsReports = false
+        let held = heldReports
+        heldReports = []
+        for coordinator in held {
+            DispatchQueue.main.async {
+                coordinator.deliverFocus()
+            }
         }
     }
 

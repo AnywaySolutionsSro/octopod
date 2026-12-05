@@ -191,7 +191,7 @@ Each `main` is wiring only. The logic lives in a library target so it can be tes
 
 ## Test targets
 
-One per library target: `MCProtocolTests`, `MCSocketTests`, `MCCoreTests`, `MCHostTests`, `MCClientTests`, `MCAccessTests`, `MCRelayKitTests`, `MCUpdateTests`, `MCUITests`.
+One per library target: `MCProtocolTests`, `MCSocketTests`, `MCCoreTests`, `MCHostTests`, `MCClientTests`, `MCAccessTests`, `MCRelayKitTests`, `MCUpdateTests`, `MCUITests`. One more, `MCHostPoolTests`, holds only `SharedPoolTests`, which takes Dispatch's whole shared pool and so runs in a helper process of its own.
 
 - `MCHostTests` excludes `Fixtures/`. Fixtures are read from disk by path.
 - `MCUITests` excludes `__Snapshots__/` and depends on swift-snapshot-testing.
