@@ -27,10 +27,13 @@ struct TailFollowInput {
 struct ListMetrics: Equatable {
     var contentHeight: CGFloat
     var distanceFromBottom: CGFloat
+    /// The viewport's height.
+    var containerHeight: CGFloat
 
-    init(contentHeight: CGFloat, distanceFromBottom: CGFloat) {
+    init(contentHeight: CGFloat, distanceFromBottom: CGFloat, containerHeight: CGFloat = 0) {
         self.contentHeight = contentHeight.rounded()
         self.distanceFromBottom = distanceFromBottom.rounded()
+        self.containerHeight = containerHeight.rounded()
     }
 
     init(_ geometry: ScrollGeometry) {
@@ -38,7 +41,8 @@ struct ListMetrics: Equatable {
             contentHeight: geometry.contentSize.height,
             distanceFromBottom: TailFollowLogic.distanceFromBottom(
                 offsetY: geometry.contentOffset.y, containerHeight: geometry.containerSize.height,
-                contentHeight: geometry.contentSize.height))
+                contentHeight: geometry.contentSize.height),
+            containerHeight: geometry.containerSize.height)
     }
 }
 
@@ -93,6 +97,12 @@ enum TailFollowLogic {
     ///   the list's `ScrollPosition`) or under a list held at its bottom; growth that moved
     ///   it happened below. Following, the list scrolls only when it is not at the bottom.
     ///
+    /// - following, a list off its bottom goes back to its last child, and so does one at its
+    ///   bottom whose content leaps (`leaps`): the leap is SwiftUI correcting its estimate of
+    ///   the rows it has not built, and the bottom it holds may lie past every row it built
+    ///   (BUG2). A following list is off its bottom only by such estimates: the user's own
+    ///   scroll never counts here, and stops following once it crosses the follow line.
+    ///
     /// While the user scrolls (`userScrolling`) the list never scrolls itself: a slow
     /// scroll up during streaming is never snapped back before it crosses the line.
     static func react(old: ListMetrics, new: ListMetrics, follower: TailFollower, userScrolling: Bool) -> ListReaction {
@@ -103,7 +113,25 @@ enum TailFollowLogic {
         if scroll == .followToBottom, new.distanceFromBottom < 1 || userScrolling {
             scroll = .none
         }
-        return ListReaction(report: crossed ? new.distanceFromBottom : nil, scroll: scroll)
+        let report = crossed ? new.distanceFromBottom : nil
+        if scroll != .followToBottom, !userScrolling, follower.isFollowing, isFarOff(new) || leaps(from: old, to: new) {
+            return ListReaction(report: report, scroll: .followToBottom)
+        }
+        return ListReaction(report: report, scroll: scroll)
+    }
+
+    /// The content's height changed by at least this share of the viewport in one step:
+    /// more than a streamed line or a new row adds, so an estimate SwiftUI corrected.
+    static let leapShare: CGFloat = 0.5
+
+    /// The list is a whole viewport or more above its bottom.
+    static func isFarOff(_ metrics: ListMetrics) -> Bool {
+        metrics.containerHeight > 0 && metrics.distanceFromBottom >= metrics.containerHeight
+    }
+
+    /// The content's height changed by `leapShare` of the viewport or more.
+    static func leaps(from old: ListMetrics, to new: ListMetrics) -> Bool {
+        new.containerHeight > 0 && abs(new.contentHeight - old.contentHeight) >= new.containerHeight * leapShare
     }
 
     /// Following again by a key or a send (not the user's own scroll) scrolls to the newest

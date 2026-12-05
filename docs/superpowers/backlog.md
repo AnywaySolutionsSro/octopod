@@ -117,6 +117,7 @@ Added 2026-12-01. Not scheduled.
 
 ## Follow-ups from the 1.01.00 tasks (2026-12-05)
 
+- **BUG2 follow-up: the conversation can still go blank after a panel settles or on opening.** SwiftUI's lazy stack can hold the list at the bottom of a corrected height estimate, past every row it built, while it reports the list at its bottom; only a user scroll brings the rows back. Seen with replies of wildly different heights: hiding the inspector's column, the overlay after a blank open, End after reading. Moving to the newest row fixes it but leaves the row's 8 pt padding below and breaks the Reduce Motion one-frame tests; moving that padding into the row or into a content margin breaks the held reading place. `ConversationShownTests` records these as known issues.
 - **Bug: the reading place drifts after the sessions list hides and shows (FEEL1).** With a tall conversation, the place comes back up to 38 pt off. It reproduces on the branch before SES1, with `PanelMotionTests` in an 890 pt window. SES1 set that test's window to 640 pt to keep the height it was written for; fix the drift, then put the test back at 890 pt.
 - **The composer's chip row overflows at the minimum window (960 pt) with the sessions list shown.** It needs about 530 pt in a 520 pt session, so the column overflows by about 10 pt.
 - **A long table that is still streaming is parsed again in full on each update (TBL1 review M4).** Bounded by the 64 KB source limit, but untested for speed. Benchmark it, and close finished rows as they arrive.

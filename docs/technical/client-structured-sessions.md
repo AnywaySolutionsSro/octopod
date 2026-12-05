@@ -1229,6 +1229,38 @@ The rules are `TailFollower`'s (`Sources/MCUI/Model/Timeline/TailFollower.swift`
   or hidden again), the fresh list scrolls back to that row and keeps reading. Coming back within the cross-fade revives the
   leaving view, which keeps its place and its pill.
 - `sizeChangeAnchor` anchors the list to its bottom only while it follows.
+- SwiftUI estimates the height of the rows it has not built. With replies of very
+  different heights the estimate is thousands of points off, and it changes as rows are
+  built (BUG2). A list scrolled to its bottom edge, or held there by `sizeChangeAnchor`
+  while the estimate changed, landed past every row SwiftUI had built and showed nothing
+  until the user scrolled: after a send, after End or the pill from history, after the
+  inspector or the sessions list moved, and on opening a long conversation.
+- `scrollToBottom` (a row at the tail, a pending message, a send, End, the pill, the
+  cursor cleared, a side panel settled) goes to the newest row (`ConversationList.bottomTarget`:
+  the last pending message without an echo, else the last row) when the list is a viewport
+  or more away, and to the edge otherwise (`firstMove`). Then up to `settlePasses` (3) more
+  moves follow, `settleDelay` (32 ms) apart (`settlingMove`): to the row while still a
+  viewport away, to the edge while short of it or after the content's height changed, and
+  none once the list is at its bottom with a settled height. They stop when the turn
+  cursor or the user scrolls the list (`Seen.awayScrolls`); one series runs at a time
+  (`Seen.settling`). Each move asks for a position of its own (`bottomAnchor` along the
+  row's bottom edge, `edgeOffset` past the content for the edge): SwiftUI ignores a
+  position equal to the one it holds.
+- While following and not scrolled by the user, `react` also answers `.followToBottom`
+  for a list a whole viewport or more off its bottom (`TailFollowLogic.isFarOff`) and for
+  one whose content height leaps by half the viewport or more (`leaps`, `leapShare`): an
+  estimate SwiftUI corrected. A streamed line, a hovered row or the last row coming and
+  going at the bottom change less. The list does not scroll for these while a side panel
+  moves (`conversationWidthChange`) or the turn cursor holds a row; when a panel's move
+  settles (`panelSettled`), a following list goes to its newest row.
+- Open (backlog): SwiftUI can still hold a list at the bottom of a corrected estimate,
+  past every row it built, while it reports the list at its bottom, after a panel settles
+  or on opening a conversation whose rows differ wildly in height
+  (`ConversationShownTests` records these as known issues).
+- These moves of the list's own (`correctBottom`) spend `Seen.corrections` (3), refilled
+  by a move something asked for and by a change of the list's width, so the list never
+  chases an estimate that keeps changing. Nothing is measured: `ListMetrics` carries the
+  viewport's height from the scroll geometry.
 - A reset of the timeline (`AppModel.commitTimeline`, a resync after a reconnect) re-arms
   the follower only when it was following; a reader keeps their place and their unseen count.
 

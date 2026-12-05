@@ -9,6 +9,12 @@ import SwiftUI
 /// - Rows keep their ids, and each row view is compared before it is drawn again
 ///   (`TimelineRowView.==`), so an update draws the one row it changed.
 /// - No row reads its own geometry.
+/// - SwiftUI estimates the height of the rows it has not built; with replies of very
+///   different heights the estimate is thousands of points off (BUG2). The list goes to its
+///   bottom by the newest row from afar and by the edge from near (`firstMove`), then keeps
+///   going while it settles (`settlingMove`); while following, a list a viewport off its
+///   bottom, or one whose content leaps by half a viewport, goes there again
+///   (`TailFollowLogic.react`).
 /// - While the user reads history, the list's `ScrollPosition` names a row (SwiftUI records
 ///   the user's scroll by row id), and SwiftUI keeps that row where it is as rows below
 ///   grow and rows above are added. The position holds the row, not `sizeChangeAnchor`;
@@ -73,6 +79,24 @@ struct ConversationList: View {
         var startsNarrowing = false
         /// The width the rows hold while the panel moves.
         var held: CGFloat?
+        /// The row the last move to the bottom went to.
+        var bottomTarget: BottomTarget?
+        /// Counts the moves to the bottom, for each one's own anchor (`bottomAnchor`).
+        var bottomMoves = 0
+        /// How many more times the list may go to its bottom on its own (`correctBottom`).
+        /// Refilled by a move something asked for and by a change of width, so the list never
+        /// chases an estimate that keeps changing.
+        var corrections = Seen.correctionBudget
+        static let correctionBudget = 3
+        /// The list's geometry as last reported, and the content's height at the last move to
+        /// the bottom.
+        var metrics: ListMetrics?
+        var movedAtHeight: CGFloat?
+        /// Moves to the bottom are following one another (`moveToBottom`).
+        var settling = false
+        /// Counts the scrolls away from the bottom (the turn cursor's, the user's): a second
+        /// move goes only when none came after the move that asked for it.
+        var awayScrolls = 0
 
         /// The rows' width while a panel moves and the list's width changes by `change`: the
         /// narrower of the start width and the end width, and never wider than it was
@@ -138,6 +162,7 @@ struct ConversationList: View {
         .onChange(of: pending.map(\.id), followTail)
         .onChange(of: cursorId, cursorMoved)
         .onChange(of: follow.isFollowing, followingChanged)
+        .onChange(of: widthChange == nil, panelSettled)
         .onAppear(perform: appeared)
         .overlay(alignment: .bottom) {
             if follow.follower.showsJumpToLatest {
@@ -149,6 +174,126 @@ struct ConversationList: View {
             }
         }
     }
+
+    /// The newest row, or the message pending under it: where the bottom is.
+    enum BottomTarget: Equatable {
+        case row(String)
+        case pending(UUID)
+
+        /// Scrolls `position` to this row's `anchor`.
+        func scroll(_ position: inout ScrollPosition, anchor: UnitPoint) {
+            switch self {
+            case .row(let id): position.scrollTo(id: id, anchor: anchor)
+            case .pending(let id): position.scrollTo(id: id, anchor: anchor)
+            }
+        }
+    }
+
+    static func bottomTarget(rows: [TimelineRow], pending: [PendingChip], localIds: Set<String>) -> BottomTarget? {
+        if let chip = unechoed(pending, localIds: localIds).last {
+            return .pending(chip.id)
+        }
+        return rows.last.map { .row($0.id) }
+    }
+
+    /// Down to the newest row, for something that asks for it (a row at the tail, a send,
+    /// End, the pill, the cursor cleared, a panel settled): the list may then correct it
+    /// `Seen.correctionBudget` times on its own.
+    func scrollToBottom() {
+        seen.corrections = Seen.correctionBudget
+        moveToBottom()
+    }
+
+    /// The bottom again, while the list still may (`Seen.corrections`).
+    func correctBottom() {
+        guard seen.corrections > 0 else { return }
+        seen.corrections -= 1
+        moveToBottom()
+    }
+
+    /// How the list goes to its bottom: to the newest row, found where it is, or to the
+    /// bottom edge, where SwiftUI's estimate of the content's height puts it.
+    enum BottomMove: Equatable {
+        case row, edge
+    }
+
+    /// The first move to the bottom: to the newest row from a viewport or more away, where
+    /// the edge is only an estimate; else to the edge, which ends under the row's padding.
+    static func firstMove(from metrics: ListMetrics?) -> BottomMove {
+        metrics.map(TailFollowLogic.isFarOff) == true ? .row : .edge
+    }
+
+    /// The next move while the list settles, or nil when it has: to the row while still a
+    /// viewport away, to the edge while short of it or while the content's height changed
+    /// since the last move (an estimate SwiftUI corrected under the list).
+    static func settlingMove(at metrics: ListMetrics?, movedAtHeight: CGFloat?) -> BottomMove? {
+        guard let metrics else { return nil }
+        if TailFollowLogic.isFarOff(metrics) {
+            return .row
+        }
+        if metrics.distanceFromBottom >= 1 || movedAtHeight != metrics.contentHeight {
+            return .edge
+        }
+        return nil
+    }
+
+    /// Goes to the bottom, then keeps going while the list settles: up to `settlePasses`
+    /// more moves, `settleDelay` apart (`settlingMove`). Scrolling to what SwiftUI has not
+    /// built lands where its estimate puts it; building the rows there corrects the
+    /// estimate, and the next move lands nearer.
+    private func moveToBottom() {
+        seen.bottomTarget = Self.bottomTarget(rows: rows, pending: pending, localIds: localIds)
+        Self.move(Self.firstMove(from: seen.metrics), seen: seen, position: $position)
+        guard !seen.settling else { return }
+        seen.settling = true
+        let away = seen.awayScrolls
+        Task { @MainActor [seen, position = $position] in
+            for _ in 0..<Self.settlePasses {
+                try? await Task.sleep(for: Self.settleDelay)
+                guard seen.awayScrolls == away,
+                      let next = Self.settlingMove(at: seen.metrics, movedAtHeight: seen.movedAtHeight) else { break }
+                Self.move(next, seen: seen, position: position)
+            }
+            seen.settling = false
+        }
+    }
+
+    /// One move to the bottom. Each asks for a position of its own (`bottomAnchor`): SwiftUI
+    /// ignores a position equal to the one it holds.
+    static func move(_ move: BottomMove, seen: Seen, position: Binding<ScrollPosition>) {
+        seen.bottomMoves += 1
+        seen.movedAtHeight = seen.metrics?.contentHeight
+        switch (move, seen.bottomTarget) {
+        case (.row, let target?):
+            target.scroll(&position.wrappedValue, anchor: bottomAnchor(seen.bottomMoves))
+        case (.row, nil), (.edge, _):
+            position.wrappedValue.scrollTo(y: edgeOffset(seen.bottomMoves))
+        }
+    }
+
+    /// Past any content: SwiftUI stops at the bottom edge. One of its own for each move.
+    static func edgeOffset(_ move: Int) -> CGFloat {
+        edgeBeyond + CGFloat(move % anchorSteps)
+    }
+
+    static let edgeBeyond: CGFloat = 100_000_000
+
+    /// Two frames, between the moves that follow a move to the bottom.
+    static let settleDelay: Duration = .milliseconds(32)
+    /// How many moves follow a move to the bottom: each lands nearer, as the rows it builds
+    /// correct SwiftUI's estimate.
+    static let settlePasses = 3
+
+    /// The row's bottom edge, at a point along it of its own for each move. The list
+    /// scrolls only vertically, so every one lands at the same place; but SwiftUI ignores a
+    /// position equal to the one it holds, and the bottom must be reached again once it has
+    /// corrected its estimates, even by two moves in one update.
+    static func bottomAnchor(_ move: Int) -> UnitPoint {
+        UnitPoint(x: CGFloat(move % anchorSteps) / CGFloat(anchorSteps), y: 1)
+    }
+
+    /// How many points along the edge `bottomAnchor` takes in turn.
+    static let anchorSteps = 64
 
     /// Where the list holds on when its content changes size: the bottom while following,
     /// nothing otherwise. A reading user's row is held by the row-named `ScrollPosition`,
@@ -206,9 +351,10 @@ struct ConversationList: View {
     /// The cursor moved: centre its row, or back to the newest row when it was cleared.
     func cursorMoved() {
         if let cursorId {
+            seen.awayScrolls += 1
             position.scrollTo(id: cursorId, anchor: .center)
         } else {
-            position.scrollTo(edge: .bottom)
+            scrollToBottom()
         }
     }
 
@@ -223,9 +369,13 @@ struct ConversationList: View {
     /// The list's width, for the next hold (`Seen.heldWidth`).
     func widthChanged(_ width: CGFloat) {
         seen.width = width
+        seen.corrections = Seen.correctionBudget
     }
 
     func phaseChanged(_ old: ScrollPhase, _ new: ScrollPhase) {
+        if TailFollowLogic.isUserDriven(new) {
+            seen.awayScrolls += 1
+        }
         phase = new
     }
 
@@ -250,6 +400,7 @@ struct ConversationList: View {
     func geometryChanged(_ old: ListMetrics, _ new: ListMetrics) {
         probe?.noteScroll()
         seen.distanceFromBottom = new.distanceFromBottom
+        seen.metrics = new
         apply(TailFollowLogic.react(
             old: old, new: new, follower: follow.follower, userScrolling: TailFollowLogic.isUserDriven(phase)))
     }
@@ -259,8 +410,13 @@ struct ConversationList: View {
             follow.onScroll(distance, TailFollowLogic.isUserDriven(phase))
         }
         switch reaction.scroll {
+        case .followToBottom where widthChange == nil && cursorId == nil:
+            correctBottom()
         case .followToBottom:
-            position.scrollTo(edge: .bottom)
+            // A panel is moving: the rows hold their width and the list its place, and the
+            // list goes to its bottom once the move settles (`panelSettled`). Or the turn
+            // cursor holds the list on its row.
+            break
         case .offsetWithoutAnimation, .none:
             // Rows above moved the offset with them in the same layout pass: the list's
             // `ScrollPosition` names a row, which stays where it is. Nothing animates.
@@ -272,19 +428,27 @@ struct ConversationList: View {
     /// the newest row, unless the list already sits within the follow line.
     func followingChanged(_ old: Bool, _ new: Bool) {
         if TailFollowLogic.scrollsOnRearm(isFollowing: new, phase: phase, distanceFromBottom: seen.distanceFromBottom) {
-            position.scrollTo(edge: .bottom)
+            scrollToBottom()
+        }
+    }
+
+    /// A side panel's move settled and the rows take the list's width again: a following
+    /// list goes to its newest row, wherever SwiftUI's new estimate puts it.
+    func panelSettled(_ old: Bool, _ settled: Bool) {
+        if settled {
+            followTail()
         }
     }
 
     /// A row arrived or the last strip grew: stay at the bottom while following.
     func followTail() {
         if follow.isFollowing {
-            position.scrollTo(edge: .bottom)
+            scrollToBottom()
         }
     }
 
     func jumpToLatest() {
-        position.scrollTo(edge: .bottom)
+        scrollToBottom()
         follow.onJumpToLatest()
     }
 }
