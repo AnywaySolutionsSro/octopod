@@ -130,13 +130,31 @@ struct RelayForwardModeTests {
         defer { rig.cleanup() }
         #expect(rig.run(socket: "/nonexistent/control.sock", command: "forward 4321") == Relay.failedStatus)
         // Allowed, but the dev server is gone by the time the relay connects.
-        let closed = try LoopbackServer()
-        let port = closed.port
-        closed.stop()
+        // A port bound but not listening refuses every connection, and no other test can
+        // take it meanwhile (a stopped server's port could be reused before the relay connects).
+        let (held, port) = try Self.boundNotListening()
+        defer { close(held) }
         let host = try ForwardHost.allowing(port, at: .any)
         defer { host.stop() }
         #expect(rig.run(socket: host.path, command: "forward \(port)") == Relay.failedStatus)
         #expect(rig.errors.drain().hasSuffix("mc-relay: nothing accepts connections on port \(port)\n"))
+    }
+
+    /// A loopback TCP socket bound to a free port, never listening, and that port.
+    static func boundNotListening() throws -> (Int32, Int) {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let bound = withUnsafeMutablePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { generic in
+                bind(fd, generic, length) == 0 && getsockname(fd, generic, &length) == 0
+            }
+        }
+        try #require(fd >= 0 && bound)
+        return (fd, Int(UInt16(bigEndian: address.sin_port)))
     }
 
     @Test func aHostThatStopsEndsTheForward() throws {

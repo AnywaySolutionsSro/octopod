@@ -298,6 +298,7 @@ The hosted runner (`runs-on: xcode-27`) is a macOS VM, slower than the Studio, t
 
 - **The watchdog has room.** The merge gate's check step sets `MC_TEST_DEADLINE=3600`. A whole check there takes about 45 minutes (an 18-minute cold build, about 16 minutes of `MCUITests`, 5 of `MCHostTests`), so a helper that stops is caught within the hour, with the 150-minute job's time left for `build-app.sh` and `e2e.sh`. `ci.yml`'s `swift test` step has no watchdog of its own; it stops after 50 minutes (`timeout-minutes`), inside the job's 90.
 - **Motion tests skip their frame-exact parts** (`Tests/MCUITests/Feel/SlowRunner.swift`). `PanelMotionTests.expectSmooth` and `InspectorMotionTests.expectGlide` still check the travel, one way only, the frames in between, the edges and the cut rows, but not that every moving frame has one content height and one scroll place; the panel tests skip the final `heldPlace` (see FEEL1 in `docs/superpowers/backlog.md`, the known drift of the reading place). `StreamingViewTests.theProbeSeesTextThatAnimates` is disabled: there the picture did not change after the text grew.
+- **One focus test is skipped.** `SessionIsolationTests.rapidSwitchesBackAndForthLeaveTheLastComposerTheKeyboard` is disabled there: on the runner the switch back never takes the keyboard within the wait, on every CI run of 5 December 2026. The Studio gate runs it.
 - **A failed test is run again alone.** `coverage.sh` calls `snapshot-drift.py --failed`, which names every test that recorded an issue, not only snapshot mismatches. A crash, or a test process that never said how its run ended, still fails the gate. The named tests run once more in a fresh `swift test --no-parallel --filter`. One that fails there too fails the gate. Each one that passes is named in `coverage: WARNING, test <name> failed in the full run, passed alone in a fresh process` and in `.build/rerun-alone.txt`, and `check.sh` repeats the warning before `check: OK`. Coverage still comes from the whole run.
 
 Hang guards that only measured the wall clock were also widened, everywhere, because the machine's speed is not their subject:
@@ -305,6 +306,8 @@ Hang guards that only measured the wall clock were also widened, everywhere, bec
 - `CodexEvents.hangLimit` (`codexEventually`, `Tests/MCHostTests/Codex/CodexSessionHarness.swift`) is 120 s.
 - `HookTestRunnerTests.aHookThatNeverEndsIsKilledWithItsGroup` and `aPipeHeldOutsideTheGroupIsClosedAfterTheGrace` leave a child that sleeps an hour and expect the run back within 120 s; the second also expects the hook not to have timed out.
 - `DriveExitTests.quittingDoesNotWaitPastTheLimitForAnAgentThatWillNotStop` (a stop that hangs an hour) and `AgentEventQueueTests.boundedWorkReturnsTheValueOrStopsWaiting` (work that never ends) expect the caller back within 120 s.
+
+A test that needs a port nothing accepts on holds one: `RelayForwardTests.noHostOrNothingListeningFails` binds a loopback socket and never listens (`boundNotListening`), so no parallel test can take the port before the relay connects. A stopped server's port could be reused in that gap.
 
 ## Test windows
 
