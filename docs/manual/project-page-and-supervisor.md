@@ -22,7 +22,7 @@ From left to right:
 
 - **The logo.** Click it for **Find a logo**, **Choose file…** and **Remove**: see [The project logo](#the-project-logo).
 - **The name and path** of the project.
-- **The branch and pull request**, such as "main · PR #41". Click it to open **Git…** (see [Git, worktrees and change review](git-and-review.md)). A folder without git shows **no git** instead.
+- **The branch and pull request**, such as "main" with **#41 Open** (green), **#41 Merged** or **#41 Draft**. Click it to open **Git…** (see [Git, worktrees and change review](git-and-review.md)). A folder without git shows **no git** instead.
 - **The supervisor chip**: **Supervisor · Active**, **Supervisor · Limited · $X of $Y** (amber), **Supervisor · Stopped**, or **Supervisor · Not configured** with **Set up in Settings**.
 - **Ports**, once the project has a session: the dev servers of its sessions.
 - **MCP servers**: the project's MCP servers (see [MCP servers](mcp-servers.md)).
@@ -41,7 +41,7 @@ From left to right:
 
 Each tab shows its count: sessions, open goals, ideas and notes ("3/20"). The tab in front shows its key. While a project page is shown, ⌘1–⌘6 switch its tabs instead of going to Inbox, Sessions, Decided for you, the Supervisor page and the Dashboard; ⌘0 still goes Home, and the Go menu lists the tabs. Press Escape first to use the areas' keys. The page opens on **Overview**.
 
-A tab's key also puts the keyboard in it: ⌘3 on the board, ⌘4 on the first idea, ⌘5 in **Add a note…**. A click on a tab only shows it. When you leave a tab, whatever had the keyboard there lets go of it.
+A tab's key also puts the keyboard in it: ⌘3 on the board, ⌘4 on the first idea, ⌘5 in **Add a note…** (not with 20 notes, when there is no field). A click on a tab only shows it. When you leave a tab, whatever had the keyboard there lets go of it.
 
 **Overview** holds:
 

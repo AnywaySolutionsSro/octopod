@@ -76,8 +76,9 @@ struct NoteField: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        if page.noteCount >= SupervisorNoteLimits.maxNotes {
+        if !page.noteFieldShows {
             Chip(text: NoteSaveBlock.full.label, tone: .neutral, symbol: nil)
+                .onAppear(perform: page.noteFieldTookKeyboard)
         } else {
             HStack(spacing: Metrics.sm) {
                 SetupField(placeholder: "Add a note…", text: $page.noteDraft, mono: false)

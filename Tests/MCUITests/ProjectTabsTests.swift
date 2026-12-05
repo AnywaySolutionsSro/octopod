@@ -130,6 +130,46 @@ struct ProjectTabsTests {
 
     // MARK: Focus
 
+    /// PRJ3: at 20 notes "Add a note…" is not drawn, so ⌘5 asks nothing of it: the window
+    /// keeps every hand-off, and Escape still leaves the page.
+    @Test func commandFiveWithTwentyNotesClaimsNothing() {
+        let (model, page) = opened(state: F.state(notes: ProjectNotesTests.notes(SupervisorNoteLimits.maxNotes)))
+        #expect(!page.noteFieldShows)
+        #expect(model.handle(Self.command("5")))
+        #expect(page.tab == .notes && !page.noteFieldWantsKeyboard && !model.projectTabClaimsKeyboard)
+        model.blurToken += 1
+        #expect(model.handle(KeyInput.escape))
+        #expect(!model.isShowingProject)
+    }
+
+    /// A note deleted later never brings back a request nobody made.
+    @Test func deletingANoteTakesNoKeyboard() {
+        let full = ProjectNotesTests.notes(SupervisorNoteLimits.maxNotes)
+        let (model, page) = opened(state: F.state(notes: full))
+        #expect(model.handle(Self.command("5")))
+        model.apply(.projectState(F.state(notes: Array(full.dropLast()))))
+        #expect(page.noteFieldShows && !page.noteFieldWantsKeyboard)
+    }
+
+    /// A request not yet used goes with its tab.
+    @Test func aTabChangeDropsTheNoteFieldsRequest() {
+        let (model, page) = opened()
+        #expect(model.handle(Self.command("5")))
+        #expect(page.noteFieldWantsKeyboard)
+        model.selectProjectTab(.git)
+        #expect(!page.noteFieldWantsKeyboard && !model.projectTabClaimsKeyboard)
+    }
+
+    /// The notes reach 20 before the field is drawn: the "full" chip drops the request.
+    @Test func theFullChipDropsARequestMadeBeforeTheNotesFilledUp() {
+        let (model, page) = opened(state: F.state(notes: ProjectNotesTests.notes(SupervisorNoteLimits.maxNotes - 1)))
+        #expect(model.handle(Self.command("5")))
+        #expect(page.noteFieldWantsKeyboard)
+        model.apply(.projectState(F.state(notes: ProjectNotesTests.notes(SupervisorNoteLimits.maxNotes))))
+        #expect(renderPNG(NSHostingController(rootView: ProjectNotes(model: model, page: page).frame(width: 360)), size: SnapshotSize.card) != nil)
+        #expect(!page.noteFieldWantsKeyboard)
+    }
+
     @Test func leavingATabLetsGoOfWhatHeldTheKeyboard() throws {
         let (model, page) = opened(state: ProjectSupervisorState(
             projectPath: F.path, summary: nil, ideas: F.ideas, thread: [], busy: false, suggestions: [S.env]))
@@ -285,7 +325,8 @@ struct ProjectTabsTests {
     @Test func theGitChipNamesTheBranchAndThePullRequest() {
         #expect(ProjectGitChip.label(nil) == "Git")
         let info = GitFixtures.info(.project(path: F.path), branch: "main", worktree: nil)
-        #expect(ProjectGitChip.label(info) == "main · PR #128")
+        #expect(ProjectGitChip.label(info) == "main")
+        #expect(ProjectGitChip.pullRequest(GitFixtures.pr) == "#128 Open")
         let bare = GitFixtures.info(.project(path: F.path), branch: "main", pr: nil, worktree: nil)
         #expect(ProjectGitChip.label(bare) == "main")
     }
@@ -378,5 +419,25 @@ struct ProjectTabsEmptyStateTests {
         let paused = GoalWithSteps(goal: A.goal("Paused", id: Fixtures.id(903), status: .paused), steps: [])
         goals.apply(.boardState([paused]))
         #expect(drawn(goals))
+    }
+}
+
+/// PRJ3 in the real window: ⌘5 with 20 notes leaves the keyboard with the window, so a blur
+/// hands it back and Escape leaves the page.
+@MainActor
+@Suite(.testWindows)
+struct ProjectNotesLimitWindowTests {
+    let base = OpenIdeaWindowTests()
+
+    @Test(.timeLimit(.minutes(15))) func commandFiveAtTheLimitLeavesTheKeyboardWithTheWindow() async throws {
+        let model = Models.projectPage(state: ProjectFixtures.state(notes: ProjectNotesTests.notes(SupervisorNoteLimits.maxNotes)))
+        let window = base.window(model)
+        defer { window.close() }
+        let root = await base.rootResponder(window)
+        #expect(model.handle(ProjectTabsTests.command("5")))
+        model.blurToken += 1
+        #expect(await base.settled { model.projectPage?.tab == .notes && window.firstResponder === root })
+        #expect(model.handle(KeyInput.escape))
+        #expect(!model.isShowingProject)
     }
 }

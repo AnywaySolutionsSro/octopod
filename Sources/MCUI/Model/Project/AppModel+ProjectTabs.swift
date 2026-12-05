@@ -32,8 +32,9 @@ extension AppModel {
     func selectProjectTabByKey(_ tab: ProjectTab) -> Bool {
         guard let page = projectPage, projectTabs.contains(tab) else { return false }
         // Goals, Ideas and Notes have something to hold the keyboard, once the supervisor is set
-        // up (and Ideas only with an idea).
+        // up: Ideas only with an idea, Notes only while its field shows (not at 20 notes).
         let takesKeyboard = tab.needsSupervisor && !page.isNotConfigured && (tab != .ideas || !page.ideas.isEmpty)
+            && (tab != .notes || page.noteFieldShows)
         selectProjectTab(tab, keyboardGoesIn: takesKeyboard)
         guard takesKeyboard else { return true }
         guard isTextInputFocused else {
