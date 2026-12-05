@@ -452,6 +452,8 @@ public final class AppModel {
     }
     /// Sign-in pages the sessions show and this Mac's sign-ins through them (R1-auth).
     @ObservationIgnored public private(set) lazy var signIn = SignInModel(ports: ports, opener: ports.opener)
+    /// Pages the sessions' agents asked to open, offered with Open on this Mac (OPEN1).
+    @ObservationIgnored public private(set) lazy var openPages = OpenPagesModel(opener: ports.opener)
     /// The composer's attachments and their uploads (`AppModel+Attachments`).
     @ObservationIgnored public internal(set) lazy var attachments = ComposerAttachmentsModel { [weak self] in self?.onSend($0) }
     /// Where the New session panel's choices are remembered; nil remembers nothing.
@@ -513,6 +515,7 @@ public final class AppModel {
         defer { pruneDismissedNotices() }
         ports.apply(message)
         signIn.apply(message)
+        openPages.apply(message)
         switch message {
         case .event(_, let event):
             apply(event)
@@ -586,9 +589,9 @@ public final class AppModel {
             suggestions.apply(items: items, more: more, mutes: mutes)
         case .updateProgress(let id, let state, let logTail):
             applySuggestionProgress(id: id, state: state, logTail: logTail)
-        case .pong, .ports, .forwardAuthorized, .attachAuthorized, .signInLinks, .linePart:
-            // Pongs never leave the connection, `ports` keeps the port lists, and a forward
-            // is only ever authorized for `mc-relay`, which asked for it.
+        case .pong, .ports, .forwardAuthorized, .attachAuthorized, .signInLinks, .openRequest, .linePart:
+            // Pongs never leave the connection, `ports` keeps the port lists, `openPages` the
+            // pages to open, and a forward is only ever authorized for `mc-relay`, which asked for it.
             return
         case .mcpServers, .mcpChangePreview, .mcpChangeResult:
             mcp.apply(message)

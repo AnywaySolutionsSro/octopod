@@ -28,6 +28,7 @@ extension HostEngine {
             let id = UUID()
             subscribers[id] = continuation
             if remote { remoteSubscribers.insert(id) }
+            if features.contains(.openRequests) { openReaders.insert(id) }
             if features.contains(.agentUsage) {
                 usageState.readers.insert(id)
                 continuation.yield(.agentUsage(agentUsageReport()))
@@ -68,6 +69,7 @@ extension HostEngine {
     private func unsubscribe(_ id: UUID) {
         subscribers[id] = nil
         usageState.readers.remove(id)
+        openReaders.remove(id)
         logClient(connected: false, remote: remoteSubscribers.remove(id) != nil)
     }
 
@@ -105,6 +107,7 @@ extension HostEngine {
             subscribers[id] = nil
             remoteSubscribers.remove(id)
             usageState.readers.remove(id)
+            openReaders.remove(id)
             continuation.finish()
         }
     }

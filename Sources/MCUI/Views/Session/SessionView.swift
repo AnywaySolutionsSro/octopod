@@ -294,6 +294,11 @@ struct SessionView: View {
                     .accessibilityLabel(Text(verbatim: Self.signInLabel))
                     .region(.approval)
             }
+            if !isEnded, !model.openPages.requests(for: session.id).isEmpty {
+                OpenPageChips(model: model.openPages, sessionId: session.id)
+                    .column()
+                    .region(.approval)
+            }
             if !isEnded, model.pendingTerminalOpen == session.id {
                 OpenInTerminalConfirmBar(onConfirm: model.confirmOpenInTerminal, onCancel: model.cancelOpenInTerminal)
                     .column()

@@ -59,6 +59,20 @@ extension HostPaths {
         return true
     }
 
+    /// Writes `OpenDrop.helperScript` to `openHelper`, mode 0755, inside a 0700 directory of
+    /// ours, replacing whatever is there when it differs. Refuses a symlink, a directory or
+    /// another user's file at that path. Returns whether it wrote.
+    @discardableResult
+    public func installOpenHelper() throws -> Bool {
+        try Self.secureDirectory(binDir.path)
+        let data = Data(OpenDrop.helperScript.utf8)
+        if let existing = try Self.existingFile(openHelper.path), existing.data == data, existing.mode == 0o755 {
+            return false
+        }
+        try Self.replaceAtomically(data, at: openHelper.path, mode: 0o755)
+        return true
+    }
+
     private func install(_ source: URL, at target: String) throws -> Bool {
         try Self.secureDirectory(binDir.path)
         let data = try Self.readSource(source)

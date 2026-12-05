@@ -1683,7 +1683,7 @@ push API.
 2. `admit` refuses the launch: while the host quits; for a session that is being ended (`DriveState.ending`); for one whose `drive` is `terminal`, or whose stored drive, read at that moment, is `terminal`, or that has a hand-off under way (`refuseWhileInTerminal`; tmux is never asked); for one whose broker was lost; and for one in a crash loop.
 3. **One writer.** If an earlier agent of the session was stopped and its pump has not handled its last event yet (`DriveState.draining`), the launch waits for that pump.
 4. `launchConversation` picks the conversation. A stored `conversation_id` is resumed (`.resume`); without one a new conversation gets the session's id (`.new`). A stored id must be a UUID, must be the oldest session's with that id, and no live session may hold it. After `launchSpec`, a launch (not an attach) that resumes a conversation a terminal session from before the update may run is refused (`lingeringHold`, [below](#lingering-sessions)).
-5. `launchSpec` builds the `AgentLaunchSpec`: the agent's executable from `HostConfig` (for Codex also the one the agent inventory found), the folder from the session's `LaunchRecord` (its worktree when it has one), its mode, model and effort, the app's environment through `AgentEnvironment.scrubbed` with the login shell's `PATH`, and `gitRoot`.
+5. `launchSpec` builds the `AgentLaunchSpec`: the agent's executable from `HostConfig` (for Codex also the one the agent inventory found), the folder from the session's `LaunchRecord` (its worktree when it has one), its mode, model and effort, the app's environment through `AgentEnvironment.scrubbed` with the login shell's `PATH` and Octopod's `octopod-open` as its browser ([Pages an agent opens](#pages-an-agent-opens)), and `gitRoot`.
 6. The runtime makes the driver, and `start()` runs its handshake.
 7. `greeting` reads the driver's events up to its `ready`, which both drivers emit before `start()` returns. The conversation it reports must be a UUID that no other session holds, stored or live. This runs before the pump exists, so a refused agent never changes the session. A driver that ends without `ready` is refused.
 8. `recordProcess` stores the process identity. A process that cannot be recorded (its program cannot be read, or the store fails) fails the launch: after a host crash nothing could find it again. A failed launch forgets the record, except when it was refused because another agent already runs for the session: then that agent's process is recorded again.
@@ -1696,6 +1696,29 @@ Any failure after step 6 stops the driver before `ensureRunning` throws. That dr
 `launchSpec` always passes `folderTrusted: true`. That only lets the Codex driver ask Codex: it loads a folder writable only when Codex's own user config records the folder as trusted. Octopod's project list is never a statement of trust.
 
 `AgentLaunchSpec.gitRoot` is the session's project when it has a `.git` entry (also for a session that runs in a worktree of it), else `nil`. No driver reads it yet.
+
+### Pages an agent opens
+
+The agent runs on the Studio, so a page it opens (a `claude.ai/artifact/…` link, `gh … --web`) would open in the Studio's browser. Instead, `launchSpec` adds `openEnvironment(for:)` (`Sources/MCHost/Engine/HostEngine+OpenRequests.swift`) to the agent's environment:
+
+- `BROWSER` and `GH_BROWSER` name `octopod-open` in the host's `bin` folder (`HostPaths.openHelper`). `HostPaths.installOpenHelper()` writes it from `OpenDrop.helperScript` (`Sources/MCHost/Engine/OpenDrop.swift`), mode 0755, on every launch, and puts it back when it differs.
+- `OCTOPOD_OPEN_DROP` names the session's own folder, `open/<session id>/` in the host's data folder (`HostPaths.openDropDir`), made 0700. Only a session id of lower-case letters, digits and `-` gets one.
+- When the helper or the folder cannot be written, none of the three is set and the agent keeps the app's own `BROWSER`. The host logs it.
+
+`octopod-open <url>` is a `/bin/sh` script. It writes its first argument to a new file in the folder (`mktemp`, umask 077) and renames it to `….url` once written. It opens nothing, and fails without the folder or a URL.
+
+`HostRuntime` runs `HostEngine.relayOpenRequests()` beside `maintain()`. Every `openPollInterval` (500 ms) `offerOpenedPages()` calls `OpenDrop.collect(keeping:)` with the stored sessions' ids:
+
+- A folder of a session that is not stored, and anything else in `open/`, is removed.
+- In a session's folder only `*.url` files are read, oldest name first, at most `OpenDrop.maxPerSweep` (4) per sweep. A file is read only when it is a regular file of this user, opened with `O_NOFOLLOW`, and at most `OpenRequests.maxURLBytes` (4 KiB) plus a newline. Every `*.url` file is removed, read or not.
+- Each text must make an `OpenPageRequest` (`Sources/MCProtocol/OpenRequests.swift`): `http` or `https`, a host, no user or password, printable ASCII only, at most 4 KiB. Anything else is dropped and logged without the URL.
+- A request goes as `ServerMessage.openRequest` to the clients whose `hello` announced `ClientFeature.openRequests` (`HostEngine.openReaders`); the host announces `HostFeature.openRequests`. An older client gets nothing. The host never opens a page itself, and the URL is not logged.
+
+The client checks each request again (`OpenPageRequest.isValid`) and keeps the newest three per session (`OpenPagesModel`, `Sources/MCUI/Model/OpenPages/OpenPagesModel.swift`). `OpenPageChips` (`Sources/MCUI/Views/Session/OpenPageChips.swift`) shows them above the approvals. **Open** opens the page with `NSWorkspace` on the Mac in use; the Studio's own window does the same and never opens one by itself.
+
+The hand-off and sign-in terminal windows keep `BROWSER=/usr/bin/true` ([Terminal hand-off](#terminal-hand-off)).
+
+Claude Code may open a page with macOS `open` and not through `BROWSER`; that is live check 1.21 in [docs/notes/live-checks.md](../notes/live-checks.md). Links stay usable either way: web links in a reply are clickable (`MarkdownInline`), and a tool's detail offers each `https://claude.ai/artifact/…` and `https://claude.ai/code/artifact/…` link in its output as an **Open …** button (`ArtifactLinks`, `Sources/MCUI/Model/Timeline/ArtifactLinks.swift`, at most four). Other links in a tool's output stay plain text.
 
 ### Conversations
 

@@ -94,6 +94,8 @@ public actor HostEngine {
     /// Who reads every agent's windows, what they heard, early resets and the usage probes
     /// (`HostEngine+Usage`, `HostEngine+UsageProbe`).
     var usageState = UsageState()
+    /// The clients that announced `ClientFeature.openRequests` (`HostEngine+OpenRequests`).
+    var openReaders: Set<UUID> = []
     /// The folder-trust probes, one at a time (`HostEngine+FolderTrust`).
     var trustQueue = TrustProbeQueue()
     /// What the engine keeps per driven session besides its driver (`HostEngine+Drive`).
