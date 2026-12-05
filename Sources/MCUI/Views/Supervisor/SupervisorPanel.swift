@@ -2,12 +2,20 @@ import MCProtocol
 import SwiftUI
 
 /// The supervisor panel over the right edge of every area: it overlays the content (nothing
-/// below re-lays out). Closed, a slim tab on the edge opens it; ⌘J toggles it anywhere.
+/// below re-lays out). Closed, a slim tab on the edge opens it; ⌘J toggles it anywhere. On a
+/// trackpad a two-finger swipe left brings it out and a swipe right puts it away
+/// (`PanelSwipe`): the panel, or the closed tab, follows the fingers until they lift.
 struct SupervisorPanelOverlay: View {
     static let width: CGFloat = 380
 
     let model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var swipe: SwipeTracker
+
+    init(model: AppModel, swipe: SwipeTracker = SwipeTracker()) {
+        self.model = model
+        _swipe = State(initialValue: swipe)
+    }
 
     var body: some View {
         let panel = model.supervisorPanel
@@ -17,13 +25,27 @@ struct SupervisorPanelOverlay: View {
                     .frame(width: Self.width)
                     .frame(maxHeight: .infinity)
                     .padding(Metrics.windowInset)
+                    .offset(x: PanelSwipe.panelOffset(swipe.offset, reduceMotion: reduceMotion))
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             } else {
                 SupervisorEdgeTab(model: model)
+                    .offset(x: PanelSwipe.tabOffset(swipe.offset, reduceMotion: reduceMotion))
                     .transition(.opacity)
             }
         }
         .animation(Self.animation(reduceMotion: reduceMotion), value: panel.isOpen)
+        .background(PanelSwipeCatcher(isAvailable: isAvailable, receive: receive))
+    }
+
+    func isAvailable() -> Bool {
+        model.canSwipeSupervisorPanel
+    }
+
+    /// One trackpad scroll event of a gesture that is the panel's: true when the swipe took it.
+    func receive(_ event: SwipeEvent) -> Bool {
+        swipe.receive(
+            event, width: Self.width, offers: PanelSwipe.offers(isOpen: model.supervisorPanel.isOpen),
+            reduceMotion: reduceMotion, commit: model.swipeSupervisorPanel)
     }
 
     /// The panel slides in, unless the user asked for reduced motion.

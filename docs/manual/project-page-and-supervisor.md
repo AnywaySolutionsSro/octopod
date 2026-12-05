@@ -335,6 +335,23 @@ Press ⌘K in any area, type a question and press ⌥Return. The question goes t
 
 The supervisor panel (⌘J, or **View › Supervisor**) opens beside any area. Ask it about whatever you are looking at: an approval, a session, your decisions. It only ever advises.
 
+### Swiping the panel in and out
+
+On a trackpad, swipe with two fingers:
+
+- **From right to left** to bring the panel out. It opens as the sparkle tab on the right edge opens it, with the keyboard in its message field.
+- **From left to right** to put it away. The keyboard goes back to the window.
+
+The panel (or, while it is closed, the sparkle tab) follows your fingers. Past about a third of the panel's width the trackpad taps once: lifting your fingers then opens or closes it. A quick flick does it too. Lift before that, or swipe back, and nothing changes. One swipe opens or closes the panel once.
+
+- Only a clearly sideways swipe counts. Scrolling up and down works as usual everywhere.
+- A swipe over something that scrolls sideways (a wide table, a code block, the table view, a row of chips) scrolls that instead, even when it is already scrolled to its end.
+- A swipe that starts on a suggestion row swipes the row (see [Swiping a row](suggestions.md#swiping-a-row)).
+- Nothing happens while a sheet or an overlay is open (New session, the command palette, the shortcut list, Review, a sign-in, the Git or MCP panels and the like).
+- It works wherever the panel opens: Home in a narrow window, Inbox, Sessions, Decided, Dashboard and project pages. On Home in a wide window and on the Supervisor page the supervisor is always on screen, so there is nothing to swipe.
+- It follows your fingers whichever **Natural scrolling** setting your Mac has. With **Reduce motion** on, the panel doesn't follow your fingers; it appears or goes when you lift them.
+- With a mouse, use the sparkle tab, the x, ⌘J or **View › Supervisor**.
+
 - **Looking at: …** shows what it will be told about. **Pin** keeps that while you look elsewhere; **Unpin** follows the screen again. The x sends without context, and **Attach** adds the current view again.
 - Ready-made questions change with the area, for example "Second opinion: is this safe to approve?", "What is this session doing / stuck on?", "Summarise progress", "Summarise today's decisions", "Ideas for this project", "What needs me first?" and "Anything worrying?".
 - A command that touches secrets is never sent to the supervisor, not even in a request's headline: such a request is named by its tool.

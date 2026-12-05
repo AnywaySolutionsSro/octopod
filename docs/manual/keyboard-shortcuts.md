@@ -34,6 +34,8 @@ Single-letter keys work when no text field has the keyboard. Escape leaves a tex
 | ⌘Z | Undo, while a toast offers **Undo** (a removed project source, a dismissed idea, or a suggestion dismissed by a swipe) and no text field has the keyboard |
 | Escape | Close or cancel the front thing (the overlay, the palette, a sheet, search, reply, a rewind question, the project page) |
 
+On a trackpad, a two-finger swipe from right to left brings the supervisor panel out, and a swipe from left to right puts it away, like ⌘J (see [Swiping the panel in and out](project-page-and-supervisor.md#swiping-the-panel-in-and-out)).
+
 ## Cards (Inbox and Home) and lists
 
 | Keys | Does |
