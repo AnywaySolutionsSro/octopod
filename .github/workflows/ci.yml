@@ -61,7 +61,7 @@ jobs:
   build-and-test:
     name: build-and-test
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -88,9 +88,14 @@ jobs:
       # images were recorded on, so snapshots are rendered here but compared only on that
       # macOS version (Tests/MCUITests/__Snapshots__/RECORDED_ON). The renders are
       # uploaded so a reviewer can look at them.
+      # The step takes about 35 minutes there, its test build included. It has no watchdog, so a
+      # test helper that stops ends here, with the job's time left to upload the renders.
       - name: swift test (no coverage)
+        timeout-minutes: 50
         env:
           MC_SNAPSHOT_OUT: ${{ runner.temp }}/snapshots
+          # A slower macOS VM: motion tests skip their frame-exact parts (testing.md, "Slow CI runner").
+          MC_SLOW_RUNNER: "1"
         run: swift test --parallel
 
       - name: Upload rendered snapshots
