@@ -117,6 +117,20 @@ final class BenchmarkWindow {
         window.setFrame(frame, display: true)
     }
 
+    /// A live resize: the window's frame animated `delta` points narrower (or wider) over
+    /// `duration` seconds, as `setFrame` animates it, never below its minimum. AppKit runs an
+    /// animated frame change as a live resize: the window posts its live-resize notifications
+    /// around it, as around a drag of its edge.
+    func animateResize(widthBy delta: CGFloat, duration: Double) {
+        var frame = window.frame
+        let smallest = window.frameRect(forContentRect: NSRect(origin: .zero, size: window.contentMinSize)).width
+        frame.size.width = max(frame.width + delta, smallest)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = duration
+            window.animator().setFrame(frame, display: true)
+        }
+    }
+
     /// Back where and as large as it was when the run found it.
     func restore() {
         window.setFrame(originalFrame, display: true)

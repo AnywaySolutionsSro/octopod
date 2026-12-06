@@ -17,10 +17,15 @@ enum Main {
         // Before anything opens it: the data folder from before the rename moves to
         // `Octopod`, leaving a link at the old path for sessions still running.
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let options = Result { () throws(LaunchOptionsError) in
-            try LaunchOptions.current().withStandardFolder(support: support, log: AppLog.notice)
-        }
+        // A fixture benchmark (the Studio loop) never opens or migrates the data folder.
+        let fixture = BenchmarkOptions.wantsFixture(ProcessInfo.processInfo.arguments)
+        let options = fixture
+            ? .success(BenchmarkIsolation.launchOptions(root: BenchmarkIsolation.temporaryRoot()))
+            : Result { () throws(LaunchOptionsError) in
+                try LaunchOptions.current().withStandardFolder(support: support, log: AppLog.notice)
+            }
         Startup.options = options
+        Startup.benchmarkFixture = fixture
         if HeadlessHost.launch(
             options: options, executable: Bundle.main.executableURL, makeRuntime: HostRuntime.headless,
             until: TerminationSignals.waitForTermination, report: HeadlessHost.standardError, exit: { exit($0) }
@@ -35,6 +40,8 @@ enum Startup {
     static var options: Result<LaunchOptions, LaunchOptionsError> = Result { () throws(LaunchOptionsError) in
         try LaunchOptions.current()
     }
+    /// A fixture benchmark: the app gets its own emptied settings and none of the system parts.
+    static var benchmarkFixture = false
 }
 
 /// Holds quitting until what an Undo toast holds back has reached the host (or 2 s passed).
@@ -57,9 +64,12 @@ struct OctopodApp: App {
     @State private var shell: AppShell
 
     init() {
+        let live = AppEnvironment.live(
+            notifications: UNUserNotificationCenter.current, options: Startup.options, makeRuntime: HostRuntime.standard,
+            notificationsWanted: !Startup.benchmarkFixture)
         let shell = AppShell(
-            environment: .live(
-                notifications: UNUserNotificationCenter.current, options: Startup.options, makeRuntime: HostRuntime.standard))
+            environment: Startup.benchmarkFixture
+                ? live.isolatedForBenchmark(defaults: BenchmarkIsolation.freshDefaults()) : live)
         _shell = State(initialValue: shell)
         AppDelegate.shell = shell
     }
@@ -137,7 +147,8 @@ extension AppEnvironment {
         options: Result<LaunchOptions, LaunchOptionsError> = Result { () throws(LaunchOptionsError) in
             try LaunchOptions.current()
         },
-        makeRuntime: @escaping @MainActor (HostPaths, URL?, LoginItem?) -> HostRuntime
+        makeRuntime: @escaping @MainActor (HostPaths, URL?, LoginItem?) -> HostRuntime,
+        notificationsWanted: Bool = true
     ) -> AppEnvironment {
         AppEnvironment(
             store: RoleStore(defaults: .standard),
@@ -145,7 +156,7 @@ extension AppEnvironment {
             executable: Bundle.main.executableURL,
             launcher: SSHChannel.defaultLauncher,
             notificationCenter: notificationCenter(
-                isBundled: Bundle.main.bundleURL.pathExtension == "app",
+                isBundled: notificationsWanted && Bundle.main.bundleURL.pathExtension == "app",
                 make: notifications
             ),
             loginService: SMAppService.mainApp,

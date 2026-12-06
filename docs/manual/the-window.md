@@ -21,6 +21,8 @@ Above **Keep sidebar open**, the sidebar shows a usage meter for each installed 
 
 The sidebar collapses to a narrow rail. Hover it to peek at it, or keep it open with **Keep sidebar open** at its bottom, **View › Keep Sidebar Open**, or ⌃⌘S. When you turn **Keep sidebar open** off with the pointer on the sidebar, it stays open beside the content until you move the pointer away; then it folds and the content widens with it. An open conversation keeps your place while it moves: its text stays put during the motion and rewraps once when the sidebar stops.
 
+The same holds while you drag an edge of the window to resize it: the open conversation's text keeps its line breaks and stays put. A narrower window covers its right side, and a wider one leaves empty space there. When you let go, the text rewraps once to the new width, and you keep your place. The header, the notices and the composer follow the window as you drag.
+
 The theme switch in the sidebar picks **System**, **Dark** or **Light**.
 
 On the laptop, while the app lock is on, **Lock Octopod** sits above **Keep sidebar open** (a lock icon in the rail). It locks the app at once; see [The app lock](first-run-and-roles.md#the-app-lock-laptop).

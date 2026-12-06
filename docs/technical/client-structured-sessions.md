@@ -990,7 +990,8 @@ The run, in order:
 1. Waits up to 120 s for a role, an unlocked app (it never measures behind the app lock),
    the connection and the sessions.
 2. Opens the chosen conversation and waits for its rows (10 s).
-3. Moves the window to the asked screen, centred at its own size (`BenchmarkWindow`), and
+3. Waits up to 10 s for the main window (asking the app to open it while it has none), then
+   moves the window to the asked screen, centred at its own size (`BenchmarkWindow`), and
    finds the conversation: the largest scroll view whose content is taller than it shows.
    If the pointer is on that screen, it moves the window so the pointer rests on the
    conversation, as a hand on a trackpad does (`pointerOverConversation`).
@@ -1023,7 +1024,8 @@ The result (`BenchmarkResult`, `Sources/MCUI/Benchmark/BenchmarkResult.swift`) i
 indented JSON: `environment` (screen name, built in or not, scale, refresh rate, budget,
 window size, link, pointer over the conversation, app version, macOS), `scroll` (session id,
 rows, events, distance, document height), `summary` (the scroll phase), `phases`,
-`longFramesByPhase` and `perSecond`. Each phase and second has `frames` (`p50Ms`, `p95Ms`,
+`longFramesByPhase`, `perSecond`, `leaks` and `fixture` (the transitions benchmark, below).
+Each phase and second has `frames` (`p50Ms`, `p95Ms`,
 `p99Ms`, `longestMs`, `overBudget`, `overBudgetPercent`), `mainBusyMs`, `cpuPercent` and
 `probe` (layouts, minimum-size questions and their times, scrolls, writes, bodies, messages).
 `BenchmarkOutput` writes `result-<tag>.json` and `status-<tag>.txt` (the current phase, then
@@ -1031,6 +1033,63 @@ rows, events, distance, document height), `summary` (the scroll phase), `phases`
 
 The loop that installs and runs it on the MacBook is `scripts/laptop-loop.sh`
 (docs/technical/testing.md).
+
+### The transitions benchmark and its fixture (PERF2)
+
+`--octopod-benchmark transitions` measures each transition several times, after the same
+idle and scroll phases. Its own options (`BenchmarkOptions`):
+
+- `--benchmark-repeats <1…100>`: how many times each transition runs (6), rounded down to an
+  even number of at least 2, so every panel ends as it began.
+- `--benchmark-leak-cycles <0…500>`: the leak check's session switches, and its panel
+  toggle pairs (50); 0 skips the leak check.
+- `--benchmark-out <absolute folder>`: where the result goes instead of `~/octopod-loop`. No
+  `.` or `..` parts.
+- `--benchmark-fixture`: the run uses the app's own made-up data (below) and starts no role.
+
+The phases (`Sources/MCUI/Benchmark/BenchmarkRun+Transitions.swift`), each `repeats` steps
+0.8 s apart: `sidebar` (pinned and unpinned without saving), `sessionList`, `inspector`
+(what ⌃⌘I does, without saving the column's choice), `supervisor` (the slide-out panel in and
+out, without saving it or taking the keyboard), `sessionSwitch` (the other candidates in turn,
+the last switch back to the scrolled conversation), `projectTabs` (the first project's page,
+then tabs 2, 3, … and Overview again), and `liveResize` (the window's frame animated 240 pt
+narrower and back with `NSAnimationContext` over 1 s, `BenchmarkWindow.animateResize`;
+AppKit runs an animated frame change as a live resize, so the window posts
+`willStartLiveResizeNotification` and `didEndLiveResizeNotification` around it, as around a
+drag of its edge). Then
+the leak check: `leakSwitch` (session switches 0.25 s apart) and `leakPanels` (the sessions
+list, the inspector and the Supervisor panel, each opened and closed in turn). Getting back to
+the conversation after the project page is not measured (the recorder ignores `setup`).
+
+After each phase's last step, `BenchmarkRecorder.beginTail` starts its quiet tail (1.5 s):
+from then until the next phase, its time, CPU and main-thread time go to the phase's
+`idleAfter`, and its frames count nowhere. Each phase summary also has `transitions`,
+`cpuMsPerTransition` (the phase's CPU over its steps, in ms of one core) and `memory`
+(`residentMB`, `peakResidentMB` and `footprintMB` as the phase ends, `ProcessMemory`: the
+task's resident size and peak from `mach_task_basic_info`, its footprint from
+`task_vm_info.phys_footprint`). The result's `leaks` hold the memory read after 2 s of
+settling before and after each leak phase, and `growthMB`, the footprint's growth.
+
+The fixture (`Sources/MCUI/Benchmark/BenchmarkFixture.swift`) is the same on every run:
+three projects under `/benchmark/`, eight idle structured conversations of 600, 420, 300,
+200, 140, 90, 50 and 24 items (prompts, short replies, Read, Bash and Edit calls, long
+Markdown replies with a list and a code block, plans and notices), a Supervisor thread and
+project threads. `AppShell.startFixture` runs the shell as `.running(.both)` with no
+coordinator: no host, no connection, no login item, no lock. `BenchmarkFixtureHost` takes
+the model's `onSend` and answers on the next main-actor turn, as a link would:
+`watchTimeline` with what follows `after` (all of it, reset, when `after` is nil or unknown),
+`openProject` with the project's state, `openSupervisor` with the thread. Everything else is
+dropped.
+
+A fixture launch is kept away from the owner's data before the app starts
+(`Sources/Octopod/OctopodApp.swift`, `BenchmarkIsolation`): `BenchmarkOptions.wantsFixture`
+skips the data folder and its migration and gives the launch a temporary host folder that
+nothing opens; the environment gets settings of its own (the `app.missioncontrol.octopod-benchmark`
+suite, emptied at launch) and no notifications, login item, updater, relaunch agent, SSH
+keys, offline cache, logs folder, Finder or Undo key monitor
+(`AppEnvironment.isolatedForBenchmark`). A launch that did not open the main window (a
+plain process start) gets it from `BenchmarkApp.showWindow`, which calls
+`AppShell.openWindow`.
 
 ### Appended text
 
@@ -1377,6 +1436,26 @@ its target moves, so a second change redirects the first instead of restarting i
     `cacheDisplay` capture took 25 to 45 ms on the Studio, more than the reflow it would
     hide). The supervisor panel (⌘J, the two-finger swipe) is an overlay and never changes
     the session's width.
+  - **A live resize holds it too (PERF2).** While the user drags the window's edge,
+    `RootView` sets the environment's `windowLiveResize`
+    (`Sources/MCUI/Views/LiveResize.swift`): `LiveResizeReader`, an `NSView` behind the root,
+    follows its own window's `NSWindow.willStartLiveResizeNotification` and
+    `didEndLiveResizeNotification`. `ConversationGlide` holds the list's frame for it as for
+    a panel, pinned to the session's leading edge (`ConversationGlide.pinsTrailing`): the
+    window's edge covers the text's right side or reveals canvas there, and the text reflows
+    once when the drag ends. The header, the notices and the composer follow the window on
+    every frame. Before, every frame of a resize laid the list out again, and the scroll
+    view's anchoring wrote its `ScrollPosition` back, which drew `ConversationList` again
+    (about 30 times a second).
+  - **The composer draws only for what it shows (PERF2).** `Composer` keeps its draft and
+    focus as `PassedBinding`s (`Sources/MCUI/Views/Session/Composer.swift`), not
+    `@Binding`s. SwiftUI updates a view's `Binding` properties on passes of the graph and
+    counts them changed, so the composer's `body` ran 4 times per panel toggle and on
+    about every frame of a resize. A `PassedBinding` is two closures (`SessionView.draft`,
+    `SessionView.focused`), not a `DynamicProperty`: read in `body`, the draft and the focus
+    are still observed, by the composer alone (`ComposerPassTests`). It is never made from
+    a `Binding`: a binding read in `body` outside the view's own properties answers the
+    value it held when it was made.
   - **Measured** (Studio, test window, 80 long rows, `RenderProbe` and the hosting view's
     `layout()` times). Before RSZ1, each frame of a move resized the list's scroll view and
     measured it 2 to 4 times (0.5 to 2.5 ms a frame); a narrowing move reflowed the rows on
@@ -1412,7 +1491,12 @@ its target moves, so a second change redirects the first instead of restarting i
     place back within one row gap after a round trip. It also checks that a reply streamed
     during a move shows at the bottom of a following list once it settles, with the
     composer keeping the keyboard, and that Reduce Motion switches at once.
-    `GlideHoldTests` covers the hold and the frame.
+    `aLiveResizeNeverReflowsTheConversationUntilTheDragEnds` drags the root view's window
+    narrower in steps between its live-resize notifications: the composer follows each
+    step, the scroll view keeps its frame on the leading edge with its content and place,
+    and it takes the new width once the drag ends. `GlideHoldTests` covers the hold, the
+    frame, the pinned edge and `LiveResizeView`'s reports (its own window only, once each,
+    an end when it leaves the window).
 - **Banners** are always laid out (an empty `SessionBanners` has no height), so each row
   arrives and leaves with its own transition, once.
 - The front approval card is keyed by its decision id, so the next card arrives as the

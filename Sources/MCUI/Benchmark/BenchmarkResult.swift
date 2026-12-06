@@ -14,6 +14,21 @@ public enum BenchmarkPhase: String, Codable, Sendable, CaseIterable {
     case sidebar
     /// The window narrowed and widened in steps.
     case resize
+    // The `transitions` scenario (PERF2):
+    /// The session's inspector (⌃⌘I) shown and hidden.
+    case inspector
+    /// The Supervisor slide-out panel in and out.
+    case supervisor
+    /// One conversation after another.
+    case sessionSwitch
+    /// A project page's tabs, one after another.
+    case projectTabs
+    /// The window resized live: `setFrame` animated over about a second, narrower and back.
+    case liveResize
+    /// The leak check: many session switches.
+    case leakSwitch
+    /// The leak check: many panel toggles.
+    case leakPanels
 }
 
 /// Frame times over a stretch of frames: the gaps between display-link frames, in ms.
@@ -121,6 +136,82 @@ public struct BenchmarkPhaseSummary: Codable, Equatable, Sendable {
     public var mainBusyMsPerSecond: Double
     public var cpuPercent: Double
     public var probe: ProbeCounts
+    /// How many transitions the phase ran, and the CPU each took on average (ms of one
+    /// core); nil for a phase without transitions.
+    public var transitions: Int?
+    public var cpuMsPerTransition: Double?
+    /// The quiet stretch after the phase's last transition; nil when it has none.
+    public var idleAfter: BenchmarkIdle?
+    /// This process's memory as the phase ended.
+    public var memory: BenchmarkMemory?
+
+    public init(
+        phase: BenchmarkPhase, seconds: Double, frames: FrameStats, mainBusyMsPerSecond: Double, cpuPercent: Double,
+        probe: ProbeCounts
+    ) {
+        self.phase = phase
+        self.seconds = seconds
+        self.frames = frames
+        self.mainBusyMsPerSecond = mainBusyMsPerSecond
+        self.cpuPercent = cpuPercent
+        self.probe = probe
+    }
+}
+
+/// The app after a phase's transitions: what it still does with nothing happening.
+public struct BenchmarkIdle: Codable, Equatable, Sendable {
+    public var seconds: Double
+    public var cpuPercent: Double
+    public var mainBusyMsPerSecond: Double
+}
+
+/// This process's memory, in MB (2^20 bytes).
+public struct BenchmarkMemory: Codable, Equatable, Sendable {
+    public var residentMB: Double
+    /// The most it has been resident since it started.
+    public var peakResidentMB: Double
+    /// Its footprint: what Activity Monitor shows as Memory.
+    public var footprintMB: Double
+}
+
+/// The leak check: the memory before and after many repeats of the same thing.
+public struct BenchmarkLeak: Codable, Equatable, Sendable {
+    public var phase: BenchmarkPhase
+    public var cycles: Int
+    public var before: BenchmarkMemory
+    public var after: BenchmarkMemory
+
+    /// How much the footprint grew, in MB.
+    public var growthMB: Double { FrameStats.rounded(after.footprintMB - before.footprintMB) }
+
+    private enum CodingKeys: String, CodingKey {
+        case phase, cycles, before, after, growthMB
+    }
+
+    public init(phase: BenchmarkPhase, cycles: Int, before: BenchmarkMemory, after: BenchmarkMemory) {
+        self.phase = phase
+        self.cycles = cycles
+        self.before = before
+        self.after = after
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        phase = try container.decode(BenchmarkPhase.self, forKey: .phase)
+        cycles = try container.decode(Int.self, forKey: .cycles)
+        before = try container.decode(BenchmarkMemory.self, forKey: .before)
+        after = try container.decode(BenchmarkMemory.self, forKey: .after)
+    }
+
+    /// The growth is written too, for a reader of the JSON.
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(phase, forKey: .phase)
+        try container.encode(cycles, forKey: .cycles)
+        try container.encode(before, forKey: .before)
+        try container.encode(after, forKey: .after)
+        try container.encode(growthMB, forKey: .growthMB)
+    }
 }
 
 /// Where the run happened.
@@ -179,6 +270,10 @@ public struct BenchmarkResult: Codable, Equatable, Sendable {
     public var longFramesByPhase: [String: Int] = [:]
     public var phases: [BenchmarkPhaseSummary] = []
     public var perSecond: [BenchmarkSecond] = []
+    /// The leak check's phases (`transitions`); empty otherwise.
+    public var leaks: [BenchmarkLeak] = []
+    /// The run used the app's own fixture (`--benchmark-fixture`), not a host.
+    public var fixture = false
     /// Why the run stopped early; nil when it measured everything.
     public var error: String?
 

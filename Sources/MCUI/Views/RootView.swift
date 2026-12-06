@@ -16,6 +16,8 @@ public struct RootView: View {
     @FocusState private var keyboardFocused: Bool
     /// The sidebar's slot as drawn: full or rail, and moving.
     @State private var slot: PanelMotion
+    /// The user drags the window's edge (`LiveResizeReader`).
+    @State private var isLiveResizing = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.renderProbe) private var probe
 
@@ -42,6 +44,10 @@ public struct RootView: View {
 
     func slotChanged() {
         PanelMotion.move($slot, to: sidebar.reservesFullWidth, animation: PanelMotion.animation(reduceMotion: reduceMotion))
+    }
+
+    func liveResizeChanged(_ resizing: Bool) {
+        isLiveResizing = resizing
     }
 
     var hostLabel: String {
@@ -75,7 +81,9 @@ public struct RootView: View {
                     .overlay(alignment: .top) { ReconnectChipView(chip: model.reconnectChip) }
             }
             .environment(\.conversationWidthChange, slot.widthChange(narrowingBy: Self.slotTravel))
+            .environment(\.windowLiveResize, isLiveResizing)
         }
+        .background { LiveResizeReader(onChange: liveResizeChanged) }
         .overlay(alignment: .leading) {
             Sidebar(model: model, hostLabel: hostLabel, layout: sidebar, settings: settings)
                 .padding(Metrics.windowInset)

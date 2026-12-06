@@ -265,6 +265,8 @@ public final class AppShell {
     @ObservationIgnored public private(set) var diagnosticsLog: DiagnosticsLog!
     /// The laptop benchmark's run, while it runs (`--octopod-benchmark`).
     @ObservationIgnored private(set) var benchmarkRun: Task<BenchmarkResult, Never>?
+    /// The fixture's stand-in host, during a fixture run.
+    @ObservationIgnored private(set) var benchmarkFixture: BenchmarkFixtureHost?
     /// The host's own settings, while this Mac runs the host.
     public private(set) var hostSettings: HostSettings?
     /// The supervisor's API key, while this Mac runs the host (which owns the key).
@@ -350,6 +352,10 @@ public final class AppShell {
         environment.observeActivity { lock.noteActivity() }
         activationObservers = Self.observeActivation(of: lock, on: environment.appEvents)
         startBenchmark()
+        if benchmarkUsesFixture {
+            startFixture()
+            return
+        }
         let options: LaunchOptions
         switch environment.options {
         case .success(let parsed):
@@ -388,12 +394,30 @@ public final class AppShell {
     /// The benchmark the launch asked for: it waits for the role to run and connect.
     private func startBenchmark() {
         guard let launch = environment.benchmark else { return }
+        let parsed = try? launch.options.get()
         let output = BenchmarkOutput(
-            directory: launch.directory, tag: try? launch.options.get().tag, date: Date(), log: environment.log)
+            directory: parsed?.outputDirectory ?? launch.directory, tag: parsed?.tag, date: Date(), log: environment.log)
         let run = BenchmarkRun(
             options: launch.options, app: ShellBenchmarkApp(launch: launch, shell: self), output: output, timing: launch.timing,
-            deliver: launch.deliver)
+            memory: launch.memory, deliver: launch.deliver)
         benchmarkRun = Task { await run.run() }
+    }
+
+    /// A benchmark on the app's own fixture (`--benchmark-fixture`, the Studio loop).
+    var benchmarkUsesFixture: Bool {
+        (try? environment.benchmark?.options.get())?.fixture == true
+    }
+
+    /// The fixture run: no role starts (no host, no connection, no login item, no lock), and
+    /// `BenchmarkFixtureHost` answers the views as a connected Studio would.
+    private func startFixture() {
+        let fixture = BenchmarkFixtureHost { [model] in model.apply($0) }
+        benchmarkFixture = fixture
+        model.onSend = { fixture.receive($0) }
+        phase = .running(.both)
+        model.apply(.connected)
+        fixture.opening.forEach(model.apply)
+        model.show(.home)
     }
 
     /// The update prompt's line about pending decisions: only where the host runs, since

@@ -13,9 +13,15 @@ final class BenchmarkRecorder {
         var cpu = 0.0
         var wall = 0.0
         var probe = ProbeCounts()
+        /// The quiet stretch after the phase's last transition (`beginTail`).
+        var tail: (wall: Double, cpu: Double, busy: Double)?
+        var transitions: Int?
+        var memory: BenchmarkMemory?
     }
 
     private(set) var phase: BenchmarkPhase = .setup
+    /// In the phase's quiet tail: its time counts as `idleAfter`, not as the phase.
+    private(set) var inTail = false
     /// The display's frame budget (seconds), from the last frame.
     private(set) var budget = 1.0 / 60
     private(set) var seconds: [BenchmarkSecond] = []
@@ -31,13 +37,16 @@ final class BenchmarkRecorder {
     private let origin: Double
     private let now: () -> Double
     private let cpu: () -> Double
+    private let memory: () -> BenchmarkMemory
 
     /// - Parameters:
     ///   - now: a monotonic clock, in seconds.
     ///   - cpu: this process's CPU time so far, in seconds (`ProcessCPU.seconds`).
-    init(now: @escaping () -> Double, cpu: @escaping () -> Double) {
+    ///   - memory: this process's memory now (`ProcessMemory.sample`).
+    init(now: @escaping () -> Double, cpu: @escaping () -> Double, memory: @escaping () -> BenchmarkMemory = ProcessMemory.sample) {
         self.now = now
         self.cpu = cpu
+        self.memory = memory
         let start = (wall: now(), cpu: cpu())
         origin = start.wall
         phaseStart = start
@@ -51,15 +60,45 @@ final class BenchmarkRecorder {
         lastFrame = nil
     }
 
+    /// The phase's transitions are over: from now until the next phase, its time is the quiet
+    /// after them (`idleAfter`), and `count` transitions share its CPU (`cpuMsPerTransition`).
+    func beginTail(transitions count: Int) {
+        closeStretch()
+        if phase != .setup {
+            // `closeStretch` has made the phase's totals.
+            totals[phase]?.transitions = count
+            if totals[phase]?.tail == nil { totals[phase]?.tail = (0, 0, 0) }
+        }
+        inTail = true
+    }
+
+    /// This process's memory now.
+    func memoryNow() -> BenchmarkMemory {
+        memory()
+    }
+
     private func closePhase() {
+        closeStretch()
+        if phase != .setup {
+            totals[phase]?.memory = memory()
+            if !order.contains(phase) { order.append(phase) }
+        }
+        inTail = false
+    }
+
+    /// Adds the time since the last mark to the phase, or to its tail.
+    private func closeStretch() {
         let wall = now()
         let used = cpu()
         if phase != .setup {
             var phaseTotals = totals[phase] ?? Totals()
-            phaseTotals.wall += wall - phaseStart.wall
-            phaseTotals.cpu += used - phaseStart.cpu
+            if inTail, let tail = phaseTotals.tail {
+                phaseTotals.tail = (tail.wall + wall - phaseStart.wall, tail.cpu + used - phaseStart.cpu, tail.busy)
+            } else {
+                phaseTotals.wall += wall - phaseStart.wall
+                phaseTotals.cpu += used - phaseStart.cpu
+            }
             totals[phase] = phaseTotals
-            if !order.contains(phase) { order.append(phase) }
         }
         phaseStart = (wall, used)
     }
@@ -69,7 +108,7 @@ final class BenchmarkRecorder {
     func noteFrame(at timestamp: TimeInterval, budget: TimeInterval) {
         self.budget = budget
         defer { lastFrame = timestamp }
-        guard phase != .setup, let last = lastFrame, timestamp > last else { return }
+        guard phase != .setup, !inTail, let last = lastFrame, timestamp > last else { return }
         let gap = timestamp - last
         totals[phase, default: Totals()].gaps.append(gap)
         secondGaps.append(gap)
@@ -78,8 +117,12 @@ final class BenchmarkRecorder {
     /// The main thread was awake for `seconds`.
     func noteBusy(_ seconds: Double) {
         guard phase != .setup else { return }
-        totals[phase, default: Totals()].busy += seconds
         secondBusy += seconds
+        if inTail {
+            totals[phase]?.tail?.busy += seconds
+        } else {
+            totals[phase, default: Totals()].busy += seconds
+        }
     }
 
     /// A second ends: its line, with what the probe counted in it (nil while diagnostics
@@ -109,10 +152,22 @@ final class BenchmarkRecorder {
 
     private func summary(_ phase: BenchmarkPhase, _ phaseTotals: Totals) -> BenchmarkPhaseSummary {
         let wall = max(phaseTotals.wall, 0.001)
-        return BenchmarkPhaseSummary(
+        var summary = BenchmarkPhaseSummary(
             phase: phase, seconds: FrameStats.rounded(phaseTotals.wall), frames: .of(phaseTotals.gaps, budget: budget),
             mainBusyMsPerSecond: FrameStats.rounded(phaseTotals.busy * 1_000 / wall),
             cpuPercent: FrameStats.rounded(phaseTotals.cpu * 100 / wall), probe: phaseTotals.probe)
+        summary.memory = phaseTotals.memory
+        if let count = phaseTotals.transitions, count > 0 {
+            summary.transitions = count
+            summary.cpuMsPerTransition = FrameStats.ms(phaseTotals.cpu / Double(count))
+        }
+        if let tail = phaseTotals.tail {
+            let tailWall = max(tail.wall, 0.001)
+            summary.idleAfter = BenchmarkIdle(
+                seconds: FrameStats.rounded(tail.wall), cpuPercent: FrameStats.rounded(tail.cpu * 100 / tailWall),
+                mainBusyMsPerSecond: FrameStats.rounded(tail.busy * 1_000 / tailWall))
+        }
+        return summary
     }
 }
 
@@ -126,6 +181,39 @@ enum ProcessCPU {
 
     static func interval(_ value: timeval) -> Double {
         Double(value.tv_sec) + Double(value.tv_usec) / 1_000_000
+    }
+}
+
+/// This process's memory: resident now and at its peak (`mach_task_basic_info`), and its
+/// footprint (`task_vm_info.phys_footprint`, what Activity Monitor shows as Memory).
+enum ProcessMemory {
+    static func sample() -> BenchmarkMemory {
+        var basic = mach_task_basic_info()
+        var basicCount = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size / MemoryLayout<natural_t>.size)
+        let basicResult = withUnsafeMutablePointer(to: &basic) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(basicCount)) {
+                task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &basicCount)
+            }
+        }
+        var vm = task_vm_info_data_t()
+        var vmCount = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let vmResult = withUnsafeMutablePointer(to: &vm) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(vmCount)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &vmCount)
+            }
+        }
+        return BenchmarkMemory(
+            residentMB: reading(basicResult, basic.resident_size), peakResidentMB: reading(basicResult, basic.resident_size_max),
+            footprintMB: reading(vmResult, vm.phys_footprint))
+    }
+
+    /// The bytes in MB, or 0 when `task_info` failed.
+    static func reading(_ result: kern_return_t, _ bytes: UInt64) -> Double {
+        result == KERN_SUCCESS ? megabytes(bytes) : 0
+    }
+
+    static func megabytes(_ bytes: UInt64) -> Double {
+        FrameStats.rounded(Double(bytes) / 1_048_576)
     }
 }
 

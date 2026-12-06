@@ -18,12 +18,24 @@ protocol BenchmarkApp: AnyObject {
     func toggleSessionList()
     /// Pins or unpins the sidebar without saving the choice.
     func toggleSidebarPin()
+    /// Shows or hides the open session's inspector (⌃⌘I) without saving the choice.
+    func toggleInspector()
+    /// Slides the Supervisor panel in or out without saving the choice.
+    func toggleSupervisorPanel()
+    /// The projects, for the project page's tabs.
+    var projectPaths: [String] { get }
+    /// Opens the project's page.
+    func openProject(_ path: String)
+    /// Shows the project page's tab number `index` (wrapping round).
+    func showProjectTab(_ index: Int)
     /// Turns the diagnostics' probe on for the run (or back to the setting), with a call
     /// each second before the probe starts the next.
     func runDiagnostics(_ on: Bool, onSecond: (@MainActor (RenderProbe) -> Void)?)
     var link: String { get }
     var versionLabel: String { get }
     func mainWindow() -> NSWindow?
+    /// Opens the main window and brings the app forward (a launch that did not open it).
+    func showWindow()
     var screens: [BenchmarkScreen] { get }
     /// The pointer, in screen coordinates.
     var pointer: NSPoint { get }
@@ -85,6 +97,34 @@ final class ShellBenchmarkApp: BenchmarkApp {
         shell.sidebar.setPinned(!shell.sidebar.isPinned, saving: false)
     }
 
+    /// What ⌃⌘I does (`AppModel.toggleInspector`), less saving the column's choice.
+    func toggleInspector() {
+        let store = model.sessionInspector
+        guard model.canToggleInspector else { return }
+        if store.widthClass?.isWide == true {
+            store.state.isShown.toggle()
+        } else {
+            store.state.isOverlaid.toggle()
+        }
+    }
+
+    /// What ⌘J does away from Home, less saving it and taking the keyboard.
+    func toggleSupervisorPanel() {
+        model.supervisorPanel.isOpen.toggle()
+        model.syncSupervisorSubscription()
+    }
+
+    var projectPaths: [String] { model.projects.map(\.path) }
+
+    func openProject(_ path: String) {
+        model.openProject(path)
+    }
+
+    func showProjectTab(_ index: Int) {
+        let tabs = ProjectTab.allCases
+        model.selectProjectTab(tabs[index % tabs.count])
+    }
+
     func runDiagnostics(_ on: Bool, onSecond: (@MainActor (RenderProbe) -> Void)?) {
         let diagnostics: PerfDiagnostics = shell.diagnostics
         diagnostics.onSecond = onSecond
@@ -103,6 +143,10 @@ final class ShellBenchmarkApp: BenchmarkApp {
 
     func mainWindow() -> NSWindow? {
         BenchmarkWindow.main(among: windows())
+    }
+
+    func showWindow() {
+        shell.openWindow()
     }
 
     var pointer: NSPoint { pointerLocation() }
@@ -125,6 +169,8 @@ public struct BenchmarkLaunch {
     var timing = BenchmarkRun.Timing()
     /// How a scroll event reaches the conversation (`ScrollDriver.wheel`, AppKit's own).
     var deliver: @MainActor (NSScrollView, NSEvent) -> Void = ScrollDriver.wheel
+    /// This process's memory now (`ProcessMemory.sample`).
+    var memory: () -> BenchmarkMemory = ProcessMemory.sample
 
     public init(
         options: Result<BenchmarkOptions, BenchmarkOptionsError>, directory: URL,

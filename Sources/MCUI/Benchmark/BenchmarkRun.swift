@@ -22,16 +22,25 @@ public final class BenchmarkRun {
         var poll: Double = 0.25
         /// The scroll events' pace.
         var tick: Double = 1.0 / 120
+        /// `transitions`: the quiet measured after each phase's last transition.
+        var idleTail: Double = 1.5
+        /// `transitions`: one live resize's length, its width change, and the pause after it.
+        var liveResize: Double = 1.0
+        var liveResizeWidth: CGFloat = 240
+        var liveResizeGap: Double = 0.4
+        /// `transitions`: the leak check's pace, and the settling before each of its readings.
+        var leakGap: Double = 0.25
+        var leakSettle: Double = 2
     }
 
     private let options: Result<BenchmarkOptions, BenchmarkOptionsError>
-    private let app: any BenchmarkApp
+    let app: any BenchmarkApp
     private let output: BenchmarkOutput
-    private let timing: Timing
+    let timing: Timing
     private let now: () -> Double
-    private let sleep: (Double) async -> Void
-    private let recorder: BenchmarkRecorder
-    private var result = BenchmarkResult()
+    let sleep: (Double) async -> Void
+    let recorder: BenchmarkRecorder
+    var result = BenchmarkResult()
     private var frameClock: BenchmarkFrameClock?
     private var busyMeter: MainThreadBusyMeter?
     private let deliver: @MainActor (NSScrollView, NSEvent) -> Void
@@ -39,7 +48,7 @@ public final class BenchmarkRun {
     init(
         options: Result<BenchmarkOptions, BenchmarkOptionsError>, app: any BenchmarkApp, output: BenchmarkOutput,
         timing: Timing = Timing(), now: @escaping () -> Double = MonotonicClock.seconds,
-        cpu: @escaping () -> Double = ProcessCPU.seconds,
+        cpu: @escaping () -> Double = ProcessCPU.seconds, memory: @escaping () -> BenchmarkMemory,
         sleep: @escaping (Double) async -> Void = { try? await Task.sleep(for: .seconds($0)) },
         deliver: @escaping @MainActor (NSScrollView, NSEvent) -> Void
     ) {
@@ -50,7 +59,7 @@ public final class BenchmarkRun {
         self.timing = timing
         self.now = now
         self.sleep = sleep
-        recorder = BenchmarkRecorder(now: now, cpu: cpu)
+        recorder = BenchmarkRecorder(now: now, cpu: cpu, memory: memory)
     }
 
     /// Runs, writes the result (also when it stops early) and quits the app.
@@ -64,6 +73,7 @@ public final class BenchmarkRun {
             result.requestedSeconds = options.seconds
             result.requestedScreen = options.screen.rawValue
             result.scenario = options.scenario.rawValue
+            result.fixture = options.fixture
             do {
                 try await measure(options)
             } catch {
@@ -85,7 +95,7 @@ public final class BenchmarkRun {
         app.open(session: session)
         result.scroll.sessionId = session
         result.scroll.rows = try await waitForRows(of: session)
-        guard let found = app.mainWindow() else { throw BenchmarkStop("no window") }
+        let found = try await waitForWindow()
         let window = BenchmarkWindow(window: found)
         defer { window.restore() }
         guard let screen = window.move(to: options.screen, screens: app.screens) else {
@@ -111,6 +121,10 @@ public final class BenchmarkRun {
         result.scroll.distancePt = FrameStats.rounded(driver.distance)
         result.scroll.documentHeightPt = FrameStats.rounded(Double(scroller.contentView.documentRect.height))
         try checkUnlocked()
+        if options.scenario == .transitions {
+            try await transitions(options, window: window)
+            return finish()
+        }
         enter(.sessionList)
         await toggle(app.toggleSessionList)
         try checkUnlocked()
@@ -134,7 +148,7 @@ public final class BenchmarkRun {
         result.environment.budgetMs = FrameStats.ms(recorder.budget)
     }
 
-    private func enter(_ phase: BenchmarkPhase) {
+    func enter(_ phase: BenchmarkPhase) {
         recorder.enter(phase)
         output.status(phase.rawValue)
     }
@@ -154,7 +168,7 @@ public final class BenchmarkRun {
     }
 
     /// An even number of toggles, so the panel ends as it began.
-    private func toggle(_ action: () -> Void) async {
+    func toggle(_ action: () -> Void) async {
         for _ in 0..<(timing.toggles / 2 * 2) {
             action()
             await sleep(timing.toggleGap)
@@ -163,7 +177,7 @@ public final class BenchmarkRun {
 
     /// Between phases: the app locking (or losing its connection) mid-run ends it with an error;
     /// what was measured behind the lock would be meaningless, and the lock is never bypassed.
-    private func checkUnlocked() throws(BenchmarkStop) {
+    func checkUnlocked() throws(BenchmarkStop) {
         if let waiting = app.waitingFor { throw BenchmarkStop("stopped: the app is waiting for \(waiting)") }
     }
 
@@ -194,7 +208,18 @@ public final class BenchmarkRun {
         return best.id
     }
 
-    private func waitForRows(of id: String) async throws(BenchmarkStop) -> Int {
+    /// The main window, once it shows (a fixture run gets here before the window is up).
+    private func waitForWindow() async throws(BenchmarkStop) -> NSWindow {
+        let end = now() + timing.rows
+        repeat {
+            if let window = app.mainWindow() { return window }
+            app.showWindow()
+            await sleep(timing.poll)
+        } while now() < end
+        throw BenchmarkStop("no window")
+    }
+
+    func waitForRows(of id: String) async throws(BenchmarkStop) -> Int {
         let end = now() + timing.rows
         repeat {
             if let rows = app.loadedRows(of: id) { return rows }
