@@ -12,6 +12,7 @@ The host keeps its durable state in one SQLite database and a few files beside i
 | `config.json` | Host settings, mode 0600 | `HostConfig` |
 | `resilience.json` | Keep-awake, auto-resume and relaunch switches | `ResilienceConfig` |
 | `run-state.json` | Whether the last run ended cleanly | `RunMarker` |
+| `usage.json` | Each agent's last subscription windows, mode 0600 | `UsageMemory` |
 | `host.lock` | An exclusive `flock` held by the running host | `HostLock` |
 | `control.sock` | The control socket, mode 0600 | `ControlServer` |
 | `bin/mc-relay` | The host's own copy of the relay | `HostPaths+Replace.swift` |
