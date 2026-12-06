@@ -19,11 +19,13 @@ An artifact is a file a session made or changed. Protocol types are in `Sources/
 | Origin | Source |
 |---|---|
 | `changedInGit` | Files git sees as untracked or modified |
+| `recentlyModified` | Only when `git ls-files` fails (the project is not a Git repository): regular files modified in the last 7 days (`ArtifactLister.recentFiles`) |
 | `buildOutput` | Files in `build`, `dist`, `out`, `release`, `artifacts` or `Products`, and top-level `app`, `dmg`, `pkg`, `zip`, `ipa`, `apk`, `xcarchive` |
 | `pinned` | Paths the user pinned (`pinArtifact`) |
 | `mentioned` | Paths the agent wrote in its messages (`MentionedPaths`) |
 
-- The scan goes at most 3 levels deep and visits at most 5 000 entries.
+- The build-output scan goes at most 3 levels deep and visits at most 5 000 entries.
+- The recent-file walk lists files at most 4 components deep, newest first, at most 200 (`maxRecent`). It visits at most 5 000 entries, does not follow symlinks, and skips hidden folders and `node_modules`, `bower_components`, `Pods`, `Carthage`, `DerivedData`, `__pycache__`, `venv`, `target` and `vendor` (`skippedDirectories`). Each file still goes through the scope check below. An older client shows these files under **Build outputs**.
 - A listing holds at most 500 items (`ArtifactLimits.maxListed`).
 - `ArtifactKind.classify` names the kind: `html`, `pdf`, `image`, `markdown`, `text`, `archive`, `appBundle`, `diskImage`, `package`, `other`.
 - Pins are kept in memory, at most 100. They are lost when the host restarts.
@@ -36,6 +38,19 @@ An artifact is a file a session made or changed. Protocol types are in `Sources/
 - `scratchpad`: the session's own Claude Code scratchpad (`ClaudeScratchpad`). It is the only place outside the project that artifacts are served from, and only for that exact session.
 
 A mentioned path outside both is dropped.
+
+A Codex session has no scratchpad root. Codex keeps no per-session folder of its own, and the places it may write outside the project (`/tmp`, `$TMPDIR`, its own state folders) are shared by every session and every program, so none is served. Files a Codex session writes outside its project are not listed.
+
+### Mentioned paths
+
+`MentionedPaths.extract` (`Sources/MCProtocol/MentionedPaths.swift`) finds candidates in an assistant message. The host lists those its roots hold; the client matches the same candidates against the listing for chips (`MentionedArtifacts`).
+
+- A word with at least two components and a file extension: absolute, `~/`, or relative to the project.
+- In a code span (`` `index.html` ``, no spaces) or a Markdown link target (`[index.html](/abs/index.html)`), a bare file name counts too. A link target may be written `<…>` (spaces allowed) or percent-encoded. This is how Codex cites files.
+- `file://` is dropped, and so are trailing punctuation, a `:line[:col]` suffix and a `#Lline[Ccol]` anchor (also `#L10-L20`).
+- URLs, `..`, `~user/` and control characters are never candidates.
+
+The host reads the messages from the session's timeline (`TimelineService.excerpts`, `.assistantText`), for Claude and Codex alike.
 
 ### The scope check
 

@@ -64,6 +64,8 @@ public enum ArtifactOrigin: String, Codable, Sendable, Hashable, CaseIterable {
     case changedInGit, buildOutput, pinned
     /// A path the agent wrote in one of its messages (A2).
     case mentioned
+    /// Modified lately in a project that is not a Git repository (ART3).
+    case recentlyModified
 
     /// A newer host's origin decodes as `.buildOutput`.
     public init(from decoder: any Decoder) throws {

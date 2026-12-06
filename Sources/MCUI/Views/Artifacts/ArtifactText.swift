@@ -46,12 +46,13 @@ enum ArtifactText {
         case .changedInGit: "Changed in this project"
         case .buildOutput: "Build outputs"
         case .mentioned: "Mentioned in the conversation"
+        case .recentlyModified: "Recently modified"
         }
     }
 
     /// The listing grouped by origin, in display order, empty groups left out.
     static func groups(_ items: [ArtifactInfo]) -> [(origin: ArtifactOrigin, items: [ArtifactInfo])] {
-        [ArtifactOrigin.pinned, .mentioned, .changedInGit, .buildOutput].compactMap { origin in
+        [ArtifactOrigin.pinned, .mentioned, .changedInGit, .recentlyModified, .buildOutput].compactMap { origin in
             let group = items.filter { $0.origin == origin }
             return group.isEmpty ? nil : (origin, group)
         }

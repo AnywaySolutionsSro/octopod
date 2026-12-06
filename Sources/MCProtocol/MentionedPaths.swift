@@ -7,15 +7,15 @@ import Foundation
 ///
 /// A candidate is a token with at least two components whose last one has an extension:
 /// absolute (`/…`), home-relative (`~/…`) or relative to the project (`docs/report.md`,
-/// `./out/x.pdf`). `file://` is dropped, and so are trailing punctuation and a `:line`
-/// suffix. URLs, `..` and control characters are never candidates.
+/// `./out/x.pdf`). In code (`` `index.html` ``) or a Markdown link target
+/// (`[index.html](/abs/index.html)`, `<…>` and `%20` allowed) a bare file name counts too,
+/// which is how Codex cites files. `file://` is dropped, and so are trailing punctuation, a
+/// `:line[:col]` suffix and a `#Lline[Ccol]` anchor. URLs, `..` and control characters are
+/// never candidates.
 public enum MentionedPaths {
     /// Candidates taken from one text.
     public static let maxPerText = 32
     static let maxExtensionLength = 12
-    static let separators: Set<Character> = [
-        " ", "\n", "\t", "\r", "`", "\"", "'", "<", ">", "(", ")", "[", "]", "{", "}", "|", "*", ",",
-    ]
     static let trailing: Set<Character> = [".", ":", ";", "!", "?"]
     static let fileScheme = "file://"
 
@@ -23,27 +23,49 @@ public enum MentionedPaths {
     public static func extract(from text: String) -> [String] {
         var seen: Set<String> = []
         var found: [String] = []
-        for token in text.split(whereSeparator: separators.contains) {
+        // A Markdown link target, a code span, or a word between separators.
+        let pieces = /\]\((?<link><[^>\n]*>|[^()\s]*)\)|`(?<code>[^`\n]*)`|(?<word>[^\s`"'<>()\[\]{}|*,]+)/
+        for match in text.matches(of: pieces) {
             guard found.count < maxPerText else { break }
-            if let path = candidate(String(token)), seen.insert(path).inserted {
+            let piece = match.output
+            if let path = candidate(link: piece.link, code: piece.code, word: piece.word), seen.insert(path).inserted {
                 found.append(path)
             }
         }
         return found
     }
 
-    /// The path a token names, or nil when it is not a candidate.
-    static func candidate(_ token: String) -> String? {
-        let bare = token.hasPrefix(fileScheme) ? String(token.dropFirst(fileScheme.count)) : token
-        var path = trimmed(withoutLine(trimmed(bare)))
+    private static func candidate(link: Substring?, code: Substring?, word: Substring?) -> String? {
+        if let link { return linkTarget(String(link)).flatMap { candidate($0, bare: true) } }
+        if let code { return code.contains(where: \.isWhitespace) ? nil : candidate(String(code), bare: true) }
+        return word.flatMap { candidate(String($0)) }
+    }
+
+    /// A link target without its `<…>`, percent-decoded; nil when the encoding is invalid.
+    static func linkTarget(_ target: String) -> String? {
+        let inner = target.hasPrefix("<") ? String(target.dropFirst().dropLast()) : target
+        return inner.removingPercentEncoding
+    }
+
+    /// The path a token names, or nil when it is not a candidate. A `bare` file name (one
+    /// component) counts only when the token is code or a link target.
+    static func candidate(_ token: String, bare: Bool = false) -> String? {
+        let scheme = token.hasPrefix(fileScheme) ? String(token.dropFirst(fileScheme.count)) : token
+        var path = trimmed(withoutLine(withoutAnchor(trimmed(scheme))))
         if path.hasPrefix("./") { path = String(path.dropFirst(2)) }
         guard (1...ArtifactLimits.maxPathBytes).contains(path.utf8.count), !path.contains("://"),
               !path.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F })
         else { return nil }
         let parts = path.split(separator: "/")
-        guard parts.count >= 2, !parts.contains(".."), hasExtension(parts[parts.count - 1]) else { return nil }
+        guard parts.count >= (bare ? 1 : 2), !parts.contains(".."), hasExtension(parts[parts.count - 1]) else { return nil }
         // `~user/…` is someone else's home.
         return path.hasPrefix("~") && !path.hasPrefix("~/") ? nil : path
+    }
+
+    /// `path#L12`, `path#L12C3` or `path#L12-L20` without the anchor.
+    private static func withoutAnchor(_ text: String) -> String {
+        guard let match = text.firstMatch(of: /#L[0-9]+(C[0-9]+)?(-L?[0-9]+(C[0-9]+)?)?$/) else { return text }
+        return String(text[..<match.range.lowerBound])
     }
 
     private static func trimmed(_ text: String) -> String {
