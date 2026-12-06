@@ -44,9 +44,15 @@ public struct LoginShellPath: Sendable {
     public static func live() -> LoginShellPath {
         LoginShellPath(
             runner: SystemProcessRunner(timeout: timeout, outputLimit: outputLimit),
-            shell: chooseShell(candidate: passwordDatabaseShell(), allowed: allowedShells(), isExecutable: { access($0, X_OK) == 0 }),
+            shell: userShell(),
             currentPath: ProcessInfo.processInfo.environment["PATH"]
         )
+    }
+
+    /// The user's login shell from the password database, checked against /etc/shells;
+    /// /bin/zsh otherwise. Sessions' `PATH` and the composer's `!` commands both use it.
+    public static func userShell() -> String {
+        chooseShell(candidate: passwordDatabaseShell(), allowed: allowedShells(), isExecutable: { access($0, X_OK) == 0 })
     }
 
     /// Never fails and never takes much longer than the deadline. A failure is logged once.

@@ -68,7 +68,7 @@ public struct PromptHistory: Equatable, Sendable {
         for item in items.reversed() {
             guard older.count < Self.limit else { break }
             guard case .userMessage(let text) = item.kind else { continue }
-            let shown = TimelineText.user(Self.cut(text))
+            let shown = TimelineText.user(Self.cut(ShellContext.shown(text)))
             if shown.contains(where: { !$0.isWhitespace }) {
                 older.append(shown)
             }

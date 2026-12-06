@@ -80,8 +80,10 @@ extension HostEngine {
         if let refusal = textPresenceRefusal(message.text, proof: message.proof, session: session, client: client) {
             return refusing(message, [refusal])
         }
+        // What the user's `!` commands printed goes with this message, once (CMD1).
         let input = AgentInput(
-            clientId: message.clientId ?? UUID(), text: text, mentions: mentions, queueForNextTurn: message.queue ?? false)
+            clientId: message.clientId ?? UUID(), text: withShellContext(text, for: session.id), mentions: mentions,
+            queueForNextTurn: message.queue ?? false)
         compose.inputs.track(input.clientId, sessionId: session.id, client: client)
         let replies = await deliver(input, to: session, answering: message.clientId != nil)
         forwardToRepeaters(input.clientId, replies, sentBy: client)

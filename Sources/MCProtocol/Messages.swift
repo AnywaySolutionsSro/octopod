@@ -443,6 +443,17 @@ public enum ClientMessage: Codable, Sendable, Hashable {
     /// laptop it needs a proof for exactly that agent and folder
     /// (`PresenceStatement.trustFolder`).
     case trustFolder(agent: AgentKind, projectPath: String, proof: PresenceProof? = nil)
+
+    // Shell commands (`HostFeature.shellCommands`, CMD1). A client sends none to a host without it.
+    /// The folder a shell command of session `sessionId` runs in: answered with `shellDirectory`.
+    case readShellDirectory(sessionId: String)
+    /// Runs `command` typed after `!` in session `sessionId`'s composer with the user's login
+    /// shell on the Studio, in `directory` (the session's folder, as `shellDirectory` said).
+    /// Answered with `shellRun` updates under `runId`. From a laptop it needs a proof for
+    /// exactly that session, folder and command (`PresenceStatement.shell`).
+    case runShell(sessionId: String, runId: UUID, command: String, directory: String, proof: PresenceProof? = nil)
+    /// **Stop**: kills run `runId`'s whole process group.
+    case stopShell(sessionId: String, runId: UUID)
 }
 
 public enum ServerMessage: Codable, Sendable, Hashable {
@@ -630,6 +641,10 @@ public enum ServerMessage: Codable, Sendable, Hashable {
     /// (`HostFeature.startOutcomes`), to the client that asked: the session to open. A start
     /// that failed is answered with a `failure` that carries its `reason` instead.
     case sessionStarted(sessionId: String, projectPath: String)
+    /// The answer to `readShellDirectory` (`HostFeature.shellCommands`).
+    case shellDirectory(sessionId: String, directory: String)
+    /// A shell run's state and its new output (`runShell`), to the client that asked.
+    case shellRun(ShellRunUpdate)
 }
 
 /// One "Don't suggest this again": a subject of `kind`, or (nil) the whole kind.

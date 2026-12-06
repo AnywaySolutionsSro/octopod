@@ -367,7 +367,8 @@ public final class TimelineStore {
             noteAuthor(of: item)
             piece = .message(Message(
                 id: item.id, at: item.at, isUser: true,
-                text: TimelineText.bounded(text, Limits.userText)
+                // Without what the user's `!` commands printed, which went to the agent with it (CMD1).
+                text: TimelineText.bounded(ShellContext.shown(text), Limits.userText)
             ))
         case .assistantText(let text):
             piece = .message(Message(

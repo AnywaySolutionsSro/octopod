@@ -157,7 +157,7 @@ public struct SentInputs: Equatable, Sendable {
             guard case .userMessage(let text) = item.kind else { continue }
             if let index = inputs.firstIndex(where: { $0.itemId == item.id }) {
                 inputs.remove(at: index)
-            } else if matchingText, let index = Self.textMatch(text, at: item.at, in: inputs) {
+            } else if matchingText, let index = Self.textMatch(ShellContext.shown(text), at: item.at, in: inputs) {
                 inputs.remove(at: index)
             }
         }

@@ -44,30 +44,11 @@ public struct SpawnedHookProcess: HookProcessRunning {
     }
 
     private static func collect(_ child: Spawn.Child, timeout: Duration, limit: Int) -> HookProcessOutput {
-        let group = GroupKiller(pid: child.pid)
-        let deadline = DispatchWorkItem { group.kill(timedOut: true) }
-        hookDeadlines.asyncAfter(deadline: .now() + seconds(timeout), execute: deadline)
-        let readers = DispatchGroup()
         let boxes = [KeptBytes(limit: limit), KeptBytes(limit: limit)]
-        let stop = Mutex(false)
-        for (descriptor, box) in zip([child.stdout, child.stderr], boxes) {
-            readers.enter()
-            Thread.detachNewThread {
-                defer { close(descriptor); readers.leave() }
-                box.drain(descriptor) { stop.withLock { $0 } }
-            }
-        }
-        let exited = Spawn.awaitExit(child.pid)
-        deadline.cancel()
-        group.finish(killing: exited)
-        if readers.wait(timeout: .now() + readerGrace) == .timedOut {
-            // A descendant outside the group holds a pipe: the readers stop and close it.
-            stop.withLock { $0 = true }
-            readers.wait()
-        }
-        let status = Spawn.reap(child.pid).map(CheckProcessRunner.exitStatus)
-        let timedOut = group.timedOut
-        return HookProcessOutput(status: timedOut ? nil : status, timedOut: timedOut, stdout: boxes[0].value, stderr: boxes[1].value)
+        let outcome = GroupRun.collect(
+            child, killer: GroupKiller(pid: child.pid), timeout: timeout, stdout: boxes[0].keep, stderr: boxes[1].keep)
+        return HookProcessOutput(
+            status: outcome.status, timedOut: outcome.timedOut, stdout: boxes[0].value, stderr: boxes[1].value)
     }
 
     static func seconds(_ duration: Duration) -> Double {
@@ -112,7 +93,7 @@ final class GroupKiller: Sendable {
     }
 }
 
-/// One pipe read to its end: the first `limit` bytes kept, the rest dropped.
+/// One stream's first `limit` bytes; the rest is dropped.
 private final class KeptBytes: Sendable {
     private let limit: Int
     private let data = Mutex(Data())
@@ -123,19 +104,63 @@ private final class KeptBytes: Sendable {
 
     var value: Data { data.withLock { $0 } }
 
+    @Sendable func keep(_ chunk: Data) {
+        data.withLock { kept in
+            kept.append(chunk.prefix(max(limit - kept.count, 0)))
+        }
+    }
+}
+
+/// Collects one started process group (a hook's, a shell run's): its two output streams read
+/// to their ends and handed on chunk by chunk, the whole group killed at `timeout`, and what
+/// the leader left in its group killed when it exits. A descendant that left the group may
+/// keep a pipe open: its reader stops after `SpawnedHookProcess.readerGrace` and closes it.
+enum GroupRun {
+    struct Outcome: Equatable {
+        /// The exit status; nil when it was killed at the timeout or cannot be collected.
+        let status: Int32?
+        let timedOut: Bool
+    }
+
     /// How often a reader waiting for bytes looks at its stop flag.
     static let pollMilliseconds: Int32 = 100
 
-    /// Reads to the end, or until `stopped` says so.
-    func drain(_ descriptor: Int32, stopped: () -> Bool) {
+    static func collect(
+        _ child: Spawn.Child, killer group: GroupKiller, timeout: Duration, stdout: @escaping @Sendable (Data) -> Void,
+        stderr: @escaping @Sendable (Data) -> Void
+    ) -> Outcome {
+        let deadline = DispatchWorkItem { group.kill(timedOut: true) }
+        hookDeadlines.asyncAfter(deadline: .now() + SpawnedHookProcess.seconds(timeout), execute: deadline)
+        let readers = DispatchGroup()
+        let stop = Mutex(false)
+        for (descriptor, sink) in [(child.stdout, stdout), (child.stderr, stderr)] {
+            readers.enter()
+            Thread.detachNewThread {
+                defer { close(descriptor); readers.leave() }
+                drain(descriptor, stopped: { stop.withLock { $0 } }, into: sink)
+            }
+        }
+        let exited = Spawn.awaitExit(child.pid)
+        deadline.cancel()
+        group.finish(killing: exited)
+        if readers.wait(timeout: .now() + SpawnedHookProcess.readerGrace) == .timedOut {
+            // A descendant outside the group holds a pipe: the readers stop and close it.
+            stop.withLock { $0 = true }
+            readers.wait()
+        }
+        let status = Spawn.reap(child.pid).map(CheckProcessRunner.exitStatus)
+        let timedOut = group.timedOut
+        return Outcome(status: timedOut ? nil : status, timedOut: timedOut)
+    }
+
+    /// Reads to the end, or until `stopped` says so, handing each chunk to `sink`.
+    static func drain(_ descriptor: Int32, stopped: () -> Bool, into sink: (Data) -> Void) {
         var buffer = [UInt8](repeating: 0, count: 64 << 10)
         while !stopped() {
-            guard Spawn.isReadable(descriptor, withinMilliseconds: Self.pollMilliseconds) else { continue }
+            guard Spawn.isReadable(descriptor, withinMilliseconds: pollMilliseconds) else { continue }
             let count = Spawn.retrying { read(descriptor, &buffer, buffer.count) }
             guard count > 0 else { return }
-            data.withLock { kept in
-                kept.append(contentsOf: buffer[..<min(count, max(limit - kept.count, 0))])
-            }
+            sink(Data(buffer[..<count]))
         }
     }
 }

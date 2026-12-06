@@ -29,6 +29,8 @@ extension ClientMessage {
             .mcpUseInOctopod
         case .readFolderTrust, .trustFolder:
             .folderTrust
+        case .readShellDirectory, .runShell, .stopShell:
+            .shellCommands
         default:
             nil
         }

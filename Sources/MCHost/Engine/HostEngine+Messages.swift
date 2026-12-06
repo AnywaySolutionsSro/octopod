@@ -106,6 +106,13 @@ extension HostEngine {
             return await readFolderTrust(agent, projectPath)
         case .trustFolder(let agent, let projectPath, _):
             return await trustFolder(agent, projectPath)
+        case .readShellDirectory(let sessionId):
+            return readShellDirectory(sessionId)
+        case .runShell(let sessionId, let runId, let command, let directory, _):
+            let request = ShellRequest(sessionId: sessionId, runId: runId, command: command, directory: directory)
+            return await runShell(request, client: client)
+        case .stopShell(let sessionId, let runId):
+            return stopShell(runId, sessionId: sessionId)
         case .previewMcpChange(let agent, let projectPath, let change):
             return await previewMcpChange(agent, projectPath, change)
         case .confirmMcpChange(let token, _):

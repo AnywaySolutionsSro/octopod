@@ -94,6 +94,11 @@ public enum HostFeature: String, Sendable, CaseIterable {
     /// `ClientFeature.openRequests`, as `ServerMessage.openRequest`, instead of opening a
     /// browser on the Studio (OPEN1).
     case openRequests
+    /// Runs a shell command typed after `!` in a session's composer (CMD1): `readShellDirectory`,
+    /// `runShell` (from a laptop with a proof of `PresenceStatement.shell`) and `stopShell`,
+    /// answered with `shellDirectory` and `shellRun`; the output goes to the agent with the
+    /// session's next message (`ShellContext`). A client sends none of them to a host without it.
+    case shellCommands
 
     /// What a host built from this code announces. Listed by hand: a feature is announced
     /// only once the host serves it.
@@ -101,7 +106,7 @@ public enum HostFeature: String, Sendable, CaseIterable {
         .ping, .linkAck, .adaptiveAck, .structuredErrors, .structuredSessions, .confirmsInput, .signInTerminal, .runsProposedControls,
         .supervisorAssistant, .assistantEdits, .grants, .memoryView, .supervisorStreaming, .supervisorHelping,
         .messageAuthors, .agentUsage, .mcpServers, .folderTrust, .startOutcomes, .mcpUseInOctopod,
-        .boundPresence, .openRequests,
+        .boundPresence, .openRequests, .shellCommands,
     ]
 
     /// The features a snapshot line announces, read without decoding anything else.
@@ -179,11 +184,14 @@ public enum ClientFeature: String, Sendable, CaseIterable {
     /// Reads `ServerMessage.openRequest` and offers the page with **Open** (OPEN1). An older
     /// client is not sent it.
     case openRequests
+    /// Reads `ServerMessage.shellRun` (CMD1). The host runs `runShell` only for such a client:
+    /// an older one would never see the run's output or its end.
+    case shellRuns
 
     /// What a client built from this code announces.
     public static let current: Set<ClientFeature> = [
         .structuredErrors, .notesCards, .timelineAppend, .lineParts, .adaptiveAck, .threadDeltas, .agentUsage, .boundPresence,
-        .openRequests,
+        .openRequests, .shellRuns,
     ]
 
     /// `current` as the `hello` carries it: raw values, sorted.

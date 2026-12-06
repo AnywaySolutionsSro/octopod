@@ -108,6 +108,22 @@ When the laptop loses the Studio (the lid closes, Wi-Fi changes, the network dro
 
 ![The composer](../../Tests/MCUITests/__Snapshots__/ComposerSnapshotTests/multiLineDraftWithModelAndContext.composer-multiline-light.png)
 
+## Running a command on the Studio: `!`
+
+A message that starts with `!` runs as a shell command on the Studio instead of going to the agent, as in Claude Code's bash mode. Use it when an agent asks you to run something yourself, such as `! gcloud auth login`, `! npm login` or `! git push`. It works the same from the Studio's window and from a laptop.
+
+- While the draft starts with `!`, the composer has an orange edge and says **Run on the Studio**.
+- **Return** runs the command with your login shell, in the session's folder (its worktree, if it has one), as you. The draft goes into the session's prompt history.
+- To send a message that starts with `!` to the agent, type `\!` instead: the agent gets the text with one `!`. A lone `!` is sent as a message.
+- Each command shows as a card above the composer: `$` and the command, its folder, its status, and the output as it comes, in a monospaced font. The chevron folds the output away, **Copy** copies the command and its output, **Stop** ends the command and everything it started, and × puts the card away. A session keeps its last 8 cards; they are not kept when the app quits.
+- The status says **Running…**, **Done**, **Exit status** and the number, **Stopped**, **Stopped after 10 minutes** (the time limit) or why it did not run.
+- Up to 128 KB of output is shown; the card says when there was more.
+- What the command printed goes to the agent once, with your next message to the session (not with a `/` command). The agent sees it; the conversation shows only your message.
+- Commands have no terminal and no input. A command that asks for a password, a code or a choice can't get an answer. When the output looks like that, the card says **This command may need a terminal**. Run such a command in a terminal on the Studio, for example over SSH.
+- At most 4 commands run at once on the Studio.
+
+On a laptop, every command asks for Touch ID first. The prompt shows the command and the folder. Without the confirmation the command does not run and its card says so. The Studio refuses a command from a laptop without a confirmation for exactly that command, session and folder. On the Studio's own window nothing asks. The Studio's log notes that a command ran and how it ended, never the command or its output. Commands run only when you press Return on them: nothing the agent or the Supervisor writes runs one.
+
 ## Model, effort and agent menus
 
 The chips under the composer open small menus:

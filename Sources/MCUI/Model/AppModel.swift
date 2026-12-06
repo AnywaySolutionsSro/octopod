@@ -228,6 +228,10 @@ public final class AppModel {
     public internal(set) var commandArgument: CommandArgumentRequest?
     /// The latest command answer per session, until dismissed (`CommandOutputView`).
     public internal(set) var commandOutputs: [String: ShownCommandOutput] = [:]
+    /// The `!` commands per session, oldest first (`AppModel+Shell`).
+    public internal(set) var shellRuns: [String: [ShellRunView]] = [:]
+    /// Commands waiting for their session's folder, by run id.
+    var pendingShell: [UUID: String] = [:]
     /// The Agents view (⌘⇧A) and the background tasks and stops it remembers (`AppModel+AgentsView`).
     public internal(set) var agentsView = AgentsViewState()
     /// Raised when the model fills the composer: its caret goes to the end, or to
@@ -644,6 +648,10 @@ public final class AppModel {
             applyFolderTrust(trust)
         case .sessionStarted(let sessionId, let projectPath):
             applySessionStarted(sessionId, projectPath: projectPath)
+        case .shellDirectory(let sessionId, let directory):
+            applyShellDirectory(sessionId, directory: directory)
+        case .shellRun(let update):
+            applyShellRun(update)
         }
     }
 
