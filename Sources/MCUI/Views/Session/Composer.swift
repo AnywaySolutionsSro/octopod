@@ -71,7 +71,8 @@ struct Composer: View {
         attachments: [ComposerAttachment] = [], attachmentActions: AttachmentActions? = nil,
         onCycleMode: (() -> Void)? = nil, bypassConfirmation: BypassConfirmation? = nil, commandIndex: PaletteIndex? = nil,
         caretRequest: Int = 0, mentions: MentionActions? = nil, onKey: ((EditorCommand) -> Bool)? = nil,
-        caretAtEnd: (() -> Bool)? = nil, draftKeeping: DraftKeeping? = nil, onSend: @escaping () -> Void
+        caretAtEnd: (() -> Bool)? = nil, draftKeeping: DraftKeeping? = nil, runsShell: Bool = false,
+        onSend: @escaping () -> Void
     ) {
         _text = text
         _isFocused = isFocused
@@ -94,6 +95,7 @@ struct Composer: View {
         self.onKey = onKey
         self.caretAtEnd = caretAtEnd
         self.draftKeeping = draftKeeping
+        self.runsShell = runsShell
         self.onSend = onSend
     }
 
