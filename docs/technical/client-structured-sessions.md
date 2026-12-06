@@ -1253,10 +1253,23 @@ The rules are `TailFollower`'s (`Sources/MCUI/Model/Timeline/TailFollower.swift`
   going at the bottom change less. The list does not scroll for these while a side panel
   moves (`conversationWidthChange`) or the turn cursor holds a row; when a panel's move
   settles (`panelSettled`), a following list goes to its newest row.
-- Open (backlog): SwiftUI can still hold a list at the bottom of a corrected estimate,
-  past every row it built, while it reports the list at its bottom, after a panel settles
-  or on opening a conversation whose rows differ wildly in height
-  (`ConversationShownTests` records these as known issues).
+- SwiftUI can also hold a list at the bottom of a corrected estimate, past every row it
+  built, while its geometry says the list is at its bottom (BUG3): on opening a
+  conversation whose rows differ wildly in height, and after the inspector's column hides.
+  No geometry change shows it, so the list watches which rows are in view instead
+  (`onScrollTargetVisibilityChange` for row ids and pending-message ids, threshold
+  `shownThreshold`, into `Seen.shownRows` and `Seen.shownPending`). `Seen.misses` finds the
+  newest row (`bottomTarget`) out of view when the list's geometry is within the follow
+  line and SwiftUI either reported nothing yet (an open) or reported other rows. An empty
+  report alone does not count: SwiftUI sends one in passing while a panel moves and may not
+  send the next, and acting on it would add a frame under Reduce Motion. `checkShown` runs
+  on appearing, on each visibility report, and after each series of moves settles. A
+  following list, with no turn cursor and no panel moving, that still misses its newest row
+  after `blankDelay` (64 ms), with no scroll and no move since, goes to that row by its id
+  (`moveToBottom(first: .row)`), which builds and measures it, and the settling moves then
+  take it to the edge. `Seen.recoveries` (3) bounds this, refilled whenever the newest row
+  is in view. `ConversationShownTests` checks the drawn viewport on opening, sending, End
+  and inspector toggles, with no known issues left.
 - These moves of the list's own (`correctBottom`) spend `Seen.corrections` (3), refilled
   by a move something asked for and by a change of the list's width, so the list never
   chases an estimate that keeps changing. Nothing is measured: `ListMetrics` carries the
