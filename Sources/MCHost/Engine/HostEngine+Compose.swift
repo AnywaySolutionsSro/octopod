@@ -47,6 +47,7 @@ extension HostEngine {
         let text = Self.normalizeLineBreaks(message.text)
         guard text.utf8.count <= Self.maxTextBytes else { return refusing(message, "text too long") }
         guard !Self.hasControlCharacters(text) else { return refusing(message, "invalid characters") }
+        guard !ShellContext.holdsBoundary(text) else { return refusing(message, Self.shellBoundaryRefusal) }
         let mentions: [Mention]
         switch checkedMentions(message.mentions, sessionId: message.sessionId) {
         case .success(let checked): mentions = checked
@@ -80,12 +81,15 @@ extension HostEngine {
         if let refusal = textPresenceRefusal(message.text, proof: message.proof, session: session, client: client) {
             return refusing(message, [refusal])
         }
-        // What the user's `!` commands printed goes with this message, once (CMD1).
+        // What the user's `!` commands printed goes with this message, once (CMD1); back
+        // to waiting when the agent did not take it.
+        let printed = takeShellContext(for: session.id, text: text)
         let input = AgentInput(
-            clientId: message.clientId ?? UUID(), text: withShellContext(text, for: session.id), mentions: mentions,
+            clientId: message.clientId ?? UUID(), text: ShellContext.attach(printed.map(\.entry), to: text), mentions: mentions,
             queueForNextTurn: message.queue ?? false)
         compose.inputs.track(input.clientId, sessionId: session.id, client: client)
         let replies = await deliver(input, to: session, answering: message.clientId != nil)
+        if Self.wasRefused(replies) { restoreShellContext(printed, for: session.id) }
         forwardToRepeaters(input.clientId, replies, sentBy: client)
         return replies
     }

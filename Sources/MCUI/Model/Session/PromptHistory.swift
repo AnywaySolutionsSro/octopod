@@ -67,8 +67,9 @@ public struct PromptHistory: Equatable, Sendable {
         var older: [String] = []
         for item in items.reversed() {
             guard older.count < Self.limit else { break }
-            guard case .userMessage(let text) = item.kind else { continue }
-            let shown = TimelineText.user(Self.cut(ShellContext.shown(text)))
+            // Only what the user typed: a message the Supervisor sent is never recalled (and run).
+            guard case .userMessage(let text) = item.kind, item.author == nil else { continue }
+            let shown = TimelineText.user(Self.cut(text))
             if shown.contains(where: { !$0.isWhitespace }) {
                 older.append(shown)
             }

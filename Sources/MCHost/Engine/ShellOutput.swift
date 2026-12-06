@@ -49,8 +49,10 @@ final class ShellOutput: Sendable {
         }
     }
 
+    /// Cleaned, then anything shaped like a secret (`KEY=…`, tokens, private key blocks)
+    /// redacted line by line (`ConfigRedactor`), before the agent reads it.
     static func clean(_ data: Data) -> String {
-        TextSanitizer.multiline(String(decoding: data, as: UTF8.self), maxBytes: ShellLimits.contextBytes)
+        ConfigRedactor.redact(TextSanitizer.multiline(String(decoding: data, as: UTF8.self), maxBytes: ShellLimits.contextBytes))
     }
 
     /// How many leading bytes of `data` end on a character boundary: a lead byte among the
@@ -79,10 +81,33 @@ struct ShellState {
     var flush: Duration = HostEngine.shellFlush
     /// Running runs, by id: their session and their control.
     var running: [UUID: (sessionId: String, control: ShellControl)] = [:]
+    /// Running runs whose output the user put away (×): it is not kept for the agent.
+    var discarded: Set<UUID> = []
     /// Finished runs per session, oldest first, at most `ShellLimits.maxContextRuns`.
-    var context: [String: [ShellContext.Entry]] = [:]
+    var context: [String: [PendingShellOutput]] = [:]
 
-    mutating func keep(_ entry: ShellContext.Entry, for sessionId: String) {
-        context[sessionId] = Array(((context[sessionId] ?? []) + [entry]).suffix(ShellLimits.maxContextRuns))
+    mutating func keep(_ output: PendingShellOutput, for sessionId: String) {
+        context[sessionId] = Array(((context[sessionId] ?? []) + [output]).suffix(ShellLimits.maxContextRuns))
     }
+
+    /// × on a card: the run's output does not go to the agent.
+    mutating func discard(_ runId: UUID, of sessionId: String) {
+        if running[runId]?.sessionId == sessionId { discarded.insert(runId) }
+        context[sessionId] = context[sessionId]?.filter { $0.runId != runId }
+    }
+
+    /// Stops the runs `matching` and forgets their sessions' output, theirs included.
+    mutating func end(where matching: (String) -> Bool) {
+        for (runId, run) in running where matching(run.sessionId) {
+            discarded.insert(runId)
+            run.control.stop()
+        }
+        context = context.filter { !matching($0.key) }
+    }
+}
+
+/// A finished run's output, waiting for the session's next message.
+struct PendingShellOutput: Equatable {
+    let runId: UUID
+    let entry: ShellContext.Entry
 }

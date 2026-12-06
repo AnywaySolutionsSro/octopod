@@ -53,6 +53,15 @@ public struct ShellRunView: Equatable, Identifiable, Sendable {
         }
     }
 
+    /// What it printed goes to the agent with the session's next message (the card says so;
+    /// × keeps it back). A run that never started printed nothing.
+    public var goesToAgent: Bool {
+        switch phase {
+        case .exited, .timedOut, .stopped: true
+        case .starting, .running, .failed: false
+        }
+    }
+
     /// The command waited for input it never got: it likely needs a terminal (a sign-in, a
     /// password, a prompt). Shown under the card.
     public var needsTerminalHint: Bool {

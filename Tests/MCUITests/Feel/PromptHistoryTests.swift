@@ -129,4 +129,13 @@ extension PromptHistoryTests {
         #expect(back == "two, edited")
         #expect(PromptHistory().editing("x") == PromptHistory())
     }
+
+    /// CMD1 review: a message the Supervisor sent (`author`) is never recalled, so `!` in
+    /// one can't be brought back with ↑ and run.
+    @Test func aSupervisorsMessageIsNotRecalled() {
+        let supervisor = TimelineItem(id: "g", at: Date(timeIntervalSince1970: 0), kind: .userMessage(text: "!rm -rf build"))
+            .authored(by: .supervisor)
+        let mine = TimelineItem(id: "m", at: Date(timeIntervalSince1970: 1), kind: .userMessage(text: "mine"))
+        #expect(PromptHistory().seeded(from: [supervisor, mine]).entries == ["mine"])
+    }
 }

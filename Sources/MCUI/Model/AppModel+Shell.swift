@@ -15,7 +15,8 @@ extension AppModel {
 
     /// The draft of `sessionId` would run on the Studio: the composer says so.
     public func composerRunsShell(_ sessionId: String) -> Bool {
-        hostFeatures.contains(.shellCommands) && ShellInput.isCommand(composerDraft(for: sessionId))
+        // With an attachment the draft goes to the agent, as a message (`sendComposerWithAttachments`).
+        hostFeatures.contains(.shellCommands) && !attachments.hasAttachments(sessionId) && ShellInput.isCommand(composerDraft(for: sessionId))
     }
 
     /// The `!` cards of `sessionId`, oldest first.
@@ -36,7 +37,7 @@ extension AppModel {
             showToast(.error, Self.shellInvalid)
             return false
         }
-        let run = ShellRunView(id: UUID(), sessionId: sessionId, command: CardText.plain(command, maxLength: 200))
+        let run = ShellRunView(id: UUID(), sessionId: sessionId, command: command)
         shellRuns[sessionId] = Array((shellCards(for: sessionId) + [run]).suffix(Self.maxShellCards))
         pendingShell[run.id] = command
         onSend(.readShellDirectory(sessionId: sessionId))
@@ -51,7 +52,8 @@ extension AppModel {
         for run in shellCards(for: sessionId) {
             guard let command = pendingShell.removeValue(forKey: run.id) else { continue }
             updateShellRun(run.id, in: sessionId) { $0.in(directory) }
-            let reason = "run “\(CardText.plain(command, maxLength: 120))” on the Studio in \(CardText.plain(directory, maxLength: 120))"
+            // The whole command and folder: nothing is signed that the prompt did not show.
+            let reason = "run “\(command)” on the Studio in \(directory)"
             sendProven(.shell(sessionId: sessionId, directory: directory, command: command), reason: reason, declined: { [weak self] in
                 self?.updateShellRun(run.id, in: sessionId) { $0.failing("Not run: Touch ID was not given.") }
             }) { proof in
@@ -86,10 +88,14 @@ extension AppModel {
         }
     }
 
-    /// ×: the card goes (a running command keeps running; its card does not come back).
+    /// ×: the card goes, a running command is stopped, and what it printed does not go to the agent.
     public func dismissShellRun(_ runId: UUID, sessionId: String) {
+        let run = shellCards(for: sessionId).first { $0.id == runId }
         shellRuns[sessionId] = shellCards(for: sessionId).filter { $0.id != runId }
         pendingShell[runId] = nil
+        guard let run, run.phase != .starting else { return }
+        if run.phase == .running { onSend(.stopShell(sessionId: sessionId, runId: runId)) }
+        onSend(.discardShellOutput(sessionId: sessionId, runId: runId))
     }
 
     /// A refused `runShell`, `stopShell` or folder read: the card says why. True when a card did.

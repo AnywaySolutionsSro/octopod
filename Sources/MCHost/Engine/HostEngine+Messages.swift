@@ -113,6 +113,8 @@ extension HostEngine {
             return await runShell(request, client: client)
         case .stopShell(let sessionId, let runId):
             return stopShell(runId, sessionId: sessionId)
+        case .discardShellOutput(let sessionId, let runId):
+            return discardShellOutput(runId, sessionId: sessionId)
         case .previewMcpChange(let agent, let projectPath, let change):
             return await previewMcpChange(agent, projectPath, change)
         case .confirmMcpChange(let token, _):

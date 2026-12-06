@@ -128,8 +128,11 @@ extension HostEngine {
             return (.mcpUse(agent: agent, names: names, off: off), proof)
         case .runShell(let sessionId, _, let command, let directory, let proof):
             // A command the user typed after `!`, run as the user on the Studio: a laptop
-            // proves it for exactly this session, folder and command (CMD1).
-            return (.shell(sessionId: sessionId, directory: directory, command: command), proof)
+            // proves it for exactly this session, the folder the host runs it in, and the
+            // command (CMD1). A session the host does not know binds the folder asked for; it
+            // is refused after the check.
+            let folder = try session(sessionId).map(shellDirectory(of:)) ?? directory
+            return (.shell(sessionId: sessionId, directory: folder, command: command), proof)
         case .actOnProposal(let id, _, let proof):
             // A saved or retired note (durable memory) and a saved plan (what a goal's grant
             // covers): a laptop proves it for the record's stored action (Z3 M3).

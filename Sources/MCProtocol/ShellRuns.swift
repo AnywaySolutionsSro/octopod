@@ -28,8 +28,8 @@ public enum ShellInput: Equatable, Sendable {
 
 /// The limits of a shell run (CMD1), the same on both ends.
 public enum ShellLimits {
-    /// UTF-8 bytes of a command.
-    public static let maxCommandBytes = 8 << 10
+    /// UTF-8 bytes of a command: short enough that the Touch ID prompt and the card show it whole.
+    public static let maxCommandBytes = 1_024
     /// A run is killed (its whole process group) after this long.
     public static let timeoutSeconds = 600
     /// Output kept and streamed per run, both streams together; the rest is read and dropped.
@@ -41,13 +41,21 @@ public enum ShellLimits {
     /// Runs at once, across the Studio.
     public static let maxRunning = 4
 
-    /// Not blank, at most `maxCommandBytes`, and no control character but newline and tab.
+    /// Not blank, at most `maxCommandBytes`, and no control character but newline and tab: no C0
+    /// or C1 control, no bidi control and no zero-width or invisible format character, so what
+    /// the user sees (and signs) is what runs.
     public static func isValid(_ command: String) -> Bool {
         guard command.utf8.count <= maxCommandBytes,
               !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         return !command.unicodeScalars.contains { scalar in
-            scalar != "\n" && scalar != "\t" && (scalar.value < 0x20 || scalar.value == 0x7F)
+            scalar != "\n" && scalar != "\t" && isHidden(scalar)
         }
+    }
+
+    static func isHidden(_ scalar: Unicode.Scalar) -> Bool {
+        let value = scalar.value
+        return value < 0x20 || (0x7F...0x9F).contains(value) || scalar.properties.generalCategory == .format
+            || scalar.properties.isBidiControl
     }
 }
 
@@ -133,13 +141,18 @@ public enum ShellContext {
         }
     }
 
-    /// Where the context starts in a message: what the conversation shows ends here.
-    static let marker = "\n\n<bash-input>"
+    /// Where the context starts in a message. The host refuses a message that holds it
+    /// (`holdsBoundary`), so only the host's own context starts with it, and the host shows a
+    /// user message without what follows (`shown`) before any client sees it.
+    public static let boundary = "<octopod-shell-output>"
+    static let separator = "\n\n" + boundary + "\n"
 
-    /// `text`, then a blank line and each entry's tags; `text` itself without entries.
+    /// `text`, then the boundary and each entry's tags; `text` itself without entries. The
+    /// command and the output are neutralised first (`neutral`): they cannot close a tag,
+    /// open one, end the context or mention a file.
     public static func attach(_ entries: [Entry], to text: String) -> String {
         guard !entries.isEmpty else { return text }
-        return text + "\n\n" + entries.map(tags).joined(separator: "\n")
+        return text + separator + entries.map(tags).joined(separator: "\n")
     }
 
     static func tags(_ entry: Entry) -> String {
@@ -148,13 +161,38 @@ public enum ShellContext {
         case 0?: nil
         case let code?: "(exit status \(code))"
         }
-        let stderr = [entry.stderr.isEmpty ? nil : entry.stderr, status].compactMap { $0 }.joined(separator: "\n")
-        return "<bash-input>\(entry.command)</bash-input>\n<bash-stdout>\(entry.stdout)</bash-stdout><bash-stderr>\(stderr)</bash-stderr>"
+        let stderr = [entry.stderr.isEmpty ? nil : neutral(entry.stderr), status].compactMap { $0 }.joined(separator: "\n")
+        return "<bash-input>\(neutral(entry.command))</bash-input>\n<bash-stdout>\(neutral(entry.stdout))</bash-stdout>"
+            + "<bash-stderr>\(stderr)</bash-stderr>"
+    }
+
+    /// `text` with every `<` that starts a `bash-` or `octopod-` tag (open or close, any case)
+    /// written `‹`, and every `@` written `＠`, so the agent reads no tag and no mention in it.
+    public static func neutral(_ text: String) -> String {
+        var result = ""
+        var rest = Substring(text)
+        while let index = rest.firstIndex(where: { $0 == "<" || $0 == "@" }) {
+            result += rest[..<index]
+            let after = rest[rest.index(after: index)...]
+            if rest[index] == "@" {
+                result += "＠"
+            } else {
+                let name = (after.first == "/" ? after.dropFirst() : after).prefix(8).lowercased()
+                result += name.hasPrefix("bash-") || name.hasPrefix("octopod-") ? "‹" : "<"
+            }
+            rest = after
+        }
+        return result + rest
+    }
+
+    /// The text holds the boundary: the host refuses it as a message.
+    public static func holdsBoundary(_ text: String) -> Bool {
+        text.contains(boundary)
     }
 
     /// A user message as the conversation shows it: without the context the host added.
     public static func shown(_ text: String) -> String {
-        guard let range = text.range(of: marker) else { return text }
+        guard let range = text.range(of: separator) else { return text }
         return String(text[..<range.lowerBound])
     }
 

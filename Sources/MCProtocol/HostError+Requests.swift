@@ -29,7 +29,7 @@ extension ClientMessage {
              .runCommand(let id, _, _, _), .setSessionMode(let id, _, _), .searchFiles(let id, _, _),
              .openInTerminal(let id, _, _), .returnFromTerminal(let id, _), .cancelInput(let id, _),
              .gitStatus(.session(let id)), .previewGitAction(.session(let id), _), .readShellDirectory(let id),
-             .runShell(let id, _, _, _, _), .stopShell(let id, _):
+             .runShell(let id, _, _, _, _), .stopShell(let id, _), .discardShellOutput(let id, _):
             id
         default:
             nil
@@ -68,7 +68,7 @@ extension ClientMessage {
              .sendProposedReply(let id, _, _, _),
              .reviseBrief(let id, _, _), .confirmMcpChange(let id, _), .discardMcpChange(let id):
             id.uuidString
-        case .runShell(_, let id, _, _, _), .stopShell(_, let id):
+        case .runShell(_, let id, _, _, _), .stopShell(_, let id), .discardShellOutput(_, let id):
             id.uuidString
         case .orderGoals(let ids):
             ids.first?.uuidString

@@ -454,6 +454,8 @@ public enum ClientMessage: Codable, Sendable, Hashable {
     case runShell(sessionId: String, runId: UUID, command: String, directory: String, proof: PresenceProof? = nil)
     /// **Stop**: kills run `runId`'s whole process group.
     case stopShell(sessionId: String, runId: UUID)
+    /// × on a run's card: what run `runId` printed does not go to the agent.
+    case discardShellOutput(sessionId: String, runId: UUID)
 }
 
 public enum ServerMessage: Codable, Sendable, Hashable {

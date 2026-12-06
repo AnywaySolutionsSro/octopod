@@ -55,6 +55,7 @@ struct ShellRunCard: View {
     let actions: ShellRunActions
     var pasteboard: NSPasteboard = .general
 
+    static let agentNote = "Goes to the agent with your next message. Close the card (×) to keep it back."
     static let terminalHint =
         "This command may need a terminal (a sign-in, a password or a prompt). Octopod runs commands without one, so it cannot answer. Run it in a terminal on the Studio, for example over SSH."
 
@@ -70,6 +71,9 @@ struct ShellRunCard: View {
             if run.truncated {
                 Text(verbatim: "Output past \(ShellLimits.maxOutputBytes >> 10) KB is not shown.")
                     .font(Typography.small).foregroundStyle(Palette.textTertiary)
+            }
+            if run.goesToAgent {
+                Text(verbatim: Self.agentNote).font(Typography.small).foregroundStyle(Palette.textTertiary)
             }
             if run.needsTerminalHint {
                 Text(verbatim: Self.terminalHint).font(Typography.small).foregroundStyle(Palette.warning)
@@ -90,7 +94,7 @@ struct ShellRunCard: View {
             .foregroundStyle(Palette.textTertiary)
             .accessibilityLabel(run.isExpanded ? "Hide output" : "Show output")
             VStack(alignment: .leading, spacing: Metrics.xxs) {
-                Text(verbatim: "$ " + run.command).font(Typography.mono).lineLimit(2).textSelection(.enabled)
+                Text(verbatim: "$ " + run.command).font(Typography.mono).textSelection(.enabled)
                 Text(verbatim: [run.status, run.directory].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(Typography.small).foregroundStyle(statusColor).lineLimit(1)
             }
@@ -108,6 +112,7 @@ struct ShellRunCard: View {
             .buttonStyle(.plain)
             .foregroundStyle(Palette.textTertiary)
             .accessibilityLabel("Close")
+            .help("Close, stop the command, and keep its output from the agent")
         }
     }
 

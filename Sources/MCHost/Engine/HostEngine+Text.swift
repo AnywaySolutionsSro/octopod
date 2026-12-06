@@ -1,4 +1,5 @@
 import Foundation
+import MCProtocol
 
 /// Checks on text a client sends: prompts for a new session and text typed into one.
 extension HostEngine {
@@ -9,6 +10,7 @@ extension HostEngine {
         guard let prompt else { return .success(nil) }
         guard prompt.utf8.count <= maxTextBytes else { return .failure(PromptError("prompt too long")) }
         guard !hasControlCharacters(prompt) else { return .failure(PromptError("invalid characters")) }
+        guard !ShellContext.holdsBoundary(prompt) else { return .failure(PromptError(shellBoundaryRefusal)) }
         let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .success(nil) }
         // Bytes, not Characters: "-\u{301}" is one Character that is not "-".

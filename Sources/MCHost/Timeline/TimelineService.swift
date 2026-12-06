@@ -277,8 +277,10 @@ public actor TimelineService {
     /// `item` with its mark, when it is a user message someone else sent; the agent's items
     /// and the user's own carry none.
     private func marked(_ item: TimelineItem, in timeline: SessionTimeline) -> TimelineItem {
-        guard case .userMessage = item.kind else { return item.authored(by: nil) }
-        return item.authored(by: timeline.authors.value(item.id))
+        guard case .userMessage(let text) = item.kind else { return item.authored(by: nil) }
+        // Shown without what the user's `!` commands printed, which went to the agent with it (CMD1).
+        let shown = TimelineItem(id: item.id, at: item.at, kind: .userMessage(text: ShellContext.shown(text)))
+        return shown.authored(by: timeline.authors.value(item.id))
     }
 
     private func store(_ item: TimelineItem, in timeline: SessionTimeline) {

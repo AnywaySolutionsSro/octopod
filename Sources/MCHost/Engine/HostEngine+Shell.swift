@@ -25,6 +25,7 @@ extension HostEngine {
     static let shellBusy = "Not run: commands are already running on the Studio. Stop one first."
     static let shellNotRunning = "Not stopped: that command is not running."
     static let shellNotStarted = "The Studio's shell did not start."
+    static let shellBoundaryRefusal = "Not sent: the message holds Octopod's own marker \(ShellContext.boundary)."
     /// How often new output is sent while a command runs.
     static let shellFlush: Duration = .milliseconds(150)
 
@@ -44,7 +45,8 @@ extension HostEngine {
         case .success(let found): session = found
         }
         let folder = shellDirectory(of: session)
-        guard folder == request.directory else { return [.error(Self.shellFolderChanged)] }
+        // Byte for byte: Swift's `==` takes canonically equivalent paths as equal.
+        guard Array(folder.utf8) == Array(request.directory.utf8) else { return [.error(Self.shellFolderChanged)] }
         var isFolder: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder), isFolder.boolValue else {
             return [.error(Self.shellNoFolder)]
@@ -72,11 +74,44 @@ extension HostEngine {
         return []
     }
 
-    /// `text` with what the user's finished commands printed after it, once
-    /// (`ShellContext`); `text` itself when there is none, or when it is a slash command.
-    func withShellContext(_ text: String, for sessionId: String) -> String {
-        guard ShellContext.takesContext(text), let entries = shell.context.removeValue(forKey: sessionId) else { return text }
-        return ShellContext.attach(entries, to: text)
+    /// What the user's finished commands printed, for a message `text` to the session: taken
+    /// once; none for a slash command (`ShellContext.takesContext`).
+    func takeShellContext(for sessionId: String, text: String) -> [PendingShellOutput] {
+        guard ShellContext.takesContext(text) else { return [] }
+        return shell.context.removeValue(forKey: sessionId) ?? []
+    }
+
+    /// The agent did not take the message: its output waits for the next one, before
+    /// anything that finished since.
+    func restoreShellContext(_ taken: [PendingShellOutput], for sessionId: String) {
+        guard !taken.isEmpty else { return }
+        shell.context[sessionId] = Array((taken + (shell.context[sessionId] ?? [])).suffix(ShellLimits.maxContextRuns))
+    }
+
+    /// A send's replies say the agent did not take it.
+    static func wasRefused(_ replies: [ServerMessage]) -> Bool {
+        replies.contains { reply in
+            switch reply {
+            case .error, .failure, .inputState(_, _, .dropped): true
+            default: false
+            }
+        }
+    }
+
+    /// × on a card: that run's output does not go to the agent.
+    func discardShellOutput(_ runId: UUID, sessionId: String) -> [ServerMessage] {
+        shell.discard(runId, of: sessionId)
+        return []
+    }
+
+    /// The session ended: its running commands are stopped and their output forgotten.
+    func endShellRuns(of sessionId: String) {
+        shell.end { $0 == sessionId }
+    }
+
+    /// The host quits: every running command is stopped.
+    func endAllShellRuns() {
+        shell.end { _ in true }
     }
 
     /// Where a command of `session` runs: the folder its agent runs in, else its project.
@@ -105,6 +140,8 @@ extension HostEngine {
         let pump = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: flush)
+                // A run ends with the connection that started it: nobody could see or stop it.
+                if client.isClosed { control.stop() }
                 let text = output.take(final: false)
                 if !text.isEmpty { client.send(.shellRun(started.with(output: text))) }
             }
@@ -126,11 +163,13 @@ extension HostEngine {
         }
         client.send(.shellRun(finished))
         shell.running[started.runId] = nil
-        if ending != .notStarted {
+        let kept = shell.discarded.remove(started.runId) == nil
+        if ending != .notStarted, kept {
             let printed = output.context()
-            shell.keep(
-                ShellContext.Entry(command: started.command, stdout: printed.stdout, stderr: printed.stderr, exitStatus: finished.exitStatus),
-                for: started.sessionId)
+            let entry = ShellContext.Entry(
+                command: ConfigRedactor.redact(started.command), stdout: printed.stdout, stderr: printed.stderr,
+                exitStatus: finished.exitStatus)
+            shell.keep(PendingShellOutput(runId: started.runId, entry: entry), for: started.sessionId)
         }
         log("host: a shell command for session \(started.sessionId) ended: \(Self.logWord(ending))")
     }

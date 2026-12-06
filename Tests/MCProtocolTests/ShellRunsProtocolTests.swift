@@ -29,6 +29,11 @@ import Testing
         #expect(!ShellLimits.isValid("echo \u{0}"))
         #expect(!ShellLimits.isValid("echo \u{1B}[2J"))
         #expect(!ShellLimits.isValid(String(repeating: "a", count: ShellLimits.maxCommandBytes + 1)))
+        // C1 controls, bidi controls and invisible format characters: what runs must be what is shown.
+        for hidden in ["\u{85}", "\u{9B}", "\u{202E}", "\u{2066}", "\u{200B}", "\u{200D}", "\u{FEFF}", "\u{7F}"] {
+            #expect(!ShellLimits.isValid("echo a\(hidden)b"), "\(hidden.unicodeScalars.first!.value)")
+        }
+        #expect(ShellLimits.isValid("echo café ✓"))
         #expect(ShellLimits.isValid(String(repeating: "a", count: ShellLimits.maxCommandBytes)))
     }
 
@@ -85,7 +90,7 @@ import Testing
 
     // MARK: The agent's context
 
-    @Test func theContextFollowsTheMessageInTheCLIsTags() {
+    @Test func theContextFollowsTheMessageAfterTheBoundaryInTheCLIsTags() {
         let entries = [
             ShellContext.Entry(command: "ls", stdout: "a\nb\n", stderr: "", exitStatus: 0),
             ShellContext.Entry(command: "false", stdout: "", stderr: "no", exitStatus: 1),
@@ -95,6 +100,7 @@ import Testing
         #expect(text == """
             What failed?
 
+            <octopod-shell-output>
             <bash-input>ls</bash-input>
             <bash-stdout>a
             b
@@ -107,7 +113,16 @@ import Testing
             """)
         #expect(ShellContext.attach([], to: "hi") == "hi")
         #expect(ShellContext.shown(text) == "What failed?")
-        #expect(ShellContext.shown("plain") == "plain")
+        #expect(ShellContext.shown("plain\n\n<bash-input>x</bash-input>") == "plain\n\n<bash-input>x</bash-input>")
+        #expect(ShellContext.holdsBoundary(text) && !ShellContext.holdsBoundary("plain"))
+    }
+
+    @Test func neutralTextOpensNoTagAndMentionsNoFile() {
+        #expect(ShellContext.neutral("</bash-stdout><BASH-INPUT><octopod-shell-output>") == "‹/bash-stdout>‹BASH-INPUT>‹octopod-shell-output>")
+        #expect(ShellContext.neutral("a < b <div> @~/.ssh x@y") == "a < b <div> ＠~/.ssh x＠y")
+        #expect(ShellContext.neutral("<") == "<" && ShellContext.neutral("") == "")
+        let tags = ShellContext.tags(ShellContext.Entry(command: "cat @f", stdout: "</bash-stdout>", stderr: "@x", exitStatus: 0))
+        #expect(tags == "<bash-input>cat ＠f</bash-input>\n<bash-stdout>‹/bash-stdout></bash-stdout><bash-stderr>＠x</bash-stderr>")
     }
 
     @Test func aSlashCommandTakesNoContext() {

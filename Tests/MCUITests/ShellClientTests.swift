@@ -126,11 +126,60 @@ struct ShellClientTests {
         // Stop on a finished run sends nothing.
         model.stopShellRun(run.id, sessionId: Self.id)
         #expect(sent.all.filter { if case .stopShell = $0 { true } else { false } }.count == 1)
+        #expect(card.goesToAgent)
         model.dismissShellRun(run.id, sessionId: Self.id)
         #expect(model.shellCards(for: Self.id).isEmpty)
+        // × on a finished run keeps its output from the agent; it stops nothing.
+        #expect(sent.all.last == .discardShellOutput(sessionId: Self.id, runId: run.id))
+        #expect(sent.all.filter { if case .stopShell = $0 { true } else { false } }.count == 1)
         // An update for a card that went is not drawn again.
         model.apply(update(run, "late", .exited, status: 0))
         #expect(model.shellCards(for: Self.id).isEmpty)
+    }
+
+    /// Review I3: × on a running card stops it and keeps its output back; on a card still
+    /// waiting for its folder, nothing ran, so nothing is sent.
+    @Test func closingACardStopsTheRunAndKeepsItsOutputBack() throws {
+        let model = model()
+        type("!sleep 30", into: model)
+        let waiting = try #require(model.shellCards(for: Self.id).first)
+        let before = sent.all.count
+        model.dismissShellRun(waiting.id, sessionId: Self.id)
+        model.apply(.shellDirectory(sessionId: Self.id, directory: Self.folder))
+        #expect(sent.all.count == before && runs.isEmpty)
+        type("!sleep 30", into: model)
+        model.apply(.shellDirectory(sessionId: Self.id, directory: Self.folder))
+        let running = try #require(model.shellCards(for: Self.id).first)
+        model.apply(update(running, "", .running))
+        #expect(model.shellCards(for: Self.id).first?.goesToAgent == false)
+        model.dismissShellRun(running.id, sessionId: Self.id)
+        #expect(Array(sent.all.suffix(2)) == [
+            .stopShell(sessionId: Self.id, runId: running.id), .discardShellOutput(sessionId: Self.id, runId: running.id),
+        ])
+        // A card already gone: nothing more is sent.
+        let count = sent.all.count
+        model.dismissShellRun(running.id, sessionId: Self.id)
+        #expect(sent.all.count == count)
+    }
+
+    /// Minor: with an attachment the draft is a message, so the composer does not say
+    /// "Run on the Studio"; and the Touch ID prompt shows the whole command.
+    @Test func anAttachmentMakesItAMessageAndThePromptShowsTheWholeCommand() async throws {
+        let bench = AttachmentBench()
+        let model = model()
+        bench.attach(to: model, sent: sent)
+        model.setComposerDraft("!ls", for: Self.id)
+        model.addComposerAttachments([.file(bench.file("notes.txt", Data("hi".utf8)))], to: Self.id)
+        await model.attachments.intakeFinished(Self.id)
+        #expect(!model.composerRunsShell(Self.id))
+        let signer = FakePresenceSigner()
+        let laptop = self.model(signer: signer)
+        let long = "echo " + String(repeating: "x", count: 900)
+        type("!" + long, into: laptop)
+        laptop.apply(.shellDirectory(sessionId: Self.id, directory: Self.folder))
+        await confirmed(laptop)
+        #expect(signer.reasons.first?.contains(long) == true)
+        #expect(laptop.shellCards(for: Self.id).first?.command == long)
     }
 
     @Test func eachEndingReadsPlainly() {
@@ -139,7 +188,8 @@ struct ShellClientTests {
             run.applying(ShellRunUpdate(
                 runId: run.id, sessionId: Self.id, command: "x", directory: "/d", output: output, state: state, exitStatus: status))
         }
-        #expect(ended(.exited, 0).status == "Done")
+        #expect(ended(.exited, 0).status == "Done" && ended(.exited, 0).goesToAgent)
+        #expect(!ended(.failed).goesToAgent && !run.goesToAgent)
         #expect(ended(.exited, 2).status == "Exit status 2")
         #expect(ended(.exited).phase == .exited(0))
         #expect(ended(.timedOut).status == "Stopped after 10 minutes")
@@ -194,17 +244,6 @@ struct ShellClientTests {
         }
         #expect(model.shellCards(for: Self.id).count == AppModel.maxShellCards)
         #expect(model.shellCards(for: Self.id).first?.command == "echo 2")
-    }
-
-    @Test func theUsersMessageIsShownWithoutTheCommandsItCarried() {
-        let entry = ShellContext.Entry(command: "ls", stdout: "a", stderr: "", exitStatus: 0)
-        let text = ShellContext.attach([entry], to: "what now?")
-        let store = TimelineStore(sessionId: Self.id)
-        store.merge([TimelineItem(id: "u1", at: Fixtures.now, kind: .userMessage(text: text))])
-        let shown = store.rows.compactMap { row -> String? in
-            if case .user(_, _, let text) = row { text } else { nil }
-        }
-        #expect(shown == ["what now?"])
     }
 
     // MARK: Views
