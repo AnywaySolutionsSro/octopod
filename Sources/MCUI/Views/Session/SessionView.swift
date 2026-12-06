@@ -282,6 +282,8 @@ struct SessionView: View {
             ConversationBody(model: model, session: session, store: store)
                 .fillsProposal()
                 .padding(.horizontal, -ConversationList.gutter)
+                // Keeps its frame while a side panel moves, and reflows once when it settles (RSZ1).
+                .modifier(ConversationGlide(trailingMoves: inspectorColumn.isMoving))
                 .artifactMentions(model.artifacts, sessionId: session.id, isLocal: host == nil)
                 // On a narrow window the inspector shows over the conversation's list only:
                 // never over the notices, a pending approval or the composer (SES2).

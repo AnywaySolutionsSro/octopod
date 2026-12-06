@@ -1252,7 +1252,11 @@ The rules are `TailFollower`'s (`Sources/MCUI/Model/Timeline/TailFollower.swift`
   estimate SwiftUI corrected. A streamed line, a hovered row or the last row coming and
   going at the bottom change less. The list does not scroll for these while a side panel
   moves (`conversationWidthChange`) or the turn cursor holds a row; when a panel's move
-  settles (`panelSettled`), a following list goes to its newest row.
+  settles (`panelSettled`), a following list goes to its newest row. In a session the list
+  never sees a move: `ConversationGlide` (RSZ1, below) gives it `conversationWidthChange`
+  nil and keeps its frame still during the move, so it sees one change of width, when the
+  move has settled; the `.sizeChanges` anchor and `react` keep a following list at its
+  bottom then.
 - SwiftUI can also hold a list at the bottom of a corrected estimate, past every row it
   built, while its geometry says the list is at its bottom (BUG3): on opening a
   conversation whose rows differ wildly in height, and after the inspector's column hides.
@@ -1348,16 +1352,38 @@ its target moves, so a second change redirects the first instead of restarting i
     latest move), the environment's `conversationWidthChange` carries the signed change of
     the session's width (`PanelMotion.widthChange(narrowingBy:)`, known from the move's
     start through `PanelMotion.target`; the board adds the slot's and the list's with
-    `PanelMotion.combined`). `ConversationList` lays its rows out in `HeldWidth` at the
-    narrower of its width when the move began and its end width
-    (`Seen.heldWidth(change:)`, never wider during one move). A session that widens keeps
-    its rows and takes the new width once, when the move settles; one that narrows takes
-    its end width on the first frame, so no row is ever cut by the scroll view. Either way
-    the rows are measured at most once during the move, and the list's row-named
-    `ScrollPosition` keeps the reading row. A change against the hold's first direction is
-    a reversal back to the start, so its end width is the start width. `HeldWidth` never
-    lays the rows out wider than the width offered: a window made narrower during a move
-    reflows them rather than cut them.
+    `PanelMotion.combined`).
+  - **The conversation keeps its frame (RSZ1).** `SessionView` wraps the conversation's
+    list (`ConversationBody`) in `ConversationGlide`
+    (`Sources/MCUI/Views/Session/ConversationGlide.swift`). While `conversationWidthChange`
+    is non-nil, `GlideFrame` lays the list out at the width it had when the move began
+    (`GlideHold.frozenWidth(isMoving:)`, read from `onGeometryChange` into a reference, so
+    the frames of the move draw nothing again), as tall as offered, pinned to the session's
+    edge that does not move: the trailing edge for the sidebar's slot and the sessions list,
+    the leading edge for the inspector's column (`trailingMoves`, the inspector's
+    `PanelMotion.isMoving`). While the move runs the wrapper is clipped to the session's
+    bounds (`GlideClip`; at rest it cuts nothing, so the turn cursor's hairline outside the
+    list's leading edge shows): the moving edge covers the text or reveals canvas beside it,
+    and the text stays put on screen. The list's scroll view
+    keeps one frame size through the move, so no row is built, measured or laid out on any
+    frame of it. When the move settles, the list takes the session's width once and its text
+    reflows there; the list's row-named `ScrollPosition` keeps the reading row. A reversal
+    or a second panel during a move changes nothing: the frame is the one the move began
+    with until every move has settled. The list gets `conversationWidthChange` nil, so its
+    own hold (`HoldsWidth`, `Seen.heldWidth(change:)`) stays off in a session; the
+    Supervisor page's thread still uses it (`docs/technical/supervisor.md`). The composer,
+    the notices and the approvals are outside the wrapper and follow the moving edge on
+    every frame. The wrapper is AppKit-free: no picture of the conversation is taken (a
+    `cacheDisplay` capture took 25 to 45 ms on the Studio, more than the reflow it would
+    hide). The supervisor panel (⌘J, the two-finger swipe) is an overlay and never changes
+    the session's width.
+  - **Measured** (Studio, test window, 80 long rows, `RenderProbe` and the hosting view's
+    `layout()` times). Before RSZ1, each frame of a move resized the list's scroll view and
+    measured it 2 to 4 times (0.5 to 2.5 ms a frame); a narrowing move reflowed the rows on
+    its first frame (12 to 20 ms, inside the spring) and a widening one when it settled
+    (24 to 67 ms, building about 20 rows). With `ConversationGlide`, a frame of a move
+    takes 0.4 to 1.5 ms and measures the list 0 times; the one reflow comes after the last
+    frame of the move (4 to 8 ms narrowing, 6 to 77 ms widening).
   - `SessionsBoard` keeps one tree whether the list shows or not, so the `SessionView`
     (`.id(session.id)`) is never built again and keeps its `ConversationList` state and its
     `TailFollower`. (Before, the hidden list was another branch, and a fresh
@@ -1379,7 +1405,14 @@ its target moves, so a second change redirects the first instead of restarting i
     reading row and the follow state hold, the composer keeps the keyboard, a click where
     a closing list's row was lands on the session, ending the last session with the list
     hidden still lets the width go, and under Reduce Motion each panel switches in one
-    frame.
+    frame. `PanelReflowTests` (same folder) counts, for each of the three panels both ways,
+    the rows built (`RenderProbe.Site.timelineRow`) and the list's sizings (`SizingProbe`)
+    on every drawn frame: none while the move runs, the scroll view's frame size and pinned
+    edge unchanged, one new width and content height on the settled frame, and the reading
+    place back within one row gap after a round trip. It also checks that a reply streamed
+    during a move shows at the bottom of a following list once it settles, with the
+    composer keeping the keyboard, and that Reduce Motion switches at once.
+    `GlideHoldTests` covers the hold and the frame.
 - **Banners** are always laid out (an empty `SessionBanners` has no height), so each row
   arrives and leaves with its own transition, once.
 - The front approval card is keyed by its decision id, so the next card arrives as the
@@ -1574,7 +1607,7 @@ is clipped at its full width, `Inert` from the first frame of its closing, and o
 once closed. The conversation gets `conversationWidthChange` narrowed by `columnTravel` (316
 pt), combined with any outer panel's by `AddsWidthChange` (`Views/PanelMotion.swift`), which
 reads the outer change itself so the session view is not drawn again on each step of the
-list's or sidebar's move. `ConversationList` holds its text width until the move settles. A change caused by a resize across the threshold, or the first layout, snaps.
+list's or sidebar's move. `ConversationGlide` keeps the list's frame, pinned to its leading edge, until the move settles (RSZ1, above): the column slides over the text or away from it, and the text reflows once at the end. A change caused by a resize across the threshold, or the first layout, snaps.
 The conversation sits in `FillLayout` (LOOP1), so the column's moving width never asks it for
 its sizes. The overlay comes and goes with `InspectorMotion` (0.2 s, from the trailing edge,
 opaque `Palette.surface`). Reduce Motion: no animation for either. Inspector section headers,
