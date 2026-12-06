@@ -217,6 +217,62 @@ struct ConversationListActionTests {
         view.panelSettled(false, true)
     }
 
+    /// BUG3: at its bottom, the list misses its newest row (or the message pending under
+    /// it) when SwiftUI reported nothing in view yet or reported other rows; an empty report
+    /// or a list away from its bottom does not count. It may go back while nothing moved
+    /// since, a limited number of times.
+    @Test func aFollowingListGoesBackToItsNewestRowOutOfView() {
+        let seen = ConversationList.Seen()
+        let chip = Fixtures.id(3)
+        #expect(!seen.misses(nil))
+        #expect(seen.misses(.row("a-1")))
+        #expect(seen.misses(.pending(chip)))
+        seen.shownRows = []
+        #expect(!seen.misses(.row("a-1")))
+        #expect(!seen.misses(.pending(chip)))
+        seen.shownRows = ["u-0"]
+        #expect(seen.misses(.row("a-1")))
+        #expect(seen.misses(.pending(chip)))
+        seen.metrics = ListMetrics(contentHeight: 9_000, distanceFromBottom: 700, containerHeight: 600)
+        #expect(!seen.misses(.row("a-1")))
+        seen.metrics = ListMetrics(contentHeight: 9_000, distanceFromBottom: 0, containerHeight: 600)
+        seen.shownRows = ["u-0", "a-1"]
+        seen.shownPending = [chip]
+        #expect(!seen.misses(.row("a-1")))
+        #expect(!seen.misses(.pending(chip)))
+        #expect(!seen.takesRecovery(missing: .row("a-1"), away: 0))
+
+        seen.shownRows = ["u-0"]
+        seen.corrections = 0
+        #expect(!seen.takesRecovery(missing: .row("a-1"), away: 1))
+        seen.settling = true
+        #expect(!seen.takesRecovery(missing: .row("a-1"), away: 0))
+        seen.settling = false
+        for _ in 0..<ConversationList.Seen.recoveryBudget {
+            #expect(seen.takesRecovery(missing: .row("a-1"), away: 0))
+        }
+        #expect(seen.corrections == ConversationList.Seen.correctionBudget)
+        #expect(!seen.takesRecovery(missing: .row("a-1"), away: 0))
+    }
+
+    /// Driven from a list outside a window: a following list shown an older row misses its
+    /// newest one and goes back to it after `blankDelay`; a reading one, one held by the
+    /// cursor, and one shown its newest row do not.
+    @Test func aListOutsideAWindowChecksWhatIsShown() async {
+        let rows = TimelineFixtures.rows(TimelineFixtures.short)
+        let following = list(following: true, reports: Reports())
+        following.appeared()
+        following.pendingShown([])
+        following.rowsShown([rows[0].id])
+        try? await Task.sleep(for: ConversationList.blankDelay * 3)
+        following.rowsShown([rows[rows.count - 1].id])
+        list(following: false, reports: Reports()).rowsShown([rows[0].id])
+        var held = list(following: true, reports: Reports())
+        held.cursorId = rows[0].id
+        held.rowsShown([rows[0].id])
+        #expect(ConversationList.shownThreshold > 0 && ConversationList.shownThreshold < 0.01)
+    }
+
     @Test func followsAndJumps() {
         let reports = Reports()
         list(following: true, reports: reports).followTail()

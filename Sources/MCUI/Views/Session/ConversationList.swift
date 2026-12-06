@@ -15,6 +15,10 @@ import SwiftUI
 ///   going while it settles (`settlingMove`); while following, a list a viewport off its
 ///   bottom, or one whose content leaps by half a viewport, goes there again
 ///   (`TailFollowLogic.react`).
+/// - SwiftUI can also hold a following list at the bottom of an estimate past every row it
+///   built while reporting it at its bottom (BUG3). The list watches which rows are in view
+///   (`onScrollTargetVisibilityChange`) and, when following finds its newest row out of
+///   view, goes back to that row (`checkShown`).
 /// - While the user reads history, the list's `ScrollPosition` names a row (SwiftUI records
 ///   the user's scroll by row id), and SwiftUI keeps that row where it is as rows below
 ///   grow and rows above are added. The position holds the row, not `sizeChangeAnchor`;
@@ -97,6 +101,40 @@ struct ConversationList: View {
         /// Counts the scrolls away from the bottom (the turn cursor's, the user's): a second
         /// move goes only when none came after the move that asked for it.
         var awayScrolls = 0
+        /// The rows and pending messages SwiftUI reports in view
+        /// (`onScrollTargetVisibilityChange`); nil until it first reports them.
+        var shownRows: [String]?
+        var shownPending: [UUID]?
+        /// How many more times the list may go back to its newest row on finding it out of
+        /// view (`checkShown`); refilled once it is in view.
+        var recoveries = Seen.recoveryBudget
+        static let recoveryBudget = 3
+
+        /// The list sits at its bottom (as far as its geometry says), yet `target`, its newest
+        /// row or the message pending under it, is not in view: SwiftUI reported nothing in
+        /// view yet, or reported other rows. An empty report alone does not count: SwiftUI
+        /// sends one in passing while a panel moves, and may not send the next. A list with
+        /// nothing in it has no bottom to miss.
+        func misses(_ target: BottomTarget?) -> Bool {
+            guard let target, metrics.map({ TailFollower.isNearBottom(distanceFromBottom: $0.distanceFromBottom) }) ?? true
+            else { return false }
+            guard shownRows != nil || shownPending != nil else { return true }
+            let rows = shownRows ?? []
+            let pending = shownPending ?? []
+            switch target {
+            case .row(let id): return !rows.contains(id) && !(rows.isEmpty && pending.isEmpty)
+            case .pending(let id): return !pending.contains(id) && !(rows.isEmpty && pending.isEmpty)
+            }
+        }
+
+        /// The list still misses `target` with no scroll since `away` and no move under way,
+        /// and may go back to it once more: takes one recovery.
+        func takesRecovery(missing target: BottomTarget?, away: Int) -> Bool {
+            guard misses(target), awayScrolls == away, !settling, recoveries > 0 else { return false }
+            recoveries -= 1
+            corrections = Seen.correctionBudget
+            return true
+        }
 
         /// The rows' width while a panel moves and the list's width changes by `change`: the
         /// narrower of the start width and the end width, and never wider than it was
@@ -156,6 +194,8 @@ struct ConversationList: View {
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(Self.sizeChangeAnchor(isFollowing: follow.isFollowing), for: .sizeChanges)
         .onScrollPhaseChange(phaseChanged)
+        .onScrollTargetVisibilityChange(idType: String.self, threshold: Self.shownThreshold, rowsShown)
+        .onScrollTargetVisibilityChange(idType: UUID.self, threshold: Self.shownThreshold, pendingShown)
         .onScrollGeometryChange(for: ListMetrics.self, of: ListMetrics.init, action: geometryChanged)
         .onChange(of: TailFollowLogic.Ends(rows), initial: true, rowsChanged)
         .onChange(of: TailFollowLogic.tailKey(rows), followTail)
@@ -241,9 +281,9 @@ struct ConversationList: View {
     /// more moves, `settleDelay` apart (`settlingMove`). Scrolling to what SwiftUI has not
     /// built lands where its estimate puts it; building the rows there corrects the
     /// estimate, and the next move lands nearer.
-    private func moveToBottom() {
+    private func moveToBottom(first: BottomMove? = nil) {
         seen.bottomTarget = Self.bottomTarget(rows: rows, pending: pending, localIds: localIds)
-        Self.move(Self.firstMove(from: seen.metrics), seen: seen, position: $position)
+        Self.move(first ?? Self.firstMove(from: seen.metrics), seen: seen, position: $position)
         guard !seen.settling else { return }
         seen.settling = true
         let away = seen.awayScrolls
@@ -255,6 +295,50 @@ struct ConversationList: View {
                 Self.move(next, seen: seen, position: position)
             }
             seen.settling = false
+            checkShown()
+        }
+    }
+
+    /// A row counts as shown with this share of it in view: any part of a reply taller than
+    /// the viewport.
+    static let shownThreshold = 0.001
+    /// How long the newest row may be out of view while following before the list goes back
+    /// to it: a jump or an arriving row passes through that for a frame or two.
+    static let blankDelay: Duration = .milliseconds(64)
+
+    /// What SwiftUI reports in view changed (`onScrollTargetVisibilityChange`).
+    func rowsShown(_ ids: [String]) {
+        seen.shownRows = ids
+        checkShown()
+    }
+
+    func pendingShown(_ ids: [UUID]) {
+        seen.shownPending = ids
+        checkShown()
+    }
+
+    /// BUG3: SwiftUI can hold a following list at the bottom of an estimate past every row
+    /// it built, while it reports the list at its bottom, so no geometry change says so. What
+    /// it reports in view does: the newest row (or the message pending under it) is not
+    /// among the rows in view, often none is. Still so after `blankDelay`, with no scroll by
+    /// the user and no move since, a following list goes to its newest row by the row, which
+    /// builds and measures it, then settles at the edge (`moveToBottom`). At most
+    /// `recoveryBudget` times until the newest row shows again. Checked on opening, when
+    /// what is in view changes, and after each move to the bottom settles; never while a
+    /// panel moves or the turn cursor holds a row.
+    func checkShown() {
+        let target = Self.bottomTarget(rows: rows, pending: pending, localIds: localIds)
+        guard seen.misses(target) else {
+            seen.recoveries = Seen.recoveryBudget
+            return
+        }
+        guard follow.isFollowing, cursorId == nil, widthChange == nil else { return }
+        let away = seen.awayScrolls
+        Task { @MainActor [seen] in
+            try? await Task.sleep(for: Self.blankDelay)
+            if seen.takesRecovery(missing: target, away: away) {
+                moveToBottom(first: .row)
+            }
         }
     }
 
@@ -389,6 +473,7 @@ struct ConversationList: View {
         } else if !follow.isFollowing {
             follow.onJumpToLatest()
         }
+        checkShown()
     }
 
     func rowsChanged(_ old: TailFollowLogic.Ends, _ new: TailFollowLogic.Ends) {
