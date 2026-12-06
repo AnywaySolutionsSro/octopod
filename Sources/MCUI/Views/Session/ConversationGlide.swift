@@ -23,11 +23,12 @@ struct ConversationGlide: ViewModifier {
     /// The session's trailing edge moves (the inspector's column); otherwise its leading one.
     let trailingMoves: Bool
     @Environment(\.conversationWidthChange) private var change
+    @Environment(\.windowLiveResize) private var liveResize
     @State private var hold = GlideHold()
 
     func body(content: Content) -> some View {
-        let width = hold.frozenWidth(isMoving: change != nil)
-        GlideFrame(width: width, pinsTrailing: !trailingMoves) {
+        let width = hold.frozenWidth(isMoving: change != nil || liveResize)
+        GlideFrame(width: width, pinsTrailing: Self.pinsTrailing(panelMoves: change != nil, trailingMoves: trailingMoves)) {
             content
                 .environment(\.conversationWidthChange, nil)
         }
@@ -35,6 +36,13 @@ struct ConversationGlide: ViewModifier {
         // sits just outside the list's leading edge.
         .clipShape(GlideClip(isClipping: width != nil))
         .onGeometryChange(for: CGFloat.self, of: \.size.width, action: hold.resized)
+    }
+
+    /// The list stays on the session's trailing edge while the sidebar's slot or the sessions
+    /// list moves; on its leading edge while the inspector's column moves or the window's
+    /// edge is dragged (the session's trailing edge moves with the window's).
+    static func pinsTrailing(panelMoves: Bool, trailingMoves: Bool) -> Bool {
+        panelMoves && !trailingMoves
     }
 }
 

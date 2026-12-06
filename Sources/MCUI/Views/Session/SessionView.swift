@@ -354,7 +354,7 @@ struct SessionView: View {
     private func composer(disabledReason: String?) -> Composer {
         Composer(
             text: draft,
-            isFocused: $model.isComposerFocused,
+            isFocused: focused,
             agent: session.agent,
             // A switch in flight shows at once (`AppModel+Modes`).
             permissionMode: model.chipMode(for: session),
@@ -415,9 +415,15 @@ struct SessionView: View {
 
     /// This session's draft, bound to the session rather than to the selection: a late
     /// report from this editor never writes into another session's draft.
-    var draft: Binding<String> {
+    var draft: PassedBinding<String> {
         let (model, id) = (model, session.id)
-        return Binding(get: { model.composerDraft(for: id) }, set: { model.typed($0, in: id) })
+        return PassedBinding(get: { model.composerDraft(for: id) }, set: { model.typed($0, in: id) })
+    }
+
+    /// Whether the composer has the keyboard (`AppModel.isComposerFocused`).
+    var focused: PassedBinding<Bool> {
+        let model = model
+        return PassedBinding(get: { model.isComposerFocused }, set: { model.isComposerFocused = $0 })
     }
 
     /// A paste, drop or pick on this composer attaches to this session, even when it loads

@@ -17,7 +17,7 @@ struct ComposerHitTests {
     /// A click on the card focuses the editor; a disabled composer ignores it.
     @Test func aClickOnTheCardFocusesTheEditor() {
         var focused = false
-        let binding = Binding(get: { focused }, set: { focused = $0 })
+        let binding = PassedBinding(get: { focused }, set: { focused = $0 })
         Composer(text: .constant(""), isFocused: binding, agent: .claude, permissionMode: .rules, onSend: {}).focusEditor()
         #expect(focused)
         focused = false

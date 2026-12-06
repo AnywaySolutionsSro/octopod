@@ -11,9 +11,15 @@ import UniformTypeIdentifiers
 ///
 /// The view owns no session state: the draft, focus and sending come in as bindings and
 /// values, and Send calls `onSend` (the model sends the draft and clears it).
+///
+/// The draft and the focus come as `PassedBinding`s, not `@Binding`s (PERF2): SwiftUI
+/// updates a view's `Binding` properties on every pass of the window's graph and counts
+/// them changed, so the composer's `body` ran on every frame of a resize or a panel's move.
+/// Read in `body`, they still make the composer, and only it, draw again when the draft or
+/// the focus changes.
 struct Composer: View {
-    @Binding var text: String
-    @Binding var isFocused: Bool
+    @PassedBinding var text: String
+    @PassedBinding var isFocused: Bool
     let agent: AgentKind
     let permissionMode: PermissionMode
     /// The mode chip says the mode applies from the next turn (`AppModel.modeAppliesNextTurn`).
@@ -55,6 +61,40 @@ struct Composer: View {
     /// neither is kept.
     var draftKeeping: DraftKeeping?
     let onSend: () -> Void
+
+    init(
+        text: PassedBinding<String>, isFocused: PassedBinding<Bool>, agent: AgentKind, permissionMode: PermissionMode,
+        modeAppliesNextTurn: Bool = false, modelName: String? = nil, contextUsed: Double? = nil, canSend: Bool = true,
+        isSending: Bool = false, disabledReason: String? = nil, menus: ComposerMenus? = nil,
+        attachments: [ComposerAttachment] = [], attachmentActions: AttachmentActions? = nil,
+        onCycleMode: (() -> Void)? = nil, bypassConfirmation: BypassConfirmation? = nil, commandIndex: PaletteIndex? = nil,
+        caretRequest: Int = 0, mentions: MentionActions? = nil, onKey: ((EditorCommand) -> Bool)? = nil,
+        caretAtEnd: (() -> Bool)? = nil, draftKeeping: DraftKeeping? = nil, onSend: @escaping () -> Void
+    ) {
+        _text = text
+        _isFocused = isFocused
+        self.agent = agent
+        self.permissionMode = permissionMode
+        self.modeAppliesNextTurn = modeAppliesNextTurn
+        self.modelName = modelName
+        self.contextUsed = contextUsed
+        self.canSend = canSend
+        self.isSending = isSending
+        self.disabledReason = disabledReason
+        self.menus = menus
+        self.attachments = attachments
+        self.attachmentActions = attachmentActions
+        self.onCycleMode = onCycleMode
+        self.bypassConfirmation = bypassConfirmation
+        self.commandIndex = commandIndex
+        self.caretRequest = caretRequest
+        self.mentions = mentions
+        self.onKey = onKey
+        self.caretAtEnd = caretAtEnd
+        self.draftKeeping = draftKeeping
+        self.onSend = onSend
+    }
+
     @State var suggestions = SlashSuggestions()
     @State var memo = SuggestionMemo()
     /// Raised by an accepted completion: caret to the end.
@@ -429,5 +469,36 @@ struct SlashSuggestionRow: View {
 
     func pick() {
         onAccept(command)
+    }
+}
+
+/// A value read and written through two closures: not a `DynamicProperty`, so SwiftUI
+/// never updates it, or the view that holds it, on a pass of the graph. Reading
+/// `wrappedValue` in `body` calls `get`, so the view observes what `get` reads, as it would
+/// through a `@Binding`. (It is made from the closures, never from a `Binding`: a binding read
+/// in `body` outside the view's own properties answers the value it held when it was made.)
+/// `projectedValue` is a `Binding` for the views inside.
+@propertyWrapper
+struct PassedBinding<Value> {
+    private let get: () -> Value
+    private let set: (Value) -> Void
+
+    init(get: @escaping () -> Value, set: @escaping (Value) -> Void) {
+        self.get = get
+        self.set = set
+    }
+
+    /// Always `value`; writes go nowhere (previews and tests).
+    static func constant(_ value: Value) -> PassedBinding {
+        PassedBinding(get: { value }, set: { _ in })
+    }
+
+    var wrappedValue: Value {
+        get { get() }
+        nonmutating set { set(newValue) }
+    }
+
+    var projectedValue: Binding<Value> {
+        Binding(get: get, set: set)
     }
 }

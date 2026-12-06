@@ -1053,7 +1053,10 @@ The phases (`Sources/MCUI/Benchmark/BenchmarkRun+Transitions.swift`), each `repe
 out, without saving it or taking the keyboard), `sessionSwitch` (the other candidates in turn,
 the last switch back to the scrolled conversation), `projectTabs` (the first project's page,
 then tabs 2, 3, … and Overview again), and `liveResize` (the window's frame animated 240 pt
-narrower and back with `NSAnimationContext` over 1 s, `BenchmarkWindow.animateResize`). Then
+narrower and back with `NSAnimationContext` over 1 s, `BenchmarkWindow.animateResize`;
+AppKit runs an animated frame change as a live resize, so the window posts
+`willStartLiveResizeNotification` and `didEndLiveResizeNotification` around it, as around a
+drag of its edge). Then
 the leak check: `leakSwitch` (session switches 0.25 s apart) and `leakPanels` (the sessions
 list, the inspector and the Supervisor panel, each opened and closed in turn). Getting back to
 the conversation after the project page is not measured (the recorder ignores `setup`).
@@ -1433,6 +1436,26 @@ its target moves, so a second change redirects the first instead of restarting i
     `cacheDisplay` capture took 25 to 45 ms on the Studio, more than the reflow it would
     hide). The supervisor panel (⌘J, the two-finger swipe) is an overlay and never changes
     the session's width.
+  - **A live resize holds it too (PERF2).** While the user drags the window's edge,
+    `RootView` sets the environment's `windowLiveResize`
+    (`Sources/MCUI/Views/LiveResize.swift`): `LiveResizeReader`, an `NSView` behind the root,
+    follows its own window's `NSWindow.willStartLiveResizeNotification` and
+    `didEndLiveResizeNotification`. `ConversationGlide` holds the list's frame for it as for
+    a panel, pinned to the session's leading edge (`ConversationGlide.pinsTrailing`): the
+    window's edge covers the text's right side or reveals canvas there, and the text reflows
+    once when the drag ends. The header, the notices and the composer follow the window on
+    every frame. Before, every frame of a resize laid the list out again, and the scroll
+    view's anchoring wrote its `ScrollPosition` back, which drew `ConversationList` again
+    (about 30 times a second).
+  - **The composer draws only for what it shows (PERF2).** `Composer` keeps its draft and
+    focus as `PassedBinding`s (`Sources/MCUI/Views/Session/Composer.swift`), not
+    `@Binding`s. SwiftUI updates a view's `Binding` properties on passes of the graph and
+    counts them changed, so the composer's `body` ran 4 times per panel toggle and on
+    about every frame of a resize. A `PassedBinding` is two closures (`SessionView.draft`,
+    `SessionView.focused`), not a `DynamicProperty`: read in `body`, the draft and the focus
+    are still observed, by the composer alone (`ComposerPassTests`). It is never made from
+    a `Binding`: a binding read in `body` outside the view's own properties answers the
+    value it held when it was made.
   - **Measured** (Studio, test window, 80 long rows, `RenderProbe` and the hosting view's
     `layout()` times). Before RSZ1, each frame of a move resized the list's scroll view and
     measured it 2 to 4 times (0.5 to 2.5 ms a frame); a narrowing move reflowed the rows on
@@ -1468,7 +1491,12 @@ its target moves, so a second change redirects the first instead of restarting i
     place back within one row gap after a round trip. It also checks that a reply streamed
     during a move shows at the bottom of a following list once it settles, with the
     composer keeping the keyboard, and that Reduce Motion switches at once.
-    `GlideHoldTests` covers the hold and the frame.
+    `aLiveResizeNeverReflowsTheConversationUntilTheDragEnds` drags the root view's window
+    narrower in steps between its live-resize notifications: the composer follows each
+    step, the scroll view keeps its frame on the leading edge with its content and place,
+    and it takes the new width once the drag ends. `GlideHoldTests` covers the hold, the
+    frame, the pinned edge and `LiveResizeView`'s reports (its own window only, once each,
+    an end when it leaves the window).
 - **Banners** are always laid out (an empty `SessionBanners` has no height), so each row
   arrives and leaves with its own transition, once.
 - The front approval card is keyed by its decision id, so the next card arrives as the

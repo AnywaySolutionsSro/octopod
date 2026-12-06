@@ -180,6 +180,39 @@ struct PanelReflowTests {
         #expect(SlowRunner.isSet || P.heldPlace(scroll, as: place))
     }
 
+    // MARK: The window's edge dragged
+
+    /// PERF2: while the window's edge is dragged (its live resize), the conversation keeps
+    /// its frame on the session's leading edge, with its content and place; the composer
+    /// follows the window on every step. When the drag ends it takes the session's width
+    /// once.
+    @Test(.timeLimit(.minutes(15))) func aLiveResizeNeverReflowsTheConversationUntilTheDragEnds() async throws {
+        let model = P.model()
+        let window = P.window(RootView(model: model, terminalHost: nil, sidebar: SidebarLayout(isPinned: true)), resizable: true)
+        defer { window.close() }
+        _ = try await P.ready(window)
+        try await P.readHistory(model, in: window)
+        let scroll = try #require(P.conversation(in: window))
+        let start = try await Self.still(window)
+
+        NotificationCenter.default.post(name: NSWindow.willStartLiveResizeNotification, object: window)
+        for step in 1...3 {
+            window.setContentSize(CGSize(width: P.size.width - CGFloat(step) * 60, height: P.size.height))
+            _ = await P.frames(window)
+            let frame = try #require(Self.frame(window))
+            #expect(abs(frame.composer.maxX - (start.composer.maxX - CGFloat(step) * 60)) < 1, "the composer follows")
+            #expect(abs(frame.scroll.width - start.scroll.width) < 0.5 && abs(frame.scroll.minX - start.scroll.minX) < 0.5)
+            #expect(SlowRunner.isSet || (frame.contentHeight == start.contentHeight && frame.offset == start.offset))
+        }
+        NotificationCenter.default.post(name: NSWindow.didEndLiveResizeNotification, object: window)
+        #expect(await eventually {
+            guard let frame = Self.frame(window) else { return false }
+            return abs(frame.scroll.width - (start.scroll.width - 180)) < 1 && frame.contentHeight > start.contentHeight
+        })
+        #expect(P.conversation(in: window) === scroll)
+        #expect(model.activeTurnCursor == "r-39")
+    }
+
     // MARK: Streaming, following, the keyboard
 
     /// A reply streamed in while the inspector moves is not lost: it shows once the move has
@@ -244,6 +277,39 @@ struct GlideHoldTests {
         #expect(hold.frozenWidth(isMoving: true) == 800)
         #expect(hold.frozenWidth(isMoving: false) == nil)
         #expect(hold.frozenWidth(isMoving: true) == 950)
+    }
+
+    /// The list keeps the session's trailing edge while the sidebar's slot or the sessions
+    /// list moves, and its leading edge while the inspector moves or the window is dragged.
+    @Test func theListIsPinnedToTheEdgeThatDoesNotMove() {
+        #expect(ConversationGlide.pinsTrailing(panelMoves: true, trailingMoves: false))
+        #expect(!ConversationGlide.pinsTrailing(panelMoves: true, trailingMoves: true))
+        #expect(!ConversationGlide.pinsTrailing(panelMoves: false, trailingMoves: false))
+    }
+
+    /// The window's live resizes, from its own notifications only: once each, and an end
+    /// when the view leaves the window during one.
+    @Test func theReaderReportsItsOwnWindowsLiveResizes() {
+        var reports: [Bool] = []
+        let window = TestWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let other = TestWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: true)
+        other.isReleasedWhenClosed = false
+        defer { other.close() }
+        let view = LiveResizeView { reports.append($0) }
+        #expect(view.hitTest(.zero) == nil)
+        window.contentView?.addSubview(view)
+        let center = NotificationCenter.default
+        center.post(name: NSWindow.willStartLiveResizeNotification, object: other)
+        center.post(name: NSWindow.willStartLiveResizeNotification, object: window)
+        center.post(name: NSWindow.willStartLiveResizeNotification, object: window)
+        center.post(name: NSWindow.didEndLiveResizeNotification, object: window)
+        center.post(name: NSWindow.willStartLiveResizeNotification, object: window)
+        view.removeFromSuperview()
+        center.post(name: NSWindow.didEndLiveResizeNotification, object: window)
+        #expect(reports == [true, false, true, false])
+        #expect(!view.isResizing)
     }
 
     /// The clip is the bounds while a panel moves, and cuts nothing at rest.

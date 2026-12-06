@@ -21,7 +21,8 @@ struct ComposerHarness: View {
 
     var body: some View {
         Composer(
-            text: $box.text, isFocused: $box.focused, agent: agent, permissionMode: .rules,
+            text: PassedBinding(get: { box.text }, set: { box.text = $0 }),
+            isFocused: PassedBinding(get: { box.focused }, set: { box.focused = $0 }), agent: agent, permissionMode: .rules,
             disabledReason: disabledReason
         ) {
             box.sent.append(box.text)
@@ -246,8 +247,8 @@ struct ComposerWindowTests {
 struct ComposerActionTests {
     func composer(_ box: ComposerBox, canSend: Bool = true, isSending: Bool = false, disabledReason: String? = nil) -> Composer {
         Composer(
-            text: Binding(get: { box.text }, set: { box.text = $0 }),
-            isFocused: Binding(get: { box.focused }, set: { box.focused = $0 }),
+            text: PassedBinding(get: { box.text }, set: { box.text = $0 }),
+            isFocused: PassedBinding(get: { box.focused }, set: { box.focused = $0 }),
             agent: .claude, permissionMode: .rules, canSend: canSend, isSending: isSending,
             disabledReason: disabledReason
         ) {

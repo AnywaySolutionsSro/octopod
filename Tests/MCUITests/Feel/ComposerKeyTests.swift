@@ -512,8 +512,8 @@ struct ComposerKeyTests {
         var offered: [EditorCommand] = []
         func composer(disabledReason: String? = nil) -> Composer {
             Composer(
-                text: Binding(get: { box.text }, set: { box.text = $0 }),
-                isFocused: Binding(get: { box.focused }, set: { box.focused = $0 }),
+                text: PassedBinding(get: { box.text }, set: { box.text = $0 }),
+                isFocused: PassedBinding(get: { box.focused }, set: { box.focused = $0 }),
                 agent: .claude, permissionMode: .rules, disabledReason: disabledReason,
                 onKey: { command in
                     offered.append(command)
@@ -532,8 +532,8 @@ struct ComposerKeyTests {
         box.text = "/co"
         func withCaret(atEnd: Bool) -> Composer {
             Composer(
-                text: Binding(get: { box.text }, set: { box.text = $0 }),
-                isFocused: Binding(get: { box.focused }, set: { box.focused = $0 }),
+                text: PassedBinding(get: { box.text }, set: { box.text = $0 }),
+                isFocused: PassedBinding(get: { box.focused }, set: { box.focused = $0 }),
                 agent: .claude, permissionMode: .rules, caretAtEnd: { atEnd }, onSend: {})
         }
         #expect(!withCaret(atEnd: false).handleKey(.right))

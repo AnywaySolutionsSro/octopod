@@ -298,8 +298,16 @@ struct BenchmarkTransitionsRunTests {
         window.contentMinSize = CGSize(width: 800, height: 400)
         let bench = BenchmarkWindow(window: window)
         let start = window.frame.width
+        var notes: [Notification.Name] = []
+        let names = [NSWindow.willStartLiveResizeNotification, NSWindow.didEndLiveResizeNotification]
+        let observers = names.map { name in
+            NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { notes.append($0.name) }
+        }
+        defer { observers.forEach(NotificationCenter.default.removeObserver) }
         bench.animateResize(widthBy: -300, duration: 0.05)
         #expect(await eventually { window.frame.width == window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: 800, height: 400)).width })
+        // AppKit runs it as a live resize: the window's notifications, as for a drag of its edge.
+        #expect(await eventually { notes == names }, "\(notes)")
         bench.animateResize(widthBy: 300, duration: 0.05)
         #expect(await eventually { window.frame.width > start })
     }
