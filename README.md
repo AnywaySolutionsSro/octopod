@@ -306,11 +306,13 @@ security-critical software (spec §11a):
 ## Development
 
 Building from source needs Xcode 27. A source build is ad hoc signed and is not
-notarised; build it only from source you have read.
+notarised, unless you build it with `--notarized` and your own Developer ID; build it only
+from source you have read.
 
 ```sh
 scripts/install.sh --local             # the gate, then build, sign ad hoc and copy to /Applications
 scripts/install.sh --to you@laptop     # the same app pushed to a laptop over ssh (rsync)
+scripts/install.sh --notarized         # like --local, but Developer ID signed and notarised, with a zip on the Desktop for AirDrop
 scripts/check.sh        # the merge gate: build, 100% coverage, no debug output in Sources/
 MC_SKIP_CHECK=1 scripts/build-app.sh   # fast local bundle without the gate (loud warning)
 scripts/build-app.sh    # the gate, then build/Octopod.app

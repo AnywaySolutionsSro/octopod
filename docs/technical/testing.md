@@ -4,13 +4,14 @@ The gate is `scripts/check.sh`. It must pass, with nothing missed by coverage, b
 
 ## The gate: scripts/check.sh
 
-`scripts/check.sh` runs five steps and stops at the first failure.
+`scripts/check.sh` runs six steps and stops at the first failure.
 
 1. `swift build`.
 2. `scripts/coverage.sh`: the whole test suite with coverage. When the only failures are snapshot mismatches, it runs those tests once more, alone (see [Snapshot drift under load](#snapshot-drift-under-load)). On the hosted CI runner it does the same for any failed test (see [Slow CI runner](#slow-ci-runner)).
 3. `python3 -I scripts/fake-agent.py --self-test`: the fake agent replays every `.agentscript` fixture against itself, plus each way a process ends.
 4. `scripts/terminal-parity-selftest.sh`: `terminal-parity.sh`'s exit status on a failed and a clean run, with a stand-in app that exits at once, so no host, broker or agent starts. It needs `tmux`, `jq`, `python3`, `git`, `uuidgen` and `openssl` (`ph_require`).
-5. A grep over `Sources/` that fails on `print(`, `debugPrint(`, `dump(`, `NSLog(` or the word `TODO`.
+5. `scripts/notarized-install-selftest.sh`: `scripts/install.sh --notarized` and `scripts/notarize-app.sh` in a scratch copy of the scripts, with a stand-in `build-app.sh` and fake `security`, `codesign`, `xcrun`, `spctl` and `pgrep`. `HOME` and `MC_INSTALL_DIR` point into the scratch folder, so nothing reaches the keychain, the notary service, `/Applications` or the real Desktop. See [build-and-release.md](build-and-release.md#notarised-local-build).
+6. A grep over `Sources/` that fails on `print(`, `debugPrint(`, `dump(`, `NSLog(` or the word `TODO`.
 
 It also runs `python3 -I scripts/snapshot-drift.py --self-test` and `python3 -I scripts/open-tests.py --self-test`. Before `check: OK` at the end, it repeats each drift warning and each rerun-alone warning from step 2.
 
@@ -518,6 +519,7 @@ scripts/check.sh                               # the whole gate
 scripts/build-app.sh && scripts/e2e.sh         # bundle and end to end
 swift build && scripts/terminal-parity.sh      # the acceptance workflows, with fakes
 scripts/terminal-parity-selftest.sh          # its exit status on a failed and a clean run
+scripts/notarized-install-selftest.sh        # install.sh --notarized with fake Apple tools
 OCTOPOD_SOAK=1 scripts/soak.sh                 # full-shape soaks, then two hours at real speed
 MC_E2E_APP_DIR="$(swift build --show-bin-path)" scripts/e2e.sh   # end to end on the debug products
 OCTOPOD_LIVE=1 scripts/live-smoke.sh           # real agents, by hand only
