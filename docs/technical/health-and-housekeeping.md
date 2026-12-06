@@ -52,6 +52,15 @@ The host keeps each agent's latest windows in `HostEngine.limits` (`AgentLimits`
 
 An older peer ignores both. A `UsageWindow` older than 15 minutes counts as stale (`UsageWindow.staleAfter`).
 
+### Kept across restarts
+
+`limits` lives in memory, and Claude's windows arrive only from a live session or a probe the user asks for. So every reading the host keeps is also written to `usage.json` in the data folder (`UsageMemory`, `Sources/MCHost/Usage/UsageMemory.swift`; `HostEngine+UsageMemory.swift`):
+
+- `saveUsage()` runs after `limitsArrived` keeps a reading and after `forgetUsage` drops one. It writes each held agent (`claude`, `codex`) with its `AgentLimits` fields and, per window, its `resetEarlyAt` and whether a probe read it (`UsageState.probedWindows`). At most 8 windows per agent (`UsageMemory.maxWindows`).
+- The file is replaced atomically with mode 0600 (`HostPaths.replaceAtomically`), carries `version` 1, and is read only when it is a regular file of the user's, at most 16 KiB (`UsageMemory.maxBytes`). A failed write is logged; the reading is still held in memory.
+- `start(after:)` calls `restoreUsage()` first. Each kept agent comes back into `limits` with its own `observedAt`, its windows' sources and early resets, and, for Claude, `usage` (`SubscriptionUsage`). A client that subscribes gets it at once, as it would a live one. Its age is true, so the client shows it as stale ("as of 3h 0m ago") and a window whose reset time has passed as "not known yet · reset …". An entry for an agent this build does not know is skipped. A file that is not the user's, too large, unreadable or of another version is logged ("the kept usage could not be read") and nothing is restored.
+- Restoring starts no probe. Claude is still read only on the user's click.
+
 ### Claude
 
 Claude names its windows: `five_hour`, `seven_day`, and `seven_day_<model>` for a per-model weekly limit. `ClaudeWindows` (`Sources/MCHost/Agents/Claude/Stream/ClaudeWindows.swift`) reads a name as its length and model:
@@ -98,7 +107,7 @@ A host that announces `HostFeature.agentUsage` sends `ServerMessage.agentUsage([
 
 ### When readings are dropped
 
-- **A sign-in change.** `forgetUsage(of:)` drops an agent's windows, their sources and early resets, and readers hear it has none: when the inventory finds its sign-in changed (`refreshInventory`), and when a sign-in completes (`finishLogin`), since it may be another account's. Claude's `usage` goes too; an older client keeps the last `HostEvent.usage`, which has no form for "none".
+- **A sign-in change.** `forgetUsage(of:)` drops an agent's windows, their sources and early resets, rewrites `usage.json` without the agent, and readers hear it has none: when the inventory finds its sign-in changed (`refreshInventory`), and when a sign-in completes (`finishLogin`), since it may be another account's. Claude's `usage` goes too; an older client keeps the last `HostEvent.usage`, which has no form for "none".
 - **A probe that outlived a sign-in change.** `forgetUsage` bumps the agent's generation (`UsageState.generations`). A probe records the generation it started in, and `limitsProbed` drops a result from an older one: it may be the old account's.
 - **Not caught: an account switched outside Octopod.** The inventory records only whether an agent is signed in, not which account (no email or id is kept). Signing in to another account in a terminal (`claude auth login`, `codex login`) while the agent stays signed in throughout changes nothing Octopod sees, so the old account's windows stay until a new reading replaces them, and a lower figure from the new account can show as an early reset.
 - **Claude's two sources, per window.** `UsageState.probedWindows` records, for each window, whether its last reading came from a live session or from `get_usage`. A Claude window is compared for an early reset only with its own last reading from the same source: the two figures need not agree, and a live event that names one window says nothing of the others.
@@ -121,7 +130,7 @@ What the agents expose about one-off resets, credits and extra usage:
 - One row per window: "Claude 5-hour", "Claude weekly", "Fable weekly", "Codex weekly". Its caption is "Reset early, now N %" (for 12 hours), "using extra usage" (on the agent's headline row), the reset countdown, and "as of 3m ago", joined by " · ".
 - An agent with no reading has one row, "Claude weekly", "—", "not known yet", with no bar.
 - A window whose `resetsAt` has passed was emptied since it was read: its row reads "—", "not known yet · reset 3m ago", with no bar, until a new reading arrives. The sidebar shows "not known yet".
-- From a host that announces `HostFeature.agentUsage`, the card has a **Refresh** button (`UsageRefreshButton`) and the sidebar meters a **Refresh Usage** context-menu item (`UsageRefreshMenu`). Both call `AppModel.refreshUsage`, which sends `refreshUsage` for each shown agent (`UsageMeters.shownAgents`) and is disabled for 60 seconds after a click (`usageRefreshWaits`). Their help (`AppModel.usageRefreshHelp`) says that it starts each agent briefly in an empty folder of Octopod's and that starting Claude runs the user's SessionStart hooks, plugins and user MCP servers.
+- From a host that announces `HostFeature.agentUsage`, the card has a **Refresh** button (`UsageRefreshButton`) and the sidebar meters a **Refresh Usage** context-menu item (`UsageRefreshMenu`). While a sidebar meter reads "not known yet", the expanded sidebar also shows the **Refresh** button under the meters (`SidebarUsageMeter.offersRefresh`). Both call `AppModel.refreshUsage`, which sends `refreshUsage` for each shown agent (`UsageMeters.shownAgents`) and is disabled for 60 seconds after a click (`usageRefreshWaits`). Their help (`AppModel.usageRefreshHelp`) says that it starts each agent briefly in an empty folder of Octopod's and that starting Claude runs the user's SessionStart hooks, plugins and user MCP servers.
 - `DashboardModel.sidebar` holds each agent's headline row: the every-model weekly window, else the first every-model window, else the first. `SidebarUsageMeter` draws them stacked, with a stale reading's caption under its bar; the rail shows each value and bar, with no bar for an unknown one.
 - The last row is the Supervisor's spending on its own API key against its monthly cap (`SupervisorBudget`), titled "Supervisor API budget".
 

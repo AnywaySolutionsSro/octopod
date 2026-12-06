@@ -182,4 +182,28 @@ struct UsageMetersTests {
         #expect(renderPNG(NSHostingController(rootView: UsageRefreshButton(model: model)), size: size) != nil)
         #expect(renderPNG(NSHostingController(rootView: UsageRefreshMenu(model: model)), size: size) != nil)
     }
+
+    /// A meter that reads "not known yet" offers Refresh right under it, in the expanded
+    /// sidebar, from a host that serves it; clicking it asks the Studio, nothing else does.
+    @Test func anUnknownSidebarMeterOffersRefreshBeneathIt() throws {
+        let sent = SentMessages()
+        let model = Models.typical()
+        model.onSend = { sent.record($0) }
+        model.apply(.connected)
+        model.apply(.agentInventory(AgentFixtures.both))
+        model.apply(.agentUsage([reports[1]]))
+        let meters = model.dashboard.sidebar
+        #expect(meters.first?.fraction == nil)
+        // An older host: nothing to offer.
+        #expect(!SidebarUsageMeter(model: model, isExpanded: true).offersRefresh)
+        model.apply(hostFeatures: [.agentUsage])
+        #expect(SidebarUsageMeter(model: model, isExpanded: true).offersRefresh)
+        #expect(!SidebarUsageMeter(model: model, isExpanded: false).offersRefresh)
+        let size = CGSize(width: Metrics.sidebarWidth, height: 90)
+        #expect(renderPNG(NSHostingController(rootView: SidebarUsageMeter(model: model, isExpanded: true)), size: size) != nil)
+        #expect(sent.all.isEmpty)
+        // Every window known: no Refresh beneath.
+        model.apply(.agentUsage(reports))
+        #expect(!SidebarUsageMeter(model: model, isExpanded: true).offersRefresh)
+    }
 }

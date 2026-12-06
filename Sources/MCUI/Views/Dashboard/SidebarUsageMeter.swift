@@ -5,7 +5,9 @@ import SwiftUI
 /// A reading Octopod has not had yet reads "not known yet" with no bar; a stale one is dimmed
 /// and says how old it is. The sidebar is laid out at full width and clipped, so the rail
 /// has its own compact copy in the icon column. Opens the Dashboard. Hidden while no agent
-/// is shown.
+/// is shown. While a meter reads "not known yet", the expanded sidebar shows a small Refresh
+/// beneath the meters (`UsageRefreshButton`), from a host that serves it; the meters' context
+/// menu has Refresh Usage too. Usage is read only on those clicks.
 struct SidebarUsageMeter: View {
     let model: AppModel
     let isExpanded: Bool
@@ -13,27 +15,42 @@ struct SidebarUsageMeter: View {
     var body: some View {
         let meters = model.dashboard.sidebar
         if !meters.isEmpty {
-            Button(action: open) {
-                ZStack(alignment: .leading) {
-                    VStack(alignment: .leading, spacing: Metrics.sm) {
-                        ForEach(meters) { full($0) }
-                    }
-                    .padding(.horizontal, Metrics.md)
-                    .opacity(isExpanded ? 1 : 0)
-                    VStack(spacing: Metrics.sm) {
-                        ForEach(meters) { rail($0) }
-                    }
-                    .frame(width: Metrics.sidebarRailItem)
-                    .opacity(isExpanded ? 0 : 1)
+            VStack(alignment: .leading, spacing: Metrics.xs) {
+                meterButton(meters)
+                if offersRefresh {
+                    UsageRefreshButton(model: model)
+                        .padding(.horizontal, Metrics.md)
                 }
-                .padding(.vertical, Metrics.xs)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .contextMenu(menuItems: menu)
-            .help(meters.map { "\($0.title): \($0.value), \($0.caption)" }.joined(separator: "\n"))
             .padding(.bottom, Metrics.sm)
         }
+    }
+
+    /// A meter reads "not known yet" in the expanded sidebar, and the host reads usage on request.
+    var offersRefresh: Bool {
+        isExpanded && model.offersUsageRefresh && model.dashboard.sidebar.contains { $0.fraction == nil }
+    }
+
+    private func meterButton(_ meters: [MeterModel]) -> some View {
+        Button(action: open) {
+            ZStack(alignment: .leading) {
+                VStack(alignment: .leading, spacing: Metrics.sm) {
+                    ForEach(meters) { full($0) }
+                }
+                .padding(.horizontal, Metrics.md)
+                .opacity(isExpanded ? 1 : 0)
+                VStack(spacing: Metrics.sm) {
+                    ForEach(meters) { rail($0) }
+                }
+                .frame(width: Metrics.sidebarRailItem)
+                .opacity(isExpanded ? 0 : 1)
+            }
+            .padding(.vertical, Metrics.xs)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu(menuItems: menu)
+        .help(meters.map { "\($0.title): \($0.value), \($0.caption)" }.joined(separator: "\n"))
     }
 
     private func full(_ meter: MeterModel) -> some View {

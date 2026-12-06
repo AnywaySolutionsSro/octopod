@@ -62,6 +62,7 @@ extension HostEngine {
         let kept = AgentLimits(
             windows: windows, rejected: reported.rejected, usingOverage: reported.usingOverage, observedAt: reported.observedAt)
         limits[agent] = kept
+        saveUsage()
         if agent == .claude { announceSubscriptionUsage(Self.subscriptionUsage(kept)) }
         announceAgentUsage()
     }
@@ -83,7 +84,7 @@ extension HostEngine {
 
     /// `agent`'s sign-in changed (signed out, signed in again, or maybe another account): what
     /// is held of its windows may be another account's, so it is dropped with its early resets,
-    /// and readers hear the agent has none. An older client keeps Claude's last
+    /// also from the kept file (`HostEngine+UsageMemory`), and readers hear the agent has none. An older client keeps Claude's last
     /// `HostEvent.usage`, which has no form for "none".
     func forgetUsage(of agent: AgentKind) {
         usageState.generations[agent] = usageGeneration(agent) + 1
@@ -92,6 +93,7 @@ extension HostEngine {
         usageState.probedWindows = usageState.probedWindows.filter { $0.key.agent != agent }
         usageState.earlyResets = usageState.earlyResets.filter { $0.key.agent != agent }
         if agent == .claude { usage = nil }
+        saveUsage()
         log("host: \(agent.rawValue)'s sign-in changed; its usage is no longer known")
         announceAgentUsage()
     }
