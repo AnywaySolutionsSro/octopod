@@ -452,6 +452,45 @@ every screen), the window's moves and resizes, the private files, a whole run ag
 pretend app (`BenchmarkRunTests`, every early stop included), and the app's side through
 `ShellRig` (`ShellBenchmarkAppTests`: nothing saved, the probe on only for the run).
 
+## The Studio loop: scripts/studio-loop.sh
+
+`scripts/studio-loop.sh` measures transitions, animations and resizing on the Studio itself
+(PERF2), with `--octopod-benchmark transitions --benchmark-fixture` (docs/technical/
+client-structured-sessions.md, "The transitions benchmark and its fixture"). It never touches
+the owner's Octopod: not `/Applications/Octopod.app`, not its process, its data folder, its
+settings or its tmux server.
+
+1. Builds `build/Octopod.app` with `scripts/build-app.sh` and `MC_SKIP_CHECK=1`. `--quick`
+   builds only the app's binary (`swift build -c release --product Octopod`) and swaps it
+   into the last copy, fixing its rpath; `--no-build` runs the last copy again.
+2. Copies it to `.build/studio-loop/OctopodBench.app` with its own bundle id
+   (`app.missioncontrol.MissionControl.benchmark`) and name (Octopod Bench), and signs it
+   ad hoc again. macOS then keeps the copy's window state and settings apart from the app's.
+3. Starts the copy's executable as a plain process (`-ApplePersistenceIgnoreState YES`), so
+   the script knows its pid, with the result going to `.build/studio-loop/`
+   (`--benchmark-out`). The fixture run starts no role: no host, no connection, no tmux. It
+   follows `status-<tag>.txt`; `--sample` (or `--sample-phase PHASE`) takes a 4 s `sample`
+   of that pid in the phase. A sample pauses the process, so a sampled phase's frames are
+   not comparable: measure and sample in separate runs.
+4. On every way out (`trap`) it ends only that pid if it still runs (`SIGTERM`, then
+   `SIGKILL` after 10 s), and removes the copy's settings (`defaults delete` of its bundle id
+   and of `app.missioncontrol.octopod-benchmark`) and saved window state.
+5. Prints each phase (`scripts/studio-loop-report.py`): frame p50, p95, longest and over
+   budget at the display's own rate, CPU in % of one core and per transition, idle CPU after
+   it, and resident, peak and footprint memory; and the leak check's footprint before and
+   after. It passes or fails against the targets: frames over budget under 5%, CPU while
+   transitions run under 25%, idle CPU after them under 2%, footprint growth over the leak
+   check under 8 MB. A result with an `error` fails (exit status 2).
+
+Options: `--scenario transitions|scroll`, `--seconds N` (the scroll, 10), `--repeats N` (6),
+`--leak-cycles N` (50). The run's own meters cost about 1% CPU at idle (a 100 Hz display
+link and a run-loop observer on the main thread), so an idle reading of about 1% is the
+floor. `scripts/check.sh` runs `studio-loop-report.py --self-test`. The tests of the
+scenario are in `Tests/MCUITests/Benchmark/BenchmarkTransitionsTests.swift` (options, the
+fixture and its stand-in host, the isolated environment, the memory reading, the quiet tail,
+and whole runs against the pretend app) and `ShellBenchmarkAppTests` (the new transitions
+save nothing; a fixture launch starts no role and answers from the fixture).
+
 ## Soak and terminal parity
 
 Spec §7a row 10: a session that runs for hours with thousands of rows does not slow down and does not grow without bound.

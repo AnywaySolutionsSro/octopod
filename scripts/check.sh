@@ -124,6 +124,7 @@ python3 -I scripts/fake-agent.py --self-test
 # The reader of the test log that tells snapshot drift from a real failure.
 python3 -I scripts/snapshot-drift.py --self-test
 python3 -I scripts/open-tests.py --self-test
+python3 -I scripts/studio-loop-report.py --self-test
 # This script, stopped while its tests run, leaves nothing behind (never from inside itself).
 [[ -n "${MC_CHECK_COVERAGE:-}" ]] || scripts/check-selftest.sh
 

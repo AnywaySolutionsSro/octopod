@@ -34,6 +34,22 @@ struct BenchmarkRunTests {
             if locksDuringList { waitingFor = "the app to be unlocked" }
         }
         func toggleSidebarPin() { pinToggles += 1 }
+        var inspectorToggles = 0
+        var supervisorToggles = 0
+        var projectPaths = ["/p/one", "/p/two"]
+        var projectsOpened: [String] = []
+        var tabs: [Int] = []
+        var windowRequests = 0
+        /// The window shows only once asked for (a fixture launch).
+        var hiddenWindow: NSWindow?
+        func toggleInspector() { inspectorToggles += 1 }
+        func toggleSupervisorPanel() { supervisorToggles += 1 }
+        func openProject(_ path: String) { projectsOpened.append(path) }
+        func showProjectTab(_ index: Int) { tabs.append(index) }
+        func showWindow() {
+            windowRequests += 1
+            if let hiddenWindow { window = hiddenWindow }
+        }
 
         func runDiagnostics(_ on: Bool, onSecond: (@MainActor (RenderProbe) -> Void)?) {
             diagnostics.append(on)
@@ -73,13 +89,13 @@ struct BenchmarkRunTests {
 
     static func run(
         _ app: FakeApp, options: Result<BenchmarkOptions, BenchmarkOptionsError> = .success(BenchmarkOptions(seconds: 5)),
-        folder: URL
+        folder: URL, memory: @escaping () -> BenchmarkMemory = ProcessMemory.sample
     ) async -> BenchmarkResult {
         let time = Time()
         time.app = app
         let output = BenchmarkOutput(directory: folder, tag: "t", date: Date(timeIntervalSince1970: 0)) { _ in }
         let run = BenchmarkRun(
-            options: options, app: app, output: output, timing: fast(), now: { time.now }, cpu: { time.cpu },
+            options: options, app: app, output: output, timing: fast(), now: { time.now }, cpu: { time.cpu }, memory: memory,
             sleep: { await time.sleep($0) }, deliver: BenchmarkWindowTests.scrollByHand)
         return await run.run()
     }

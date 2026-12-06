@@ -88,6 +88,7 @@ struct ShellBenchmarkAppTests {
         let view = NSScrollView(frame: CGRect(x: 0, y: 0, width: 50, height: 50))
         launch.deliver(view, try #require(ScrollDriver.event(pixels: 3, at: .zero)))
         #expect(view.contentView.bounds.origin == .zero)
+        #expect(launch.memory().footprintMB > 0, "the run reads this process's memory")
         shell.lock.activate()
         #expect(app.waitingFor == "the app to be unlocked", "never measured behind the lock")
         await shell.shutdown()
@@ -124,5 +125,70 @@ struct ShellBenchmarkAppTests {
         #expect(shell.diagnostics.isOn && !shell.diagnostics.writesLog, "a run's probe never writes the log, even with the setting on")
         app.runDiagnostics(false, onSecond: nil)
         #expect(shell.diagnostics.writesLog)
+    }
+
+    /// PERF2: the inspector and the Supervisor panel move without saving either choice; the
+    /// project page and its tabs open as by hand; asking for the window goes to the shell.
+    @Test func theNewTransitionsSaveNothing() throws {
+        let rig = try ShellRig()
+        let shell = AppShell(environment: rig.environment())
+        let app = ShellBenchmarkApp(launch: Self.launch(.success(BenchmarkOptions()), folder: rig.root.base) {}, shell: shell)
+        let model = shell.model
+        let before = model.sessionInspector.state
+        app.toggleInspector()
+        #expect(model.sessionInspector.state == before, "no session shown")
+        model.apply(.connected)
+        model.apply(.event(seq: 1, .snapshot(sessions: [Self.session("s", cost: nil)], pending: [])))
+        app.open(session: "s")
+        #expect(model.canToggleInspector)
+        model.sessionResized(to: SessionWidthClass(width: 2_000, windowWidth: 3_000))
+        let shown = model.sessionInspector.state.isShown
+        app.toggleInspector()
+        #expect(model.sessionInspector.state.isShown != shown)
+        model.sessionResized(to: SessionWidthClass(width: 300, windowWidth: 400))
+        app.toggleInspector()
+        #expect(model.sessionInspector.state.isOverlaid)
+        #expect(rig.scratch.defaults.dictionaryRepresentation().keys.allSatisfy { !$0.contains("nspector") }, "nothing saved")
+        app.toggleSupervisorPanel()
+        #expect(model.supervisorPanel.isOpen && !model.supervisorPanel.isFocused)
+        app.toggleSupervisorPanel()
+        #expect(!model.supervisorPanel.isOpen)
+        #expect(rig.scratch.defaults.object(forKey: SupervisorPanelMemory.openKey) == nil, "nothing saved")
+        model.apply(.projects([ProjectInfo(name: "p", path: "/nonexistent/p")]))
+        #expect(app.projectPaths == ["/nonexistent/p"])
+        app.openProject("/nonexistent/p")
+        #expect(model.selection.projectPath == "/nonexistent/p")
+        app.showProjectTab(ProjectTab.allCases.count + 1)
+        #expect(model.projectPage?.tab == .sessions, "wraps round")
+        var opened = 0
+        shell.windowOpener = { opened += 1 }
+        app.showWindow()
+        #expect(opened == 1)
+    }
+
+    /// PERF2: a fixture launch starts no role. The shell runs as the Studio with the fixture's
+    /// stand-in host: connected, with its projects and sessions, and a conversation that loads
+    /// when opened. The result goes to the folder the options name.
+    @Test(.timeLimit(.minutes(15))) func aFixtureLaunchStartsNoRole() async throws {
+        let rig = try ShellRig()
+        let folder = rig.root.base.appendingPathComponent("studio-loop")
+        var options = BenchmarkOptions(scenario: .transitions, tag: "fixture")
+        options.fixture = true
+        options.outputDirectory = folder
+        var environment = rig.environment()
+        environment.benchmark = Self.launch(.success(options), folder: rig.root.base.appendingPathComponent("unused")) {}
+        let shell = AppShell(environment: environment)
+        #expect(shell.benchmarkUsesFixture)
+        #expect(shell.role == .both && shell.coordinator == nil && shell.benchmarkFixture != nil)
+        let model = shell.model
+        #expect(model.connection == .connected && model.sessions.count == BenchmarkFixture.lengths.count)
+        #expect(model.projects.count == BenchmarkFixture.projectPaths.count)
+        model.openLiveView(sessionId: "bench-2")
+        #expect(await eventually { model.timelines["bench-2"]?.state == .ready })
+        let result = try #require(await shell.benchmarkRun?.value)
+        #expect(result.error == "no window" && result.fixture)
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("result-fixture.json").path))
+        #expect(!FileManager.default.fileExists(atPath: rig.root.base.appendingPathComponent("unused").path))
+        await shell.shutdown()
     }
 }
