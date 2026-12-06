@@ -20,6 +20,9 @@ public enum BypassBlock: Equatable, Sendable {
     case checking
     /// Codex does not trust the folder.
     case untrusted
+    /// The folder is not a Git repository: Codex records no trust there, so there is no
+    /// **Trust this folder in Codex** (CDX2).
+    case notRepository
     /// The trust could not be read; the text says why.
     case unreadable(String)
     /// The session would run in its own new worktree: a folder Codex does not trust yet.
@@ -58,7 +61,7 @@ extension AppModel {
         guard let entry = folderTrust[path], !entry.isReading else { return .checking }
         switch entry.trust?.state {
         case .trusted?: return nil
-        case .untrusted?: return .untrusted
+        case .untrusted?: return entry.trust?.notRepository == true ? .notRepository : .untrusted
         case .unknown?, nil: return .unreadable(entry.failure ?? Self.trustUnknownText)
         }
     }

@@ -382,7 +382,7 @@ extension CodexSession {
             }
         case "config/read" where thread.isEmpty && !state.configWasRead:
             restoring.configWasRead = true
-            restoring.trustRecorded = CodexTrust.recordsTrust(cwd: cwd, configRead: value)
+            restoring.trustRecorded = CodexTrust.judge(trustScope, configRead: value).trusts
         case _ where Self.threadLoadMethods.contains(method) && thread.isEmpty && state.greeted && state.subscribed:
             restoring.refusal = loadJournaledThread(value, trustRecorded: state.trustRecorded)
         default:

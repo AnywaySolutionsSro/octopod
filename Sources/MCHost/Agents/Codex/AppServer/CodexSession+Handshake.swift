@@ -7,8 +7,9 @@ import MCProtocol
 ///    checked by `start()` before the process is spawned;
 /// 2. `initialize`: the supported Codex minor, then `initialized`;
 /// 3. `account/read`: the ChatGPT subscription;
-/// 4. `config/read`, only when the spec says the folder is trusted: Codex's config must hold
-///    a `trusted` entry for the folder itself;
+/// 4. `config/read`, only when the spec says the folder is trusted: the user's Codex config
+///    must hold a `trusted` entry for the folder itself or its repository's root
+///    (`CodexTrust.judge` with the spec's `trustScope`);
 /// 5. `thread/start` or `thread/resume`, with the policy of the mode and of that trust. Its
 ///    reply is checked, and `ready` emitted, when the line is read (`threadLoaded`);
 /// 6. the optional reads: `account/rateLimits/read`, `model/list`,
@@ -119,13 +120,16 @@ extension CodexSession {
     }
 
     /// True only when the launch spec says the folder is trusted and Codex's own record says
-    /// so too: `config/read` must hold a `trusted` entry for this very folder
-    /// (`CodexTrust.recordsTrust`). The read can only narrow: a spec that says "untrusted" is
+    /// so too: `config/read` must hold a `trusted` entry for this folder or its
+    /// repository's root in the user's own layer (`CodexTrust.judge`). The read can only narrow: a spec that says "untrusted" is
     /// not asked about, and a refused or unreadable answer is "untrusted".
     private func folderIsTrusted() async throws(AgentFailure) -> Bool {
         guard spec.folderTrusted else { return false }
         switch await call(.configRead(cwd: cwd)) {
-        case .result(let value): return CodexTrust.recordsTrust(cwd: cwd, configRead: value)
+        case .result(let value):
+            let finding = CodexTrust.judge(trustScope, configRead: value)
+            note("folder trust: \(finding.rawValue)")
+            return finding.trusts
         case .error: return false
         case .failed(let failure): throw failure
         }

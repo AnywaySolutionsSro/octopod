@@ -32,7 +32,7 @@ import Testing
         let transport = ScriptedTransport(AgentScript(steps: steps), startFailure: startFailure, recordsIssues: false)
         let result = record
             ? (await CodexTrustProbe.record(transport: transport, cwd: cwd)).map(\.trusted)
-            : await CodexTrustProbe.read(transport: transport, cwd: cwd)
+            : (await CodexTrustProbe.read(transport: transport, cwd: cwd)).map(\.trusts)
         return (result, transport)
     }
 
@@ -105,7 +105,7 @@ import Testing
             + Self.threadStarted + [S.expect("config/read"), S.reply(after)]
         let transport = ScriptedTransport(AgentScript(steps: steps), recordsIssues: false)
         let recording = try await CodexTrustProbe.record(transport: transport, cwd: Self.cwd).get()
-        #expect(recording == TrustRecording(trusted: true, otherFolders: ["/flipped", "/work"]))
+        #expect(recording == TrustRecording(finding: .folder, otherFolders: ["/flipped", "/work"]))
         // Many: capped, and cleaned for display.
         let many = Dictionary(uniqueKeysWithValues: (0..<20).map { ("/r\($0)\u{7}", JSONValue.object(["trust_level": "trusted"])) })
         let others = CodexTrustProbe.otherFolders(Self.cwd, before: [:], after: ["config": ["projects": .object(many)]])
@@ -125,6 +125,52 @@ import Testing
             + Self.threadStarted + [S.expect("config/read"), S.reply(Self.trustRead("untrusted"))]
         let (result, _) = await Self.run(steps, record: true)
         #expect(try result.get() == false)
+    }
+
+    /// CDX2: a folder whose repository Codex already trusts is not loaded: Codex would write
+    /// nothing, and the folder is trusted as it is.
+    @Test func aFolderTrustedThroughItsRepositoryIsNotLoaded() async throws {
+        let scope = CodexTrust.Scope(folder: Self.cwd, repository: "/work")
+        let steps = Self.greeting + Self.subscription + [S.expect("config/read"), S.reply(CodexHarness.trustRead(["/work": "trusted"]))]
+        let transport = ScriptedTransport(AgentScript(steps: steps), recordsIssues: false)
+        let recording = try await CodexTrustProbe.record(transport: transport, cwd: Self.cwd, scope: scope).get()
+        #expect(recording == TrustRecording(finding: .repository, otherFolders: [], already: true))
+        #expect(!transport.written.contains { $0["method"] == "thread/start" })
+        let read = ScriptedTransport(
+            AgentScript(steps: Self.greeting + [S.expect("config/read"), S.reply(CodexHarness.trustRead(["/work": "trusted"]))]),
+            recordsIssues: false)
+        #expect(try await CodexTrustProbe.read(transport: read, cwd: Self.cwd, scope: scope).get() == .repository)
+    }
+
+    /// Something a writable load would not change (a project layer's say, a veto) is answered
+    /// without loading the folder.
+    @Test func aFindingALoadWouldNotChangeIsAnsweredWithoutALoad() async throws {
+        for (answer, finding) in [
+            (CodexHarness.trustRead([Self.cwd: "trusted"], layer: "project"), CodexTrust.Finding.notUserLayer),
+            (Self.trustRead("untrusted"), .vetoed), (["config": [:]], .unreadable),
+        ] as [(JSONValue, CodexTrust.Finding)] {
+            let steps = Self.greeting + Self.subscription + [S.expect("config/read"), S.reply(answer)]
+            let transport = ScriptedTransport(AgentScript(steps: steps), recordsIssues: false)
+            let recording = try await CodexTrustProbe.record(transport: transport, cwd: Self.cwd).get()
+            #expect(recording == TrustRecording(finding: finding, otherFolders: []))
+            #expect(!transport.written.contains { $0["method"] == "thread/start" })
+        }
+    }
+
+    /// Codex may write its config just after it answers `thread/start`: the trust is read
+    /// again, `recordPause` apart, before it counts as not recorded.
+    @Test func aTrustWrittenLateIsReadAgain() async throws {
+        let late = Self.greeting + Self.subscription + [S.expect("config/read"), S.reply(Self.trustRead(nil))] + Self.threadStarted
+            + [S.expect("config/read"), S.reply(Self.trustRead(nil)), S.expect("config/read"), S.reply(Self.trustRead("trusted"))]
+        let transport = ScriptedTransport(AgentScript(steps: late), recordsIssues: false)
+        let recording = try await CodexTrustProbe.record(transport: transport, cwd: Self.cwd, pause: Self.elapsed).get()
+        #expect(recording.trusted && !recording.already)
+        let never = Self.greeting + Self.subscription + [S.expect("config/read"), S.reply(Self.trustRead(nil))] + Self.threadStarted
+            + Array(repeating: [S.expect("config/read"), S.reply(Self.trustRead(nil))], count: CodexTrustProbe.recordReads).flatMap { $0 }
+        let stuck = ScriptedTransport(AgentScript(steps: never), recordsIssues: false)
+        let unrecorded = try await CodexTrustProbe.record(transport: stuck, cwd: Self.cwd, pause: Self.elapsed).get()
+        #expect(unrecorded == TrustRecording(finding: .notRecorded, otherFolders: []))
+        #expect(stuck.written.filter { $0["method"] == "config/read" }.count == 1 + CodexTrustProbe.recordReads)
     }
 
     @Test func recordingNeedsTheSubscriptionAndStopsBeforeAThreadOtherwise() async {

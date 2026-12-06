@@ -388,6 +388,7 @@ extension HostEngine {
         guard let record = stored else { throw .refused(Self.sessionEndedCode) }
         let directory = record.workingDirectory
         guard directory.hasPrefix("/") else { throw .launchFailed("working directory") }
+        let trustScope = session.agent == .codex ? await codexTrustScope(of: directory) : nil
         return AgentLaunchSpec(
             sessionId: session.id, agent: session.agent, executable: URL(fileURLWithPath: executable),
             workingDirectory: URL(fileURLWithPath: directory), conversation: conversation, mode: session.permissionMode,
@@ -395,7 +396,7 @@ extension HostEngine {
             folderTrusted: true,
             environment: withOpener(AgentEnvironment.scrubbed(agentEnvironment(), path: await cleanedSessionPath()), for: session.id),
             gitRoot: Self.gitRoot(of: session.projectPath), lastAppliedPolicy: storedPolicy(of: session.id),
-            uploadFolder: uploadFolder(of: session.id))
+            uploadFolder: uploadFolder(of: session.id), trustScope: trustScope)
     }
 
     /// Why the registry refused a driver, as the launch's refusal.

@@ -37,6 +37,15 @@ struct FolderTrustSnapshotTests {
         assertAppearances(of: NewSessionSheet(model: model), size: Self.sheet, named: "trust-untrusted")
     }
 
+    @Test func folderOutsideGit() {
+        let model = model()
+        composing(model)
+        model.apply(.folderTrust(FolderTrust(
+            agent: .codex, projectPath: FolderTrustClientTests.path, shownPath: "~/code/atelier", state: .untrusted,
+            failure: "x", notRepository: true)))
+        assertAppearances(of: NewSessionSheet(model: model), size: Self.sheet, named: "trust-not-repository")
+    }
+
     @Test func trustConfirmation() {
         let model = model()
         composing(model)

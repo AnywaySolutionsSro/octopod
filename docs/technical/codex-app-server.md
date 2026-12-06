@@ -402,16 +402,37 @@ readings:
   text as the caller read it: at most 1 MiB, a line scan for `[projects."<path>"]` tables
   (the form Codex writes), nothing inside a multi-line string, and any other spelling is
   not recognised. Nothing in `Sources/` calls these two yet.
-- `CodexTrust.recordsTrust(cwd:configRead:)` is what the session uses. It reads a
-  `config/read` result with its layers, and is true only when all of these hold:
-  - the folder is a plain absolute path, written without a trailing slash;
-  - a layer of type `user` (the user's own `config.toml`) that is not disabled has a
-    `projects` entry whose key is byte-equal to the folder and says `trusted`. A project's
-    `.codex/config.toml`, session flags and every other layer never count, so a repository
-    cannot declare itself trusted;
-  - the merged `config.projects` has the same entry, so no layer overrides it;
-  - no other spelling of the folder (`/a/`, `//a`), in the merged table or a user layer,
-    says anything else. Another spelling can only veto.
+- `CodexTrust.judge(_:configRead:)` (`CodexTrust+Scope.swift`, CDX2) is what the session
+  and the probe use; `recordsTrust(cwd:root:configRead:)` is true when it finds `folder` or
+  `repository`. It reads a `config/read` result with its layers for a `CodexTrust.Scope`:
+  the folder's real path, and the root of its Git repository as Codex resolves it (see
+  below). In order:
+  - the folder must be a plain absolute path, written without a trailing slash, else
+    `unaskable`; a root that is not one is left out;
+  - no `config` object or no `layers` list is `unreadable`;
+  - an entry for the folder or the root, in any spelling (`/a/`, `//a`), in the merged table
+    or a user layer, that says anything but `trusted` is `vetoed`;
+  - the folder is trusted (`folder`) when a user layer that is not disabled has a `projects`
+    entry whose key is byte-equal to the folder and says `trusted`, and the merged
+    `config.projects` says the same. Else the same test for the root gives `repository`.
+    A user layer is one whose `name` is `{"type": "user", …}` (`ConfigLayerSource`) or the
+    bare string `"user"`;
+  - a `trusted` entry only in the user layer is `overridden`; only in another layer (a
+    project's `.codex/config.toml`, session flags) is `notUserLayer`, so a repository cannot
+    declare itself trusted; none at all is `notRecorded`.
+
+Codex looks a folder's trust up by two keys: the folder itself, then the root of its Git
+repository, which it resolves to the main checkout (so a linked worktree inherits the main
+repository's trust). A writable load in a folder Codex already trusts that way writes
+nothing. `HostEngine.gitFacts(of:)` (`HostEngine+FolderTrust.swift`) finds the root with the
+hardened git: `rev-parse --path-format=absolute --show-toplevel --absolute-git-dir
+--git-common-dir` in the folder, and `CodexTrust.repositoryRoot(gitOutput:)` takes the folder
+that holds the common `.git` directory: the top level of a plain checkout, the main checkout
+of a linked worktree (`<root>/.git/worktrees/<name>`). A submodule, a separate git dir or a
+bare repository has no root, so such a folder is judged by its own entry alone. The root is
+used as its real path (`realpath`). `HostEngine.codexTrustScope(of:)` builds the scope; the
+engine puts it in `AgentLaunchSpec.trustScope` for every Codex launch, and
+`CodexSession.trustScope` falls back to the working directory alone when it is nil.
 
 `level` is not a gate for a writable load: it does not look at which layer an entry came
 from. In `level`, a path must be absolute without `.` or `..` parts, paths are compared as
@@ -426,16 +447,21 @@ does, as it does when a terminal user answers its trust question. `CodexTrustPro
 (`Sources/MCHost/Agents/Codex/AppServer/CodexTrustProbe.swift`) runs on a short-lived
 `codex app-server` started by `HostEngine+FolderTrust.swift`:
 
-- `read(transport:cwd:)`: `initialize` (the supported minor), `initialized`,
-  `config/read {cwd, includeLayers: true}`, judged by `CodexTrust.recordsTrust`. Nothing is
+- `read(transport:cwd:scope:)`: `initialize` (the supported minor), `initialized`,
+  `config/read {cwd, includeLayers: true}`, judged by `CodexTrust.judge`. Nothing is
   written.
-- `record(transport:cwd:)`: the same greeting, `account/read` (the ChatGPT subscription, or
-  `notSubscription`), `config/read`; a folder already trusted is left alone. Otherwise one
+- `record(transport:cwd:scope:)`: the same greeting, `account/read` (the ChatGPT
+  subscription, or `notSubscription`), `config/read`. Only a `notRecorded` finding goes on:
+  a folder already trusted (also through its repository, `TrustRecording.already`) is left
+  alone, and a veto, a project layer's say or an unreadable reply is answered as it is,
+  since a load would not change it. Otherwise one
   `thread/start {cwd, sandbox: "workspace-write", approvalPolicy: "on-request",
   config: {"features.hooks": false}}`: Codex writes `[projects."<folder>"] trust_level =
   "trusted"` while it loads that thread (probes.md, case (b)). No `turn/start` is sent, and a
   thread with no turns is never saved (probes.md, "Zero-turn thread"), so nothing shows in
-  the Resume list. A last `config/read` says whether Codex recorded it.
+  the Resume list. `config/read` then says whether Codex recorded it. It is asked up to
+  `CodexTrustProbe.recordReads` (3) times, `recordPause` (0.5 s) apart, while it finds
+  `notRecorded`, in case Codex writes just after it answers.
 
 `record` reads the merged `projects` table before the thread load and after it, and returns
 every other key whose entry appeared or changed (`TrustRecording.otherFolders`, at most 8,
@@ -443,8 +469,20 @@ cleaned); the host reports them in the answer's `failure`. The thread load makes
 the folder's own settings, so MCP servers in the user's or the project's
 `.codex/config.toml` may start for it. The repository has no evidence that a per-thread
 `config` override of `mcp_servers` is accepted, so none is sent; live check 2.18 records
-what starts. The host asks only for a folder that is its own real path and either outside
-Git or its repository's top level (`HostEngine.recordingRefusal`).
+what starts. The host asks only for a folder that is its own real path and its repository's
+top level (`HostEngine.recordingRefusal`). A folder outside Git is refused with
+`HostEngine.trustNotRepository`: Codex records no trust for it (a workspace-write load there
+wrote nothing in the field; live check 2.21). A read of such a folder that finds no entry
+answers `untrusted` with `FolderTrust.notRepository = true`, and New session offers no
+**Trust** there. An entry the user wrote for such a folder still counts.
+
+The host log names the finding of every Trust: "already trusted (repository)", "recorded
+(folder)", "not recorded (notRecorded)" and so on. The answer's `failure` says why in the
+user's words (`HostEngine.findingText`): `trustVetoed`, `trustNotUserLayer`,
+`trustOverridden`, `trustUnconfirmed`, or `trustNotRecorded`.
+
+`thread/start`'s reply is not read as a sign of trust: it echoes the sandbox asked for, also
+in a folder Codex does not trust (probes.md, case (b)).
 
 The repository's schema notes list no direct config-write request that Octopod may use:
 `config/value/write` and `config/batchWrite` write the user's global Codex state and are
@@ -456,18 +494,17 @@ sent. Lines and time are bounded as for the usage probe (`UsageProbeRun`, `Usage
 A session treats its folder as trusted only when both hold:
 
 1. `AgentLaunchSpec.folderTrusted` is true, and
-2. `config/read` answers and `recordsTrust` is true for the working directory.
+2. `config/read` answers and `CodexTrust.judge` finds `folder` or `repository` for the
+   spec's `trustScope`. The finding goes to the session's note ("folder trust: …").
 
 The read can only narrow. A spec that says "untrusted" is not asked about. When the spec
 says "trusted" and Codex does not confirm it, the session runs untrusted and emits
 `notice(.warning("codex-folder-untrusted"))`.
 
-The session's rule is narrower than the design's "or a parent" on purpose. Codex looks the
-folder itself up first, so the folder's own entry is enough whatever else Codex accepts.
-Which parents Codex accepts is its own rule (it resolves the Git repository's root), and a
-wrong guess would load a writable thread where Codex then records the trust. The cost: a
-session in a subfolder or a worktree of a trusted repository runs untrusted until the
-folder has its own entry.
+The session's rule is narrower than the design's "or a parent" on purpose: it accepts the
+two keys Codex looks up (the folder, the repository's root) and no other parent, so it never
+loads a thread writable where Codex would then record the trust itself. A subfolder or a
+linked worktree of a trusted repository is trusted through the root.
 
 An untrusted session:
 
@@ -644,7 +681,7 @@ and in order:
 - `account/read`, after it: the ChatGPT subscription, or `apiKeyInUse`. No account emits
   `notice(.authRequired)` and fails with `handshakeFailed("not signed in")`.
 - `config/read`, the first one answered before the thread's reply: whether Codex records the
-  folder as trusted (`CodexTrust.recordsTrust`, so only the user's own layer counts). A later
+  folder as trusted (`CodexTrust.judge` with the spec's `trustScope`, so only the user's own layer counts). A later
   `config/read` changes nothing.
 - `thread/start` or `thread/resume`, after the first two: `threadLoaded` judges it. The folder
   is trusted only when the launch spec says so **and** the journaled `config/read` recorded

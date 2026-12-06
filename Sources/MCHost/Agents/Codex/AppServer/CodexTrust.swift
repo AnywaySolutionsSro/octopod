@@ -13,11 +13,9 @@ import MCProtocol
 /// - `level` is the design's rule: the nearest entry for the folder or one of its parents.
 ///   It is for showing and for a first guess. It is **not** a gate for a writable load: it
 ///   does not look at which config layer an entry came from.
-/// - `recordsTrust` is what a session loads a thread writable by: an entry for the folder
-///   itself, byte for byte, in the user's own config layer. Codex looks the folder itself
-///   up first, so such an entry is enough whatever else Codex also accepts. Whether a
-///   parent's entry is enough is Codex's own rule (it resolves the Git repository's root),
-///   which this code does not repeat.
+/// - `recordsTrust` (`judge`, CodexTrust+Scope.swift) is what a session loads a thread
+///   writable by: an entry for the folder itself, else for the root of its Git repository
+///   (the two keys Codex looks up), byte for byte, in the user's own config layer.
 public enum CodexTrust {
     public enum Level: Sendable, Equatable {
         case trusted, untrusted
@@ -64,30 +62,12 @@ public enum CodexTrust {
     }
 
     /// True when the `config/read` result (read with its layers) shows that the user's own
-    /// config records this very folder as trusted. All of these must hold:
-    /// - `cwd` is a plain absolute path, written the way `normalized` writes it;
-    /// - a layer of type `user` (the user's `config.toml`) that is not disabled has a
-    ///   `projects` entry whose key is byte-equal to `cwd` and says `trusted`. A project's own
-    ///   `.codex/config.toml`, a session flag or any other layer never counts: a repository
-    ///   must not be able to declare itself trusted;
-    /// - the merged `config.projects` has that same entry, so no layer overrides it;
-    /// - no other spelling of the folder (`/a/`, `//a`), in the merged table or in a user
-    ///   layer, says anything but `trusted`. Other spellings can only veto.
-    static func recordsTrust(cwd: String, configRead: JSONValue) -> Bool {
-        guard normalized(cwd) == cwd, case .object(let merged)? = configRead["config"]?["projects"],
-              let layers = WireField.array(configRead, "layers")
-        else { return false }
-        let userTables = layers.compactMap { layer -> [String: JSONValue]? in
-            guard WireField.string(layer["name"], "type") == userLayer, WireField.value(layer, "disabledReason") == nil,
-                  case .object(let projects)? = layer["config"]?["projects"]
-            else { return nil }
-            return projects
-        }
-        let says: ([String: JSONValue]) -> Bool = { WireField.string($0[cwd], trustKey) == trustedValue }
-        let vetoes: ([String: JSONValue]) -> Bool = { table in
-            table.contains { normalized($0.key) == cwd && WireField.string($0.value, trustKey) != trustedValue }
-        }
-        return says(merged) && userTables.contains(where: says) && !vetoes(merged) && !userTables.contains(where: vetoes)
+    /// config trusts `cwd` the way Codex looks it up: an entry for the folder itself, or for
+    /// the root of its Git repository (`root`, as `repositoryRoot` finds it). The rules are
+    /// `judge`'s: only a user layer counts, so a repository can never declare itself trusted;
+    /// an entry for either key that says anything else vetoes; the merged table must agree.
+    static func recordsTrust(cwd: String, root: String? = nil, configRead: JSONValue) -> Bool {
+        judge(Scope(folder: cwd, repository: root), configRead: configRead).trusts
     }
 
     /// The nearest entry for `cwd` or a parent decides; several spellings of that nearest

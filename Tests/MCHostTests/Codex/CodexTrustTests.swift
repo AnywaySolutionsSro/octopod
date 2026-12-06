@@ -216,10 +216,11 @@ import Testing
         let table: JSONValue = ["/a": ["trust_level": "trusted"]]
         let layer: JSONValue = ["name": ["type": "user"], "config": ["projects": table], "disabledReason": .null]
         #expect(CodexTrust.recordsTrust(cwd: "/a", configRead: ["config": ["projects": table], "layers": [layer]]))
+        // A layer named by the bare string `user` is the user's own config too.
+        #expect(CodexTrust.recordsTrust(cwd: "/a", configRead: ["config": ["projects": table], "layers": [["name": "user", "config": ["projects": table]]]]))
         let unreadable: [JSONValue] = [
             ["config": ["projects": table]], ["config": ["projects": table], "layers": .null], ["config": ["projects": table], "layers": "user"],
             ["layers": [layer]], ["config": ["projects": .null], "layers": [layer]], .null, [:],
-            ["config": ["projects": table], "layers": [["name": "user", "config": ["projects": table]]]],
             ["config": ["projects": table], "layers": [["name": ["type": "user"], "config": ["projects": "all"]]]],
             ["config": ["projects": table], "layers": [["name": ["type": "user"], "config": ["projects": table], "disabledReason": "untrusted"]]],
             ["config": ["projects": table], "layers": [["name": ["type": "user"], "config": ["projects": ["/a": "trusted"]]]]],

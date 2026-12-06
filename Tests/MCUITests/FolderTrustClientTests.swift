@@ -85,6 +85,20 @@ struct FolderTrustClientTests {
         }
     }
 
+    /// CDX2: outside Git, Codex records no trust: no Trust action, the Rules engine instead.
+    @Test func aFolderOutsideGitOffersOnlyTheRulesEngine() {
+        let model = model()
+        composing(model)
+        model.apply(.folderTrust(FolderTrust(
+            agent: .codex, projectPath: Self.path, shownPath: "~/code/atelier", state: .untrusted, failure: "x", notRepository: true)))
+        #expect(model.newSessionBypassBlock == .notRepository)
+        model.goToNewSessionStep(.prompt)
+        model.submitNewSession()
+        #expect(starts.isEmpty)
+        model.useRulesInstead()
+        #expect(model.newSessionBypassBlock == nil)
+    }
+
     @Test func aTrustThatCannotBeReadBlocksToo() {
         let model = model()
         composing(model)
