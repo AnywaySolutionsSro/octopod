@@ -66,16 +66,23 @@ extension HostEngine {
         // Only a listed project, matched exactly: never an arbitrary path.
         guard let project = scanProjects().first(where: { $0.path == path }) else { return [.error(HostErrorText.unknownProject)] }
         guard CodexTrustProbe.isAskable(project.path) else { return [trustAnswer(project.path, .unknown, Self.trustUnaskable)] }
-        let git = await gitFacts(of: project.path)
-        if record, let refusal = recordingRefusal(project.path, git) { return [.error(refusal)] }
+        // A read joins one already running for the folder before anything awaits, so reads
+        // that arrive together always share one probe (the probe itself asks git).
         if !record, let reading = trustQueue.reads[project.path] { return [await reading.value] }
+        var known: GitFacts?
+        if record {
+            let git = await gitFacts(of: project.path)
+            if let refusal = recordingRefusal(project.path, git) { return [.error(refusal)] }
+            known = git
+        }
         // A read never takes the last place: it is kept for the user's Trust.
         guard trustQueue.waiting < Self.maxTrustWaiting - (record ? 0 : 1) else { return [.error(Self.trustBusy)] }
         trustQueue.waiting += 1
         let previous = trustQueue.last
-        let scope = CodexTrust.Scope(folder: Self.realFolder(project.path), repository: git.root)
         let probe = Task { () -> ServerMessage in
             await previous?.value
+            let git = if let known { known } else { await self.gitFacts(of: project.path) }
+            let scope = CodexTrust.Scope(folder: Self.realFolder(project.path), repository: git.root)
             return await self.runTrustProbe(project.path, scope: scope, git: git.place, record: record, lifecycle)
         }
         trustQueue.last = Task { _ = await probe.value }
