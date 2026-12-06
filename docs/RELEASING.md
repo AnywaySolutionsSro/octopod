@@ -21,7 +21,8 @@ This document covers:
 2. [One-time setup](#one-time-setup)
 3. [Cutting a release](#cutting-a-release)
 4. [First install on each Mac](#first-install-on-each-mac)
-5. [Troubleshooting, recovery and key loss](#troubleshooting-recovery-and-key-loss)
+5. [Notarised local build](#notarised-local-build)
+6. [Troubleshooting, recovery and key loss](#troubleshooting-recovery-and-key-loss)
 
 ## The workflows
 
@@ -500,6 +501,34 @@ After this first install, every later version arrives through the app's own upda
 5. Continue with the role setup in the README (Studio: both; laptop: client).
 
 Updates are checked once a day. **Octopod → Check for Updates…** checks right away. Installing an update restarts the app. On the Studio, pending decisions survive the restart.
+
+## Notarised local build
+
+`scripts/install.sh --notarized` builds the current checkout on the Studio, signs it with your Developer ID, notarises and staples it, installs it in `/Applications`, and leaves `~/Desktop/Octopod-<commit>-notarized.zip` for AirDrop to the laptop. The laptop then opens it without a Gatekeeper warning.
+
+It is **not a release**. It publishes nothing, uses no Sparkle key and no GitHub secret, and the bundle is exactly what `--local` builds: version `0.00.00`, the same bundle identifier, updates off. [build-and-release.md](technical/build-and-release.md#notarised-local-build) describes each step.
+
+One-time setup on the Studio:
+
+1. The Developer ID certificate and its private key in the login Keychain ([step 5](#5-developer-id-certificate), item 1). Check that exactly one shows:
+   ```sh
+   security find-identity -v -p codesigning     # one "Developer ID Application: … (TEAMID)"
+   ```
+   With more than one, set `MC_SIGN_IDENTITY` to the one to use.
+2. A notarytool Keychain profile named `octopod-notary`. It asks for an app-specific password from <https://account.apple.com> and stores it in the Keychain:
+   ```sh
+   xcrun notarytool store-credentials octopod-notary --apple-id <your Apple ID> --team-id <TEAMID>
+   ```
+   Another name works with `MC_NOTARY_PROFILE=<name>`.
+
+Then:
+
+```sh
+scripts/install.sh --notarized                  # the full gate first
+MC_SKIP_CHECK=1 scripts/install.sh --notarized  # a quick rebuild without the gate
+```
+
+Notarisation takes a few minutes. A rejection prints the notary log's summary and each issue, and installs nothing.
 
 ## Troubleshooting, recovery and key loss
 

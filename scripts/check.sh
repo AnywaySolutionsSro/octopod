@@ -132,6 +132,10 @@ python3 -I scripts/studio-loop-report.py --self-test
 # no host, broker or agent starts (needs tmux, jq, python3, git, uuidgen and openssl).
 scripts/terminal-parity-selftest.sh
 
+# install.sh --notarized and notarize-app.sh, with fake Apple tools: no keychain, no notary
+# service, nothing installed outside a temporary folder.
+scripts/notarized-install-selftest.sh
+
 # grep exits 0 on a match, 1 on no match, and 2 or more on an error. TODO is matched as a
 # word, so identifiers such as CLAUDE_CODE_ENABLE_TODO_TOOLS are not markers.
 status=0

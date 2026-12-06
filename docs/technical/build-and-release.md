@@ -31,7 +31,9 @@ A build without a Sparkle public key leaves updates off and logs why. See [updat
 | `scripts/coverage.sh` | The test suite with coverage; fails unless nothing is missed |
 | `scripts/build-app.sh` | Builds `build/Octopod.app` |
 | `scripts/dev.sh` | The fast local loop: build without the gate and relaunch |
-| `scripts/install.sh` | Builds with the gate and installs, on this Mac or on another over ssh |
+| `scripts/install.sh` | Builds with the gate and installs, on this Mac or on another over ssh; `--notarized` also notarises and zips it |
+| `scripts/notarize-app.sh` | Re-signs a local build with the Developer ID, notarises, staples and zips it |
+| `scripts/notarized-install-selftest.sh` | Self-test of `install.sh --notarized` and `notarize-app.sh`, with fake Apple tools |
 | `scripts/e2e.sh` | End-to-end test of the built bundle, with fake agents. See [testing.md](testing.md#end-to-end-scriptse2esh) |
 | `scripts/live-smoke.sh` | One real Claude and one real Codex turn, by hand with `OCTOPOD_LIVE=1` only. See [testing.md](testing.md#live-smoke-test-scriptslive-smokesh) |
 | `scripts/supervisor-goldens.sh` | The Supervisor's live golden tasks: manual, opt-in (`OCTOPOD_LIVE=1`), spends API money, never in the gate. See [testing.md](testing.md#supervisor-goldens-scriptssupervisor-goldenssh) |
@@ -89,9 +91,37 @@ Builds the app with the full gate and installs it.
 ```sh
 scripts/install.sh --local             # this Mac: /Applications, or ~/Applications
 scripts/install.sh --to <laptop-host>  # another Mac over ssh: ~/Applications there
+scripts/install.sh --notarized         # this Mac, Developer ID signed and notarised, plus a zip on the Desktop
 ```
 
-Both flags may be given together. The host is checked the way `HostAddress` checks it. A copy from before the rename, with the same bundle identifier, is replaced.
+The flags may be given together. The host is checked the way `HostAddress` checks it. A copy from before the rename, with the same bundle identifier, is replaced. If Octopod is running, it says "Octopod is running; quit it before opening the new copy." and installs anyway.
+
+`MC_INSTALL_DIR` replaces `/Applications` as the install folder. Only the selftest sets it.
+
+### Notarised local build
+
+`scripts/install.sh --notarized` makes a local build that any Mac opens without a Gatekeeper warning, for the laptop after AirDrop. It is not a release: it publishes nothing, and it leaves the bundle exactly as `--local` builds it (version `0.00.00`, build `0`, the same bundle identifier, no Sparkle key, so updates stay off).
+
+1. `scripts/notarize-app.sh --check` resolves the identity and the notary profile name, so a missing certificate fails before the gate runs.
+2. `scripts/build-app.sh`, ad hoc, with `MC_DEV` and `MC_SIGN_IDENTITY` unset. The gate runs unless `MC_SKIP_CHECK=1` is set, for a quick rebuild; `--local` never skips it.
+3. `scripts/notarize-app.sh build/Octopod.app build/Octopod-<commit>-notarized.zip`:
+   1. Re-signs with `scripts/sign-app.sh`: every nested binary, then the app, with the hardened runtime, a secure timestamp and `Resources/Octopod.entitlements`. `APPLE_TEAM_ID` comes from the identity's `(TEAMID)` suffix when unset, so every signature must carry that team.
+   2. Zips the app (`ditto -c -k --keepParent`) and runs `xcrun notarytool submit --keychain-profile <profile> --wait --timeout 60m --output-format json`. When the status is not `Accepted`, it prints `notarytool log`'s `status`, `statusSummary` and each issue's path and message, and stops.
+   3. `xcrun stapler staple`, `xcrun stapler validate`, and `spctl -a -vvv -t install`, which must report `source=Notarized Developer ID`.
+   4. Zips the stapled app again into the output.
+4. Installs the app like `--local`.
+5. Copies the zip to `~/Desktop/Octopod-<commit>-notarized.zip`. `<commit>` is the 12-character commit, with `-dirty` when tracked files have changes. Older Desktop files named `Octopod-<hex commit>[-dirty]-notarized.zip` are removed; nothing else on the Desktop is touched.
+
+Inputs:
+
+| Variable | Meaning |
+|---|---|
+| `MC_SIGN_IDENTITY` | The codesign identity. Unset: the one valid "Developer ID Application" identity that `security find-identity -v -p codesigning` lists, used by its SHA-1 hash. None, or more than one, fails and says what to set up. `-` is refused |
+| `MC_NOTARY_PROFILE` | The notarytool keychain profile. Default `octopod-notary`. Only the name is passed and printed; it must be letters, digits, `.`, `_` and `-` |
+| `APPLE_TEAM_ID` | Optional. The team every signature must carry |
+| `MC_SKIP_CHECK` | `1` skips the gate |
+
+The notary credentials stay in the keychain: no password, key or Apple ID is ever on a command line, in the environment or in a log. The one-time setup is in [RELEASING.md](../RELEASING.md#notarised-local-build).
 
 ### scripts/sign-app.sh
 

@@ -5,8 +5,8 @@ import Testing
 @testable import MCUI
 
 /// PRJ2, layout B: the project page's tabs. A click shows one; ⌘1–⌘7 show one and move the
-/// keyboard into it; leaving a tab lets go of what held the keyboard there; "Open Idea" and
-/// the Overview's ideas bring the Ideas tab forward.
+/// keyboard into it; leaving a tab lets go of what held the keyboard there; "Open Idea"
+/// brings the Ideas tab forward.
 @MainActor
 struct ProjectTabsTests {
     typealias F = ProjectFixtures
@@ -255,17 +255,6 @@ struct ProjectTabsTests {
         #expect(page.tab == .ideas && page.keyboardRequest == nil, "the Thread is beside every tab: its keyboard stays")
     }
 
-    @Test func anIdeaOnTheOverviewOpensInTheIdeasTab() throws {
-        let (model, page) = opened()
-        let idea = try #require(page.ideas.last)
-        OverviewIdeaRow(model: model, idea: idea).open()
-        #expect(page.tab == .ideas && page.revealedIdeaId == idea.id)
-        #expect(page.keyboardRequest?.ideaId == idea.id)
-        model.closeProjectPage()
-        model.showIdeaOnPage(idea.id)
-        #expect(!model.isShowingProject)
-    }
-
     // MARK: The overlay
 
     @Test func theOverlayListsTheTabsInPlaceOfTheAreas() {
@@ -307,16 +296,7 @@ struct ProjectTabsTests {
     }
 
     @Test func theOverviewsHelpers() throws {
-        let (model, page) = opened(state: F.state(notes: ProjectNotesTests.notes(5)))
-        #expect(OverviewNotes.more(page) == "and 2 more")
-        let (few, fewPage) = opened(state: F.state(notes: ProjectNotesTests.notes(3)))
-        _ = few
-        #expect(OverviewNotes.more(fewPage) == nil)
-        #expect(OverviewGoalRow.next(A.plan) == "Next: step 4 · SessionBrain")
-        #expect(OverviewGoalRow.next(GoalWithSteps(goal: A.goal(), steps: [])) == nil)
-        let done = GoalWithSteps(goal: A.goal("Done", id: Fixtures.id(902), status: .done), steps: [])
-        model.apply(.boardState([A.plan, done]))
-        #expect(OverviewGoals.openGoals(model.board).map(\.id) == [A.plan.id])
+        let (model, _) = opened()
         let rows = model.projectPageSessions
         #expect(ProjectNeedsYou.waiting(rows).allSatisfy { $0.status == .waitingOnMe })
         #expect(ProjectNeedsYou.stroke(waiting: false) == Palette.stroke)
@@ -335,8 +315,6 @@ struct ProjectTabsTests {
 
     @Test func theViewsButtonsAskTheModel() {
         let (model, page) = opened()
-        OverviewBlockHeader(title: "Notes", link: "Edit", tab: .notes, model: model) { EmptyView() }.open()
-        #expect(page.tab == .notes)
         let logo = ProjectLogoButton(model: model, page: page)
         logo.toggle()
         logo.pickingChanged(false, true)
@@ -412,6 +390,10 @@ struct ProjectTabsEmptyStateTests {
         #expect(drawn(empty))
         empty.selectProjectTab(.ideas)
         #expect(drawn(empty))
+        // Busy: the spinner and "Supervisor is working…" beside the Ideas label.
+        let busy = Models.projectPage(state: F.state(ideas: [], busy: true))
+        busy.selectProjectTab(.ideas)
+        #expect(drawn(busy))
         // The board not loaded yet, then with only a paused goal and a done one.
         let goals = Models.projectPage()
         goals.apply(hostFeatures: [.supervisorAssistant])

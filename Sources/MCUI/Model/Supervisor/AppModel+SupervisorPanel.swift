@@ -176,10 +176,13 @@ extension AppModel {
     }
 
     /// On Home with the panel docked, ⌘J moves the keyboard to (or out of) the docked panel
-    /// instead of opening a second copy over it.
+    /// instead of opening a second copy over it. On a project page it moves the keyboard into
+    /// the docked Thread's composer: the ⌘J panel is not drawn there.
     public func toggleSupervisorPanel() {
         if isSupervisorDocked {
             toggleDockedSupervisorFocus()
+        } else if let page = projectPage {
+            page.focusComposer()
         } else if supervisorPanel.isOpen {
             closeSupervisorPanel()
         } else {
@@ -246,14 +249,28 @@ extension AppModel {
     }
 
     /// ⇧⌘J: flips Doctor mode. Turning it on shows the panel (opened, or the docked one on
-    /// Home) with the keyboard in its editor.
+    /// Home and the Supervisor page; from a project page, the Supervisor page) with the
+    /// keyboard in its editor.
     public func toggleSupervisorDoctor() {
         setSupervisorDoctor(!supervisorPanel.isDoctor)
         guard supervisorPanel.isDoctor else { return }
+        revealGlobalThread()
+        supervisorPanel.isFocused = true
+    }
+
+    /// Brings the global thread on screen: docked on Home and the Supervisor page it already
+    /// is; a project page embeds its own Thread, so the Supervisor page shows; elsewhere the
+    /// ⌘J panel opens. True when the page changed.
+    @discardableResult
+    func revealGlobalThread() -> Bool {
+        if isShowingProject {
+            showSupervisorPage(tab: supervisorPage.tab)
+            return true
+        }
         if !isSupervisorDocked {
             openSupervisorPanel()
         }
-        supervisorPanel.isFocused = true
+        return false
     }
 
     /// Return in the panel's composer.

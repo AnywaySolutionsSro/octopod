@@ -1308,11 +1308,28 @@ The rules are `TailFollower`'s (`Sources/MCUI/Model/Timeline/TailFollower.swift`
   estimate SwiftUI corrected. A streamed line, a hovered row or the last row coming and
   going at the bottom change less. The list does not scroll for these while a side panel
   moves (`conversationWidthChange`) or the turn cursor holds a row; when a panel's move
-  settles (`panelSettled`), a following list goes to its newest row.
-- Open (backlog): SwiftUI can still hold a list at the bottom of a corrected estimate,
-  past every row it built, while it reports the list at its bottom, after a panel settles
-  or on opening a conversation whose rows differ wildly in height
-  (`ConversationShownTests` records these as known issues).
+  settles (`panelSettled`), a following list goes to its newest row. In a session the list
+  never sees a move: `ConversationGlide` (RSZ1, below) gives it `conversationWidthChange`
+  nil and keeps its frame still during the move, so it sees one change of width, when the
+  move has settled; the `.sizeChanges` anchor and `react` keep a following list at its
+  bottom then.
+- SwiftUI can also hold a list at the bottom of a corrected estimate, past every row it
+  built, while its geometry says the list is at its bottom (BUG3): on opening a
+  conversation whose rows differ wildly in height, and after the inspector's column hides.
+  No geometry change shows it, so the list watches which rows are in view instead
+  (`onScrollTargetVisibilityChange` for row ids and pending-message ids, threshold
+  `shownThreshold`, into `Seen.shownRows` and `Seen.shownPending`). `Seen.misses` finds the
+  newest row (`bottomTarget`) out of view when the list's geometry is within the follow
+  line and SwiftUI either reported nothing yet (an open) or reported other rows. An empty
+  report alone does not count: SwiftUI sends one in passing while a panel moves and may not
+  send the next, and acting on it would add a frame under Reduce Motion. `checkShown` runs
+  on appearing, on each visibility report, and after each series of moves settles. A
+  following list, with no turn cursor and no panel moving, that still misses its newest row
+  after `blankDelay` (64 ms), with no scroll and no move since, goes to that row by its id
+  (`moveToBottom(first: .row)`), which builds and measures it, and the settling moves then
+  take it to the edge. `Seen.recoveries` (3) bounds this, refilled whenever the newest row
+  is in view. `ConversationShownTests` checks the drawn viewport on opening, sending, End
+  and inspector toggles, with no known issues left.
 - These moves of the list's own (`correctBottom`) spend `Seen.corrections` (3), refilled
   by a move something asked for and by a change of the list's width, so the list never
   chases an estimate that keeps changing. Nothing is measured: `ListMetrics` carries the
@@ -1391,16 +1408,38 @@ its target moves, so a second change redirects the first instead of restarting i
     latest move), the environment's `conversationWidthChange` carries the signed change of
     the session's width (`PanelMotion.widthChange(narrowingBy:)`, known from the move's
     start through `PanelMotion.target`; the board adds the slot's and the list's with
-    `PanelMotion.combined`). `ConversationList` lays its rows out in `HeldWidth` at the
-    narrower of its width when the move began and its end width
-    (`Seen.heldWidth(change:)`, never wider during one move). A session that widens keeps
-    its rows and takes the new width once, when the move settles; one that narrows takes
-    its end width on the first frame, so no row is ever cut by the scroll view. Either way
-    the rows are measured at most once during the move, and the list's row-named
-    `ScrollPosition` keeps the reading row. A change against the hold's first direction is
-    a reversal back to the start, so its end width is the start width. `HeldWidth` never
-    lays the rows out wider than the width offered: a window made narrower during a move
-    reflows them rather than cut them.
+    `PanelMotion.combined`).
+  - **The conversation keeps its frame (RSZ1).** `SessionView` wraps the conversation's
+    list (`ConversationBody`) in `ConversationGlide`
+    (`Sources/MCUI/Views/Session/ConversationGlide.swift`). While `conversationWidthChange`
+    is non-nil, `GlideFrame` lays the list out at the width it had when the move began
+    (`GlideHold.frozenWidth(isMoving:)`, read from `onGeometryChange` into a reference, so
+    the frames of the move draw nothing again), as tall as offered, pinned to the session's
+    edge that does not move: the trailing edge for the sidebar's slot and the sessions list,
+    the leading edge for the inspector's column (`trailingMoves`, the inspector's
+    `PanelMotion.isMoving`). While the move runs the wrapper is clipped to the session's
+    bounds (`GlideClip`; at rest it cuts nothing, so the turn cursor's hairline outside the
+    list's leading edge shows): the moving edge covers the text or reveals canvas beside it,
+    and the text stays put on screen. The list's scroll view
+    keeps one frame size through the move, so no row is built, measured or laid out on any
+    frame of it. When the move settles, the list takes the session's width once and its text
+    reflows there; the list's row-named `ScrollPosition` keeps the reading row. A reversal
+    or a second panel during a move changes nothing: the frame is the one the move began
+    with until every move has settled. The list gets `conversationWidthChange` nil, so its
+    own hold (`HoldsWidth`, `Seen.heldWidth(change:)`) stays off in a session; the
+    Supervisor page's thread still uses it (`docs/technical/supervisor.md`). The composer,
+    the notices and the approvals are outside the wrapper and follow the moving edge on
+    every frame. The wrapper is AppKit-free: no picture of the conversation is taken (a
+    `cacheDisplay` capture took 25 to 45 ms on the Studio, more than the reflow it would
+    hide). The supervisor panel (⌘J, the two-finger swipe) is an overlay and never changes
+    the session's width.
+  - **Measured** (Studio, test window, 80 long rows, `RenderProbe` and the hosting view's
+    `layout()` times). Before RSZ1, each frame of a move resized the list's scroll view and
+    measured it 2 to 4 times (0.5 to 2.5 ms a frame); a narrowing move reflowed the rows on
+    its first frame (12 to 20 ms, inside the spring) and a widening one when it settled
+    (24 to 67 ms, building about 20 rows). With `ConversationGlide`, a frame of a move
+    takes 0.4 to 1.5 ms and measures the list 0 times; the one reflow comes after the last
+    frame of the move (4 to 8 ms narrowing, 6 to 77 ms widening).
   - `SessionsBoard` keeps one tree whether the list shows or not, so the `SessionView`
     (`.id(session.id)`) is never built again and keeps its `ConversationList` state and its
     `TailFollower`. (Before, the hidden list was another branch, and a fresh
@@ -1422,7 +1461,14 @@ its target moves, so a second change redirects the first instead of restarting i
     reading row and the follow state hold, the composer keeps the keyboard, a click where
     a closing list's row was lands on the session, ending the last session with the list
     hidden still lets the width go, and under Reduce Motion each panel switches in one
-    frame.
+    frame. `PanelReflowTests` (same folder) counts, for each of the three panels both ways,
+    the rows built (`RenderProbe.Site.timelineRow`) and the list's sizings (`SizingProbe`)
+    on every drawn frame: none while the move runs, the scroll view's frame size and pinned
+    edge unchanged, one new width and content height on the settled frame, and the reading
+    place back within one row gap after a round trip. It also checks that a reply streamed
+    during a move shows at the bottom of a following list once it settles, with the
+    composer keeping the keyboard, and that Reduce Motion switches at once.
+    `GlideHoldTests` covers the hold and the frame.
 - **Banners** are always laid out (an empty `SessionBanners` has no height), so each row
   arrives and leaves with its own transition, once.
 - The front approval card is keyed by its decision id, so the next card arrives as the
@@ -1617,7 +1663,7 @@ is clipped at its full width, `Inert` from the first frame of its closing, and o
 once closed. The conversation gets `conversationWidthChange` narrowed by `columnTravel` (316
 pt), combined with any outer panel's by `AddsWidthChange` (`Views/PanelMotion.swift`), which
 reads the outer change itself so the session view is not drawn again on each step of the
-list's or sidebar's move. `ConversationList` holds its text width until the move settles. A change caused by a resize across the threshold, or the first layout, snaps.
+list's or sidebar's move. `ConversationGlide` keeps the list's frame, pinned to its leading edge, until the move settles (RSZ1, above): the column slides over the text or away from it, and the text reflows once at the end. A change caused by a resize across the threshold, or the first layout, snaps.
 The conversation sits in `FillLayout` (LOOP1), so the column's moving width never asks it for
 its sizes. The overlay comes and goes with `InspectorMotion` (0.2 s, from the trailing edge,
 opaque `Palette.surface`). Reduce Motion: no animation for either. Inspector section headers,
@@ -1706,14 +1752,15 @@ The Supervisor page (⌘4) lays out three columns from its own width: goals or m
 
 ## The project page (PRJ2)
 
-`ProjectPage` (`Sources/MCUI/Views/Project/ProjectPage.swift`) is layout B: `ProjectHeader` across the top, `ProjectTabBar` and `ProjectTabContent` on the left, and `ProjectThreadColumn` (`ProjectThread.swift`, the thread and `ThreadComposer`) docked on the right at `ProjectPage.threadWidth` (380 pt). The tabs keep at least `CardTextLayout.minColumnWidth`.
+`ProjectPage` (`Sources/MCUI/Views/Project/ProjectPage.swift`) is layout B: `ProjectHeader` across the top, `ProjectTabBar` and `ProjectTabContent` on the left, and `ProjectThreadColumn` (`ProjectThread.swift`, the thread and `ThreadComposer`) docked on the right. `ProjectPage.threadWidths(_:)` sets its width: on Overview it is as flexible as the tabs' column, so the two take half the width each; on the other tabs it is `ProjectPage.threadWidth` (380 pt). The column is the same view on every tab, only its frame changes, so the thread keeps its scroll position, draft and keyboard across tabs. The tabs keep at least `CardTextLayout.minColumnWidth`.
+- **No ⌘J panel.** The page embeds the project's thread, so `AppModel.isSupervisorEmbedded` is true and `RootView` does not draw `SupervisorPanelOverlay` (`drawsSupervisorPanel`); see [Swiping the panel](supervisor.md#swiping-the-panel) in `supervisor.md` for ⌘J, the swipe and Doctor there.
 
 - **The header** (`ProjectHeader.swift`). `ProjectLogoButton` (the badge, 40 pt) opens `ProjectLogoCard` in a popover and holds the `.fileImporter`; the popover closes when **Choose file…** sets `ProjectLogos.isPickingFile`. `ProjectGitChip` shows `GitStyle.branchLabel` and the pull request as a chip toned by its state (`GitStyle.label` and `tone`: "#41 Open", "#41 Merged", "#41 Draft"), opens `GitPanelModel.showProject`, and carries the page's `GitRefresh` for the project, so the Git tab does not refresh a second time; for a folder without git it is `NoGitTag`. Then `BudgetPill`, `ProjectPortsButton`, **MCP servers** and **Back**.
-- **The tab.** `ProjectTab` (`Sources/MCUI/Model/Project/ProjectTab.swift`): `overview`, `sessions`, `goals`, `ideas`, `notes`, `git`, `artifacts`, keys ⌘1–⌘7. `ProjectPageStore.tab` holds it, so each page opens on Overview. `AppModel.projectTabs` leaves Goals out unless `hostServesAssistant`. `ProjectTabBar.count` gives each tab's count; the supervisor's tabs count nothing until the state has loaded and the supervisor is set up.
+- **The tab.** `ProjectTab` (`Sources/MCUI/Model/Project/ProjectTab.swift`): `overview`, `sessions`, `goals`, `ideas`, `notes`, `git`, `artifacts`, keys ⌘1–⌘7. `ProjectPageStore.tab` holds it, so each page opens on Overview. `AppModel.projectTabs` leaves Goals out unless `hostServesAssistant`. `ProjectTabBar.count` gives each tab's count. The bar is a `ViewThatFits`: the full row (`Metrics.lg` apart, the shown tab's `KeyCap`, held at its ideal width) or, when that does not fit (Overview's half in a narrow window), a compact row (`Metrics.md` apart, no `KeyCap`, `ProjectTabButton.showsKey` false; the key stays in the tooltip). Titles never wrap; the supervisor's tabs count nothing until the state has loaded and the supervisor is set up.
 - **Switching** (`AppModel+ProjectTabs.swift`). `selectProjectTab` (a click) shows the tab. Leaving a tab lets go of what held the keyboard there: the board (`GoalBoardStore.hasKeyboard`), the project's feed, an idea card (`ideaWithKeyboard`). When something let go, `blurToken` is bumped so the root takes the keyboard. `selectProjectTabByKey` (⌘1–⌘7) also moves the keyboard in: Goals `takeBoard()`, Ideas `requestKeyboardOnFirstIdea()` (a one-shot `KeyboardRequest`, as Open Idea makes), Notes `focusNoteField()` (`noteFieldWantsKeyboard`, consumed by `NoteField`). With the supervisor not set up, no idea, or 20 notes (`noteFieldShows` false: no field to take it), it only shows the tab. `ProjectPageStore.select` drops an unused note-field request on every tab change, and the "20 notes is the limit" chip drops one made before the notes filled up, so the request never outlives the field or makes `projectTabClaimsKeyboard` block the window. While a text input has the keyboard (the note field may be going with its tab), the claim waits for the next main-queue turn (`moveKeyboard(into:page:)`, dropped if the page or tab changed meanwhile), so the field letting go cannot undo it. Then it does not bump `blurToken`, and `RootView.focusKeyboard` leaves the keyboard alone while `projectTabClaimsKeyboard` (the board holds it, or a card or the note field is asked to take it), so the field being left does not hand it to the root instead.
 - **Keys.** `KeyIntent.projectTab(_:)` is a window shortcut (`isWindowShortcut`), so it runs while text is typed. `ShortcutCatalog.projectTabs` are its rows, scope `.projectPage`. `AppModel.routed` asks `projectTabIntent(for:)` first, which answers only while the page is shown. The Go menu (`AppCommands`) drops the areas' ⌘1–⌘5 while a page is shown (`CommandActions.areaShortcut`) and lists the tabs with ⌘1–⌘7 (`projectTabItem`), so each key has one menu item at a time; ⌘0 stays Home. `AppModel.activeShortcuts` shows the tab rows in place of the area rows on a page (`ShortcutCatalog.onProjectPage`), grouped as "Project page".
-- **Tabs.** `ProjectOverview` (`ProjectOverview.swift`): `ProjectNeedsYou` (sessions `waitingOnMe`, each a `ProjectSessionRow`, and the project's `SuggestionsFeed`; hidden when empty), then a `LazyVGrid` of blocks at least 300 pt wide: `ProjectSummaryCard`, `OverviewGoals` (open goals, `OverviewGoalRow` with `BoardProgress.counts` and `next`), `OverviewIdeas` (three newest, `OverviewIdeaRow` calls `showIdeaOnPage`, which selects Ideas and runs `ProjectPageStore.reveal`) and `OverviewNotes`. Each block's `OverviewBlockHeader` links to its tab. Sessions is `ProjectSessionsSection`, Goals `BoardView`, Ideas `ProjectIdeasTab` (`ProjectIdeas.swift`, with the reveal scrolling), Notes `ProjectNotes`, Git `ProjectGitTab` (`GitPanel` for the project, or `NoGitCard`). Goals, Ideas and Notes show `SupervisorNotConfiguredNote` until the supervisor is set up; the Thread's place shows `SupervisorNotConfigured`.
-- **The board stays open** while the page shows (`ProjectBoardKeeper`, with a host that serves it), whichever tab is in front.
+- **Tabs.** `ProjectOverview` (`ProjectOverview.swift`): `ProjectNeedsYou` (sessions `waitingOnMe`, each a `ProjectSessionRow`, and the project's `SuggestionsFeed`; hidden when empty), then `ProjectSummaryCard`, in one scrolling column. Goals, ideas and notes are only on their own tabs. Sessions is `ProjectSessionsSection`, Goals `BoardView`, Ideas `ProjectIdeasTab` (`ProjectIdeas.swift`, with the reveal scrolling), Notes `ProjectNotes`, Git `ProjectGitTab` (`GitPanel` for the project, or `NoGitCard`). Goals, Ideas and Notes show `SupervisorNotConfiguredNote` until the supervisor is set up; the Thread's place shows `SupervisorNotConfigured`.
+- **The board stays open** while the page shows (`ProjectBoardKeeper`, with a host that serves it), whichever tab is in front: the Goals tab's count reads it.
 - **Open Idea** brings the Ideas tab forward (`ProjectPageStore+Reveal.show`), unless the idea came after the click and something in another tab holds the keyboard (`tabKeyboardIsTaken`). The composer is beside every tab, so it does not count.
 
 ## ⌘K: sessions and projects

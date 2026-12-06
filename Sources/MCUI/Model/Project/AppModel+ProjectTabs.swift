@@ -80,14 +80,6 @@ extension AppModel {
         return released
     }
 
-    /// An idea's row on the Overview: the Ideas tab shows it, outlined, with the keyboard on
-    /// its card, as "Open Idea" does.
-    public func showIdeaOnPage(_ id: UUID) {
-        guard let page = projectPage else { return }
-        selectProjectTab(.ideas)
-        page.reveal(id, now: clock())
-    }
-
     /// The tab a ⌘-digit asks for while the page is shown; nil for any other key.
     func projectTabIntent(for input: KeyInput) -> KeyIntent? {
         guard isShowingProject else { return nil }

@@ -7,8 +7,8 @@ import Testing
 /// SES1: the inspector's column glides like the other panels (FEEL1). Its button moves the
 /// conversation's trailing edge a little on every frame, one way, with no edge jumping; the
 /// composer never moves vertically or along its leading edge; the conversation is never built
-/// again and keeps its scroll place, taking the narrower width from the first frame when the
-/// column opens and the wider one once when it has closed. Under Reduce Motion it switches.
+/// again and keeps its frame, content and scroll place while the column moves, taking the new
+/// width once when it has settled (RSZ1, `ConversationGlide`). Under Reduce Motion it switches.
 @MainActor
 @Suite(.testWindows, .serialized)
 struct InspectorMotionTests {
@@ -48,8 +48,7 @@ struct InspectorMotionTests {
         let moving = frames.filter { abs($0.composer.maxX - end) > 1 }
         // Every moving frame has one content height and one scroll place: nothing is measured
         // again per frame. Widening (the edge moving out) keeps the start's place; a lazily
-        // estimated row may come back once a few points taller on the first frame. Narrowing
-        // has the end width from the first frame.
+        // estimated row may come back once a few points taller on the first frame.
         let held = moving.first ?? start
         // Frame-exact: skipped on the slow CI runner only (SlowRunner).
         guard !SlowRunner.isSet else { return }

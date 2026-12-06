@@ -130,8 +130,8 @@ struct BoardKeyTests {
         #expect(A.sentWithoutBoard(sent).contains {
             if case .sendSupervisorMessage(let text, _) = $0 { text == "Write the brief for step 1 of the goal “Tidy”" } else { false }
         })
-        // The page's own draft is left as it is.
-        #expect(model.projectPage?.draft.isEmpty == true)
+        // The page's own draft is left as it is; the global thread shows on the Supervisor page.
+        #expect(model.projectPage == nil && model.isShowingSupervisorPage)
     }
 
     @Test func theBoardsKeysMoveEditFollowAndRemove() throws {

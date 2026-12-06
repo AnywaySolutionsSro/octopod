@@ -200,9 +200,7 @@ extension AppModel {
         case .doctor(let prompt):
             setSupervisorDoctor(true)
             supervisorPanel.draft = prompt
-            if !isSupervisorDocked {
-                openSupervisorPanel()
-            }
+            revealGlobalThread()
             supervisorPanel.isFocused = true
         case .idea(let id):
             if let path = row.projectPath {

@@ -12,18 +12,17 @@ import Testing
 /// path (`ScrollFeelTests.client`), opening such a conversation, sending from history and
 /// toggling the inspector each leave rows in view, with the newest one at the bottom.
 ///
+/// BUG3: SwiftUI could also hold the list at the bottom of a corrected estimate past every
+/// row it built while reporting it at its bottom: on opening the uneven conversation, after
+/// the inspector's column hid, and after the overlay toggled over a blank open. The list now
+/// finds its newest row out of view and goes back to it (`ConversationList.checkShown`).
+///
 /// What is shown is read from the scroll view's own drawing (`ink`): the canvas and the
 /// bubbles' fills are dark, text is light.
 @MainActor
 @Suite(.testWindows, .serialized)
 struct ConversationShownTests {
     typealias P = PanelMotionTests
-
-    /// What is still open after BUG2 (docs/superpowers/backlog.md): SwiftUI can hold a list
-    /// at the bottom of a corrected estimate, past every row it built, while it reports the
-    /// list at its bottom, after a panel settles or on opening a conversation whose rows
-    /// differ wildly in height.
-    static let openIssue: Comment = "BUG2 follow-up: estimate held past the built rows"
 
     /// The last message of each fixture.
     static let newest = "The newest message of this conversation."
@@ -145,11 +144,7 @@ struct ConversationShownTests {
             await IdleClientTests.settle(client.host)
             let label = "\(comment), toggle \(turn) (\(client.model.sessionInspector.placement))"
             if atBottom {
-                // Follow-up: a panel settling under a list held at its bottom can still leave
-                // it past the rows built (the estimate leaps with SwiftUI's belief at the bottom).
-                try withKnownIssue(Self.openIssue, isIntermittent: true) {
-                    try expectBottom(client, label)
-                }
+                try expectBottom(client, label)
             } else {
                 try expectRows(client, label)
             }
@@ -170,9 +165,7 @@ struct ConversationShownTests {
     @Test(.timeLimit(.minutes(15)))
     func sendingShowsTheMessageAndItsReplyAtTheBottom() async throws {
         let client = try await Self.client(width: IdleClientTests.size.width, history: Self.uneven())
-        try withKnownIssue(Self.openIssue, isIntermittent: true) {
-            try Self.expectBottom(client, "opened")
-        }
+        try Self.expectBottom(client, "opened")
         let echo = try await Self.send("Also check the footer.", in: client)
         try Self.expectBottom(client, "pending at the bottom")
         await Self.answer(echo, text: "Also check the footer.", last: "Footer checked.", in: client)
@@ -200,9 +193,7 @@ struct ConversationShownTests {
         try await Self.toggleTwice(client, atBottom: false, "reading")
         client.model.conversationJumpedToLatest(in: ScrollFeelTests.session.id)
         await IdleClientTests.settle(client.host)
-        try withKnownIssue(Self.openIssue, isIntermittent: true) {
-            try Self.expectBottom(client, "back at the newest row")
-        }
+        try Self.expectBottom(client, "back at the newest row")
         try await Self.toggleTwice(client, atBottom: true, "back at the bottom")
         await client.stop()
     }

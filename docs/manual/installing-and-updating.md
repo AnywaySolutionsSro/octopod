@@ -26,6 +26,17 @@ The app is signed and notarised. If macOS says it cannot verify the app, don't b
 
 Then continue with [First run and roles](first-run-and-roles.md).
 
+### Installing a build from the Studio on the laptop
+
+When you build Octopod yourself on the Studio with `scripts/install.sh --notarized`, it leaves a zip named `Octopod-<commit>-notarized.zip` on the Studio's Desktop. To put the same build on the laptop:
+
+1. AirDrop the zip to the laptop. It lands in **Downloads**.
+2. Quit Octopod on the laptop.
+3. Double-click the zip, then move **Octopod** to `/Applications`, replacing the older copy.
+4. Open it. The build is notarised, so macOS opens it after the usual confirmation.
+
+A build like this never updates itself: Settings › Updates says "Updates are off in this build." Install the next one the same way. [RELEASING.md](../RELEASING.md#notarised-local-build) explains the one-time setup on the Studio.
+
 ### If you used AI Mission Control before
 
 Octopod used to be called *AI Mission Control*. Nothing needs redoing: on its first start the app moves its data to the new name. Running sessions, the laptop's pairing, settings, keychain items, notifications and the login item keep working. A copy updated in place may still be called *AI Mission Control.app* in `/Applications`; you can rename it to *Octopod.app*.

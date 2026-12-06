@@ -20,7 +20,7 @@ extension AppModel {
         case .supervisor(let row): performSupervisorRow(row)
         case .startStep(let id): startStep(id)
         case .lockApp: return lockApp()
-        case .askSupervisor(let text): askSupervisor(text, context: supervisorContext(for: supervisorTarget), returnTo: .none)
+        case .askSupervisor(let text): askFromPalette(text, context: supervisorContext(for: supervisorTarget), returnTo: .none)
         }
         return true
     }
