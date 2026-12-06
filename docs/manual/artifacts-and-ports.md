@@ -11,7 +11,8 @@ To see the artifacts of every session in a project at once, use the project page
 The panel groups them:
 
 - **Pinned**: files you pinned;
-- **Changed in this project**;
+- **Changed in this project**: files Git sees as new or modified;
+- **Recently modified**: in a folder that isn't a Git repository, files changed in the last 7 days (at most 200; hidden folders and folders such as `node_modules` are skipped);
 - **Build outputs**: files in `build`, `dist`, `out`, `release`, `artifacts` or `Products` folders, and apps, disk images, installers and archives at the top of the project;
 - **Mentioned in the conversation**.
 
@@ -28,7 +29,9 @@ To pin a file that isn't listed, type its path relative to the project in **Pin 
 
 **Refresh** reloads the panel; **Done** closes it.
 
-The same files also appear as chips in the conversation, with **Preview**, **Open**, **Download** or **Show in Finder**.
+The same files also appear as chips in the conversation, with **Preview**, **Open**, **Download** or **Show in Finder**. Claude and Codex sessions both get chips, whether the agent writes a path, a file name in code (`index.html`), or a link to the file, with or without a line number.
+
+Files a Codex session writes outside its project (for example in `/tmp`) are not listed. Ask Codex to save what you want to keep inside the project folder. A Claude session's own scratchpad folder is the one exception.
 
 ### Downloads
 

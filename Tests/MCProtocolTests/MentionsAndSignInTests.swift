@@ -26,6 +26,34 @@ struct MentionedPathsTests {
         #expect(MentionedPaths.hasExtension("x.") == false)
     }
 
+    /// How Codex cites files (its prompt asks for clickable paths with an optional
+    /// `:line[:col]` or `#Lline[Ccol]`, absolute, relative or a bare file name).
+    @Test func findsCodexCitations() {
+        let text = """
+        Created [index.html](/Users/me/cad/followme/index.html) and [style.css](/Users/me/cad/followme/css/style.css:12).
+        Updated `app.js`, `src/main.ts:42:7` and `server/index.js#L10`; see [notes](<docs/my notes.md#L3C2>)
+        or [plan](docs/the%20plan.md) and file:///Users/me/cad/followme/out/report.pdf#L1.
+        Run `npm test` or `node.js` later.
+        """
+        #expect(MentionedPaths.extract(from: text) == [
+            "/Users/me/cad/followme/index.html", "/Users/me/cad/followme/css/style.css",
+            "app.js", "src/main.ts", "server/index.js", "docs/my notes.md", "docs/the plan.md",
+            "/Users/me/cad/followme/out/report.pdf", "node.js",
+        ])
+    }
+
+    @Test func aCitationsLineAnchorIsDropped() {
+        #expect(MentionedPaths.candidate("a/b.html#L12") == "a/b.html")
+        #expect(MentionedPaths.candidate("a/b.html#L12C3") == "a/b.html")
+        #expect(MentionedPaths.candidate("a/b.html#L12-L20") == "a/b.html")
+        #expect(MentionedPaths.candidate("a/b.html#top") == nil)
+        // A bare name only counts in code or a link target, never in prose.
+        #expect(MentionedPaths.candidate("b.html") == nil)
+        #expect(MentionedPaths.candidate("b.html", bare: true) == "b.html")
+        #expect(MentionedPaths.extract(from: "`two words.txt` `x` [a](<b c>) [d](../e.txt) [f](https://x.y/z.html)").isEmpty)
+        #expect(MentionedPaths.extract(from: "[a](%ZZ/b.txt)").isEmpty)
+    }
+
     @Test func eachPathOnceAndAtMostThirtyTwo() {
         let many = (0..<40).map { "d/f\($0).txt" }.joined(separator: " ")
         #expect(MentionedPaths.extract(from: "a/b.txt a/b.txt").count == 1)
