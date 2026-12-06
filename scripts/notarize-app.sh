@@ -116,7 +116,7 @@ print_log_summary() {
 
 notarise() {
     local app="$1" upload="$work/upload.zip" result="" status submission exit_status=0
-    ditto -c -k --keepParent "$app" "$upload"
+    ditto -c -k --norsrc --noextattr --noqtn --keepParent "$app" "$upload"
     log "submitting to the Apple notary service and waiting"
     # A rejected submission may end notarytool with a non-zero status; its JSON still says why.
     result="$(xcrun notarytool submit "$upload" --keychain-profile "$profile" --wait --timeout 60m \
@@ -158,7 +158,7 @@ main() {
     MC_SIGN_IDENTITY="$identity" "$REPO_DIR/scripts/sign-app.sh" "$app"
     notarise "$app"
     staple_and_verify "$app"
-    ditto -c -k --keepParent "$app" "$work/out.zip"
+    ditto -c -k --norsrc --noextattr --noqtn --keepParent "$app" "$work/out.zip"
     mv -f "$work/out.zip" "$out"
     log "wrote $out"
 }

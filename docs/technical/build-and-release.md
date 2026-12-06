@@ -106,7 +106,7 @@ The flags may be given together. The host is checked the way `HostAddress` check
 2. `scripts/build-app.sh`, ad hoc, with `MC_DEV` and `MC_SIGN_IDENTITY` unset. The gate runs unless `MC_SKIP_CHECK=1` is set, for a quick rebuild; `--local` never skips it.
 3. `scripts/notarize-app.sh build/Octopod.app build/Octopod-<commit>-notarized.zip`:
    1. Re-signs with `scripts/sign-app.sh`: every nested binary, then the app, with the hardened runtime, a secure timestamp and `Resources/Octopod.entitlements`. `APPLE_TEAM_ID` comes from the identity's `(TEAMID)` suffix when unset, so every signature must carry that team.
-   2. Zips the app (`ditto -c -k --keepParent`) and runs `xcrun notarytool submit --keychain-profile <profile> --wait --timeout 60m --output-format json`. When the status is not `Accepted`, it prints `notarytool log`'s `status`, `statusSummary` and each issue's path and message, and stops.
+   2. Zips the app (`ditto -c -k --norsrc --noextattr --noqtn --keepParent`: no AppleDouble `._` entries, so an unzip that writes them as files, as AirDrop's automatic expansion does, cannot leave unsealed files in a framework's root) and runs `xcrun notarytool submit --keychain-profile <profile> --wait --timeout 60m --output-format json`. When the status is not `Accepted`, it prints `notarytool log`'s `status`, `statusSummary` and each issue's path and message, and stops.
    3. `xcrun stapler staple`, `xcrun stapler validate`, and `spctl -a -vvv -t install`, which must report `source=Notarized Developer ID`.
    4. Zips the stapled app again into the output.
 4. Installs the app like `--local`.
