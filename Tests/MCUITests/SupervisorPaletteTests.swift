@@ -114,13 +114,14 @@ struct SupervisorPaletteTests {
             // Docked on Home and the Supervisor page: no second copy of the panel opens.
             #expect(model.supervisorPanel.isOpen == !model.isSupervisorDocked, "\(area)")
         }
-        // On a project page too, about that project.
+        // On a project page, into that project's docked Thread: no ⌘J panel opens there.
         let (page, sent) = model()
         page.openProject(A.path)
         page.togglePalette()
         page.setPaletteQuery("ideas?")
         #expect(pressOptionReturn(page))
-        #expect(P.requests(sent).contains(.sendSupervisorMessage(text: "ideas?", context: page.supervisorContext(for: .project(A.path)))))
+        #expect(P.requests(sent).contains(.sendThreadMessage(projectPath: A.path, text: "ideas?", ideaId: nil)))
+        #expect(!page.supervisorPanel.isOpen)
     }
 
     @Test func thePaletteOpensWithinItsBudgetWithTheNewSection() {

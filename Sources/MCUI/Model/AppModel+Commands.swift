@@ -249,7 +249,7 @@ extension AppModel {
         case .composer: focusComposer()
         case .search: requestSearchFocus()
         case .none: break
-        case .supervisorComposer: if wantsSupervisorThread { supervisorPanel.isFocused = true }
+        case .supervisorComposer: if supervisorPanelShows { supervisorPanel.isFocused = true }
         case .projectComposer: projectPage?.focusComposer()
         case .board(let row): takeBoard(row: row)
         case .memory(let row): takeMemory(row: row)

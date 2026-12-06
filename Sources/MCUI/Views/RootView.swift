@@ -82,10 +82,11 @@ public struct RootView: View {
         }
         .background { Backdrop(isWaiting: model.waitingCount > 0) }
         // The supervisor panel, in every area (⌘J): over the content, never re-laying it out.
-        // Home docks it (or, narrow, draws this same overlay itself), and the Supervisor page
-        // shows it as its thread column: never a second copy.
+        // Home docks it (or, narrow, draws this same overlay itself), the Supervisor page
+        // shows it as its thread column, and a project page docks its own Thread: never a
+        // second conversation (`AppModel.drawsSupervisorPanel`).
         .overlay(alignment: .trailing) {
-            if !model.isShowingHome && !model.isShowingSupervisorPage {
+            if model.drawsSupervisorPanel {
                 SupervisorPanelOverlay(model: model)
             }
         }

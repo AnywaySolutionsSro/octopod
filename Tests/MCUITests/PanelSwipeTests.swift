@@ -151,9 +151,9 @@ struct PanelSwipeTests {
         // The Supervisor page is the supervisor: nothing to swipe.
         model.show(.supervisor)
         #expect(!model.canSwipeSupervisorPanel)
-        // A project page over it shows the ⌘J panel again.
+        // A project page over it docks its own Thread: nothing to swipe either.
         model.openProject(ProjectFixtures.path)
-        #expect(model.isShowingProject && model.canSwipeSupervisorPanel)
+        #expect(model.isShowingProject && !model.canSwipeSupervisorPanel)
 
         // Where it does not work, a committed swipe does nothing.
         model.closeProjectPage()

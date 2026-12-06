@@ -13,10 +13,11 @@ extension AppModel {
             || grants.sheet != nil || isTableViewOpen || git.sheet != nil || git.preview != nil || mcp.sheet != nil
     }
 
-    /// A swipe may bring the panel out or put it away: it is the ⌘J panel here (not docked on
-    /// Home, not the Supervisor page's thread), and nothing modal is open.
+    /// A swipe may bring the panel out or put it away: it is the ⌘J panel here (no page
+    /// embeds a Supervisor conversation: not Home's docked panel, not the Supervisor page's
+    /// thread, not a project page's Thread), and nothing modal is open.
     public var canSwipeSupervisorPanel: Bool {
-        !isSupervisorDocked && !isModalShown
+        !isSupervisorEmbedded && !isModalShown
     }
 
     /// A committed swipe: fingers left (`PanelSwipe.opens`) open the panel as its edge tab

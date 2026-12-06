@@ -18,8 +18,8 @@ Single-letter keys work when no text field has the keyboard. Escape leaves a tex
 | ⌘5 | Dashboard |
 | ⌘K | Open or close the command palette |
 | ⌘F or `/` | Search sessions and commands |
-| ⌘J | Open or close the supervisor panel |
-| ⇧⌘J | Turn the supervisor's Doctor mode on or off |
+| ⌘J | Open or close the supervisor panel. Where the supervisor is on the page (Home in a wide window, the Supervisor page), put the keyboard in its message field or take it out; on a project page, put it in the Thread's message field |
+| ⇧⌘J | Turn the supervisor's Doctor mode on or off (from a project page, it opens on the Supervisor page) |
 | ⌃⌘G | On the Supervisor page: hide or show the Goals / Memory column (on a narrow window, show it over the thread) |
 | ⌃⌘U | On the Supervisor page, on a narrow window: show or hide the suggestions over the thread |
 | ⌃⌘I | With a session open: hide or show the inspector (on a narrow window, show it over the conversation). Works from the composer too |
@@ -34,7 +34,7 @@ Single-letter keys work when no text field has the keyboard. Escape leaves a tex
 | ⌘Z | Undo, while a toast offers **Undo** (a removed project source, a dismissed idea, or a suggestion dismissed by a swipe) and no text field has the keyboard |
 | Escape | Close or cancel the front thing (the overlay, the palette, a sheet, search, reply, a rewind question, the project page) |
 
-On a trackpad, a two-finger swipe from right to left brings the supervisor panel out, and a swipe from left to right puts it away, like ⌘J (see [Swiping the panel in and out](project-page-and-supervisor.md#swiping-the-panel-in-and-out)).
+On a trackpad, a two-finger swipe from right to left brings the supervisor panel out, and a swipe from left to right puts it away, like ⌘J. It does nothing where the supervisor is already on the page: Home in a wide window, the Supervisor page and a project page (see [Swiping the panel in and out](project-page-and-supervisor.md#swiping-the-panel-in-and-out)).
 
 ## Cards (Inbox and Home) and lists
 
