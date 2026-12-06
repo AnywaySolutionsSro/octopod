@@ -166,23 +166,23 @@ public enum ShellContext {
             + "<bash-stderr>\(stderr)</bash-stderr>"
     }
 
-    /// `text` with every `<` that starts a `bash-` or `octopod-` tag (open or close, any case)
-    /// written `‹`, and every `@` written `＠`, so the agent reads no tag and no mention in it.
+    /// `text` with every scalar that is, or folds (NFKC) to, `<` written `‹`, and every one
+    /// that is or folds to `@` written `(at)`, scalar by scalar: the agent reads no tag (not
+    /// even a spaced or full-width one) and no mention in it, by SEC2's own folding rule
+    /// (`TextPresence`) too. `‹` and `(at)` fold to themselves.
     public static func neutral(_ text: String) -> String {
-        var result = ""
-        var rest = Substring(text)
-        while let index = rest.firstIndex(where: { $0 == "<" || $0 == "@" }) {
-            result += rest[..<index]
-            let after = rest[rest.index(after: index)...]
-            if rest[index] == "@" {
-                result += "＠"
+        var result = String.UnicodeScalarView()
+        for scalar in text.unicodeScalars {
+            let folded = String(scalar).precomposedStringWithCompatibilityMapping
+            if folded.contains("@") {
+                result.append(contentsOf: "(at)".unicodeScalars)
+            } else if folded.contains("<") {
+                result.append("‹")
             } else {
-                let name = (after.first == "/" ? after.dropFirst() : after).prefix(8).lowercased()
-                result += name.hasPrefix("bash-") || name.hasPrefix("octopod-") ? "‹" : "<"
+                result.append(scalar)
             }
-            rest = after
         }
-        return result + rest
+        return String(result)
     }
 
     /// The text holds the boundary: the host refuses it as a message.

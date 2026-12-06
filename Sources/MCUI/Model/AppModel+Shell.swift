@@ -52,8 +52,7 @@ extension AppModel {
         for run in shellCards(for: sessionId) {
             guard let command = pendingShell.removeValue(forKey: run.id) else { continue }
             updateShellRun(run.id, in: sessionId) { $0.in(directory) }
-            // The whole command and folder: nothing is signed that the prompt did not show.
-            let reason = "run “\(command)” on the Studio in \(directory)"
+            let reason = Self.shellReason(command, directory: directory)
             sendProven(.shell(sessionId: sessionId, directory: directory, command: command), reason: reason, declined: { [weak self] in
                 self?.updateShellRun(run.id, in: sessionId) { $0.failing("Not run: Touch ID was not given.") }
             }) { proof in
@@ -61,6 +60,16 @@ extension AppModel {
             }
         }
     }
+
+    /// What the Touch ID prompt says: the command on one line, its length when it is cut
+    /// or spans lines (the card above the composer shows it whole), and the folder.
+    static func shellReason(_ command: String, directory: String) -> String {
+        let line = CardText.plain(command, maxLength: shellReasonLength)
+        let length = line == command ? "" : " (\(command.count) characters; the card shows it whole)"
+        return "run “\(line)”\(length) on the Studio in \(CardText.plain(directory, maxLength: shellReasonLength))"
+    }
+
+    static let shellReasonLength = 160
 
     /// The host's word on a run of this client's.
     func applyShellRun(_ update: ShellRunUpdate) {

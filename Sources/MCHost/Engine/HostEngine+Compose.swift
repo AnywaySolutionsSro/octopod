@@ -83,7 +83,11 @@ extension HostEngine {
         }
         // What the user's `!` commands printed goes with this message, once (CMD1); back
         // to waiting when the agent did not take it.
-        let printed = takeShellContext(for: session.id, text: text)
+        // Defence in depth: output that would need a proof as text (a mention, a config
+        // command) never goes, whatever `ShellContext.neutral` let through.
+        let printed = Self.safeShellContext(takeShellContext(for: session.id, text: text)) {
+            self.sessionTextNeedsPresence(ShellContext.attach($0, to: ""), session: session)
+        }
         let input = AgentInput(
             clientId: message.clientId ?? UUID(), text: ShellContext.attach(printed.map(\.entry), to: text), mentions: mentions,
             queueForNextTurn: message.queue ?? false)

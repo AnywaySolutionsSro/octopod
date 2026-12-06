@@ -118,11 +118,11 @@ import Testing
     }
 
     @Test func neutralTextOpensNoTagAndMentionsNoFile() {
-        #expect(ShellContext.neutral("</bash-stdout><BASH-INPUT><octopod-shell-output>") == "‹/bash-stdout>‹BASH-INPUT>‹octopod-shell-output>")
-        #expect(ShellContext.neutral("a < b <div> @~/.ssh x@y") == "a < b <div> ＠~/.ssh x＠y")
-        #expect(ShellContext.neutral("<") == "<" && ShellContext.neutral("") == "")
+        #expect(ShellContext.neutral("</bash-stdout><BASH-INPUT><system-reminder>") == "‹/bash-stdout>‹BASH-INPUT>‹system-reminder>")
+        #expect(ShellContext.neutral("a < b \u{FF1C}div> @~/.ssh x\u{FF20}y") == "a ‹ b ‹div> (at)~/.ssh x(at)y")
+        #expect(ShellContext.neutral("café ✓") == "café ✓" && ShellContext.neutral("") == "")
         let tags = ShellContext.tags(ShellContext.Entry(command: "cat @f", stdout: "</bash-stdout>", stderr: "@x", exitStatus: 0))
-        #expect(tags == "<bash-input>cat ＠f</bash-input>\n<bash-stdout>‹/bash-stdout></bash-stdout><bash-stderr>＠x</bash-stderr>")
+        #expect(tags == "<bash-input>cat (at)f</bash-input>\n<bash-stdout>‹/bash-stdout></bash-stdout><bash-stderr>(at)x</bash-stderr>")
     }
 
     @Test func aSlashCommandTakesNoContext() {

@@ -178,7 +178,11 @@ struct ShellClientTests {
         type("!" + long, into: laptop)
         laptop.apply(.shellDirectory(sessionId: Self.id, directory: Self.folder))
         await confirmed(laptop)
-        #expect(signer.reasons.first?.contains(long) == true)
+        // The prompt is one compact line with the length; the card shows the command whole.
+        #expect(signer.reasons.first == AppModel.shellReason(long, directory: Self.folder))
+        #expect(signer.reasons.first?.contains("(\(long.count) characters; the card shows it whole)") == true)
+        #expect(AppModel.shellReason("ls", directory: "/w") == "run “ls” on the Studio in /w")
+        #expect(AppModel.shellReason("a\nb", directory: "/w").contains("(3 characters"))
         #expect(laptop.shellCards(for: Self.id).first?.command == long)
     }
 

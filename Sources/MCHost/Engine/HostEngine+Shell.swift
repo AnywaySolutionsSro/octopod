@@ -81,6 +81,13 @@ extension HostEngine {
         return shell.context.removeValue(forKey: sessionId) ?? []
     }
 
+    /// `taken`, or none when its text would need a presence proof (`needsPresence`).
+    static func safeShellContext(
+        _ taken: [PendingShellOutput], needsPresence: ([ShellContext.Entry]) -> Bool
+    ) -> [PendingShellOutput] {
+        taken.isEmpty || !needsPresence(taken.map(\.entry)) ? taken : []
+    }
+
     /// The agent did not take the message: its output waits for the next one, before
     /// anything that finished since.
     func restoreShellContext(_ taken: [PendingShellOutput], for sessionId: String) {

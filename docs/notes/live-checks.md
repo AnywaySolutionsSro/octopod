@@ -180,6 +180,7 @@ In a session of the scratch repo, from the Studio and then from the MacBook. Run
 | 6.4 | `!sleep 120` from the MacBook, then turn its Wi-Fi off | `ps` on the Studio | `sleep` is gone within a second of the link closing |
 | 6.5 | `!ls`, then a message "what did ls print?" | The agent's answer and the conversation | The agent names the files; your bubble shows only your message |
 | 6.6 | `!npm login` (or any command that prompts) | The card | It ends at once with the terminal hint; nothing waits |
+| 6.7 | From the MacBook, `!echo` with about 1,000 characters, and a two-line command (`!echo a` Shift-Return `echo b`) | The Touch ID prompt | The prompt shows the command on one line, cut with "(N characters; the card shows it whole)", and the folder. Record what macOS itself cuts, if anything |
 
 ## Not live checks
 

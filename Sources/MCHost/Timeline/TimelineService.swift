@@ -161,7 +161,8 @@ public actor TimelineService {
 
     static func excerpt(_ item: TimelineItem) -> String? {
         switch item.kind {
-        case .userMessage(let text): "User: " + text
+        // Never what the user's `!` commands printed as the user's words (CMD1).
+        case .userMessage(let text): "User: " + ShellContext.shown(text)
         case .assistantText(let text): "Agent: " + text
         case .toolCall, .plan, .notice, .unknown: nil
         }

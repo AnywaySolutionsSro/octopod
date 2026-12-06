@@ -235,7 +235,7 @@ final class FakeShell: ShellProcessRunning {
         #expect(sent.components(separatedBy: "</bash-stdout>").count == 2)
         #expect(sent.components(separatedBy: "<bash-input>").count == 2)
         #expect(sent.components(separatedBy: ShellContext.boundary).count == 2)
-        #expect(sent.contains("‹/BASH-INPUT>") && sent.contains("＠~/.ssh"))
+        #expect(sent.contains("‹/BASH-INPUT>") && sent.contains("(at)~/.ssh"))
         // A message that holds the boundary is refused, so it cannot hide its own remainder.
         let clientId = UUID()
         let refused = await h.engine.handle(
@@ -305,6 +305,22 @@ final class FakeShell: ShellProcessRunning {
         #expect(HostEngine.wasRefused([.inputState(sessionId: id, clientId: UUID(), state: .dropped)]))
         #expect(!HostEngine.wasRefused([.inputState(sessionId: id, clientId: UUID(), state: .delivered)]))
         #expect(await h.engine.takeShellContext(for: id, text: "/compact") == [])
+    }
+
+    /// Re-review I1: output whose text would need a proof never goes, whatever got through.
+    @Test func outputThatWouldNeedAProofIsDropped() {
+        let output = [PendingShellOutput(runId: UUID(), entry: ShellContext.Entry(command: "a", stdout: "", stderr: "", exitStatus: 0))]
+        #expect(HostEngine.safeShellContext(output) { _ in true } == [])
+        #expect(HostEngine.safeShellContext(output) { _ in false } == output)
+        #expect(HostEngine.safeShellContext([]) { _ in true } == [])
+    }
+
+    /// Re-review I2: the Supervisor's excerpts and an export never show the output as the user's words.
+    @Test func excerptsAndExportsLeaveTheOutputOut() {
+        let entry = ShellContext.Entry(command: "ls", stdout: "a", stderr: "", exitStatus: 0)
+        let item = TimelineItem(id: "u", at: Date(), kind: .userMessage(text: ShellContext.attach([entry], to: "do it")))
+        #expect(TimelineService.excerpt(item) == "User: do it")
+        #expect(SessionExport.block(item, speaker: "Claude") == "\n## You\n\ndo it\n")
     }
 
     @Test func theWordsForEachEnding() {
