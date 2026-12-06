@@ -60,6 +60,8 @@ struct Composer: View {
     /// The draft's caret and selection, and the prompt history (`ComposerEditor`); nil:
     /// neither is kept.
     var draftKeeping: DraftKeeping?
+    /// The draft starts with `!`: Return runs it on the Studio (CMD1), and the composer says so.
+    var runsShell = false
     let onSend: () -> Void
 
     init(
@@ -135,6 +137,9 @@ struct Composer: View {
             if !attachments.isEmpty {
                 AttachmentChipRow(attachments: attachments, onRemove: removeAttachment)
             }
+            if runsShell {
+                ShellModeLabel()
+            }
             editor
             if let bypassConfirmation {
                 BypassConfirmBar(confirmation: bypassConfirmation)
@@ -162,7 +167,8 @@ struct Composer: View {
         .simultaneousGesture(TapGesture().onEnded(focusEditor))
         .flatLayer(
             RoundedRectangle(cornerRadius: Metrics.layerRadius, style: .continuous),
-            stroke: Interaction.focusRing(isFocused: isFocused && isEnabled, rest: Palette.strokeStrong), floating: true)
+            stroke: runsShell ? Palette.signal : Interaction.focusRing(isFocused: isFocused && isEnabled, rest: Palette.strokeStrong),
+            floating: true)
         .overlay(alignment: .topLeading) {
             if let picker = mentions?.picker {
                 MentionPickerView(picker: picker, isSearching: mentions?.isSearching == true, onAccept: acceptMention)

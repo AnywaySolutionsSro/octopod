@@ -135,6 +135,7 @@ See [rules-and-decisions.md](rules-and-decisions.md) and [presence-and-phone.md]
 | `Engine/HostEngine+SupervisorTools.swift` | What the supervisor's read tools may ask | [supervisor.md](supervisor.md) |
 | `Lifecycle/HostEngine+AgentLifecycle.swift`, `+Relaunch`, `+Login`, `+Update` | Agents, restart, sign-in, update | [agents-and-lifecycle.md](agents-and-lifecycle.md) |
 | `Resilience/HostEngine+Recovery.swift` | Interrupted sessions and resume | [resilience.md](resilience.md) |
+| `Engine/HostEngine+Shell.swift`, `Engine/ShellOutput.swift`, `Process/ShellProcess.swift` | `!` commands from the composer: run, stream, stop, and the output for the agent's next message | [wire-protocol.md](wire-protocol.md#shell-commands), [security.md](security.md#processes) |
 
 ## Projects: explicit and suggested
 

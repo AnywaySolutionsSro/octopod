@@ -107,6 +107,8 @@ On the conversation, `j` and `k` move through the turns, `o` or Return opens or 
 | Tab | Accept the highlighted completion. While **Switch to Allow everything?** asks, Tab moves the keyboard to that bar: Return confirms (only with an empty composer), Escape keeps the mode, Tab or typing goes back. Otherwise Tab does nothing; it never leaves the composer |
 | → | With the caret at the end: accept the highlighted completion |
 | `/` at the start | Show the session's commands; ↑ ↓ move, Tab or Return insert, Escape closes |
+| `!` at the start | Return runs the rest as a shell command on the Studio, in the session's folder ([Running a command on the Studio](conversation-and-composer.md#running-a-command-on-the-studio-)) |
+| `\!` at the start | Send a message that starts with `!` to the agent |
 | `@` at the start of a word | Mention a file, agent or skill; ↑ ↓ move, Tab or Return insert, Escape closes |
 | ↑ on the first line | The previous prompt you sent in this session |
 | ↓ on the last line | The next prompt; past the newest, what you were typing |

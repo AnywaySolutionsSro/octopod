@@ -53,8 +53,17 @@ extension AppModel {
               sessions.contains(where: { $0.id == id }) else { return }
         closeMentionPicker()
         guard !attachments.hasAttachments(id) else { return sendComposerWithAttachments(id) }
-        let text = composerDraft(for: id).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        let typed = composerDraft(for: id).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty else { return }
+        // `!command` runs on the Studio (CMD1); `\!` sends a literal `!` to the agent.
+        let text: String
+        switch ShellInput.parse(typed) {
+        case .command(let command):
+            runShellCommand(command, typed: typed, sessionId: id)
+            return
+        case .message(let message):
+            text = message
+        }
         // A command Octopod handles itself (`/context`, `/model opus`) is not sent as text.
         guard !runTypedCommand(text, sessionId: id) else {
             // Recorded when it ran (the draft went), not when it only asked or explained.

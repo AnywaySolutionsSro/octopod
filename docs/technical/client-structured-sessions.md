@@ -13,6 +13,16 @@ types are in [wire-protocol.md](wire-protocol.md). Spec: §8 and §8a of
   at once as `ClientMessage.sendText(sessionId:text:clientId:mentions:queue:)` under a fresh
   `clientId`: exactly one message goes into the outbox, and nothing is awaited.
 - Every sender goes through `submit`: the composer, the Review sheet, attachments.
+- A draft that starts with `!` is not a message (`ShellInput.parse`, CMD1): `sendComposer` hands it
+  to `runShellCommand` (`Sources/MCUI/Model/AppModel+Shell.swift`), which asks the host for the
+  session's folder (`readShellDirectory`), then signs (on a laptop) and sends `runShell`. Each run is
+  a `ShellRunView` card above the composer (`ShellRunCard`), fed by `shellRun` updates; a refusal
+  lands on its card (`shellRequestFailed`). `composerRunsShell` gives the composer its
+  **Run on the Studio** label (not with an attachment: the draft is then a message). × on a card
+  sends `stopShell` for a running run and `discardShellOutput`. A leading `\!` is sent as a message
+  with one `!`. The host sends user messages without the output it added, so the client strips
+  nothing. `PromptHistory.seeded` recalls only the user's own messages, never one with an
+  `author`. See [wire-protocol.md](wire-protocol.md#shell-commands).
 - While the link comes back, the message is held (`HeldSends`, see "After a drop" below).
   The `clientId` is minted when the message is held, so a resend names the same message.
   Its chip shows once the message is sent.

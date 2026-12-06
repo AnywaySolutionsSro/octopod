@@ -28,7 +28,8 @@ extension ClientMessage {
              .prepareArtifactDownload(let id, _), .beginAttachment(_, let id, _, _, _), .answerTrustPrompt(let id, _, _),
              .runCommand(let id, _, _, _), .setSessionMode(let id, _, _), .searchFiles(let id, _, _),
              .openInTerminal(let id, _, _), .returnFromTerminal(let id, _), .cancelInput(let id, _),
-             .gitStatus(.session(let id)), .previewGitAction(.session(let id), _):
+             .gitStatus(.session(let id)), .previewGitAction(.session(let id), _), .readShellDirectory(let id),
+             .runShell(let id, _, _, _, _), .stopShell(let id, _), .discardShellOutput(let id, _):
             id
         default:
             nil
@@ -66,6 +67,8 @@ extension ClientMessage {
              .dismissProposalRecord(let id), .editNote(let id, _, _), .confirmNote(let id, _), .recordProposalControl(let id, _, _, _),
              .sendProposedReply(let id, _, _, _),
              .reviseBrief(let id, _, _), .confirmMcpChange(let id, _), .discardMcpChange(let id):
+            id.uuidString
+        case .runShell(_, let id, _, _, _), .stopShell(_, let id), .discardShellOutput(_, let id):
             id.uuidString
         case .orderGoals(let ids):
             ids.first?.uuidString
@@ -133,4 +136,7 @@ public enum RequestName {
     public static let reviseBrief = "reviseBrief"
     public static let giveGrant = "giveGrant"
     public static let sendProposedReply = "sendProposedReply"
+    public static let readShellDirectory = "readShellDirectory"
+    public static let runShell = "runShell"
+    public static let stopShell = "stopShell"
 }

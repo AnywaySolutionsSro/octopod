@@ -65,6 +65,20 @@ private final class SlowClient: Sendable {
         }
     }
 
+    /// CMD1 review I1: a user message is sent to clients without the `!` output the host
+    /// added after it.
+    @Test func aUserMessageIsShownWithoutTheShellOutputItCarried() async throws {
+        try await withService { service, _ in
+            let entry = ShellContext.Entry(command: "ls", stdout: "a", stderr: "", exitStatus: 0)
+            let sent = TimelineItem(id: "u", at: Self.at, kind: .userMessage(text: ShellContext.attach([entry], to: "what now?")))
+            await service.ingest(sessionId: "s-1", items: [sent], reset: false)
+            let client = TimelineRecorder()
+            await service.watch(timelineSession(), after: nil, client: client.client)
+            let shown = TimelineItem(id: "u", at: Self.at, kind: .userMessage(text: "what now?"))
+            #expect(client.messages == [.timeline(sessionId: "s-1", items: [shown], reset: true)])
+        }
+    }
+
     @Test func aBusyWatcherGetsAtMostOneMessagePerInterval() async throws {
         try await withService { service, clock in
             let client = TimelineRecorder()

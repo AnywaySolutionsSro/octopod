@@ -50,7 +50,7 @@ enum SessionExport {
     /// One item's section, or nil for a kind that has nothing to show.
     static func block(_ item: TimelineItem, speaker: String) -> String? {
         switch item.kind {
-        case .userMessage(let text): "\n## You\n\n" + body(text) + "\n"
+        case .userMessage(let text): "\n## You\n\n" + body(ShellContext.shown(text)) + "\n"
         case .assistantText(let text): "\n## \(speaker)\n\n" + body(text) + "\n"
         case .toolCall(let call):
             "\n- " + line(call.name) + ": " + line(call.summary) + " (" + call.status.rawValue + ")\n"

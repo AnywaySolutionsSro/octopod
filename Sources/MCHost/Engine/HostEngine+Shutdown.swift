@@ -108,6 +108,7 @@ extension HostEngine {
     /// the next run (`reapOrphans`).
     public func shutdownSessions(within limit: Duration = .seconds(10)) async {
         drive.stopping = true
+        endAllShellRuns()
         let drivers = registry.liveIds.sorted().compactMap { registry.remove($0)?.0 }
         guard !drivers.isEmpty else { return log("host: let go of 0 agents for the quit") }
         let releases = drivers.map { driver in Task { await self.release(driver) } }

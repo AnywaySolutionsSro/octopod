@@ -135,6 +135,8 @@ public actor HostEngine {
     var mcpWatches: Set<String> = []
     /// Each agent and project's last list and the read under way (`listMcpServers`).
     var mcpLists = McpListCache()
+    /// Shell commands typed after `!`: running ones and their output for the agent (`HostEngine+Shell`).
+    var shell = ShellState()
     /// Project logos (`HostEngine+Logos`).
     lazy var logos = ProjectLogoStore(directory: paths.logosDir)
 
@@ -223,6 +225,10 @@ public actor HostEngine {
 
     /// Applies the MCP servers turned off in Octopod, already written to the config file
     /// (`HostEngine+McpOff`).
+    func useShell(_ state: ShellState) {
+        shell = state
+    }
+
     func useMcpOff(_ names: Set<String>, for agent: AgentKind) {
         config = config.settingMcpOff(names, for: agent)
     }

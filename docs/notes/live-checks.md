@@ -168,6 +168,20 @@ walk added. The sign-in items need a real OAuth MCP server you own a test accoun
 | 5.15 | (MCP2) With that session running, turn the switch back on, then off again; then **Don't ask for these** on another session's banner, **Undo**, and again without Undo | The journal and the banner | `mcp_toggle … enabled: true` then `false` in the running session; Undo sends nothing; the second time one `setMcpServersOff` reaches the host (host log: "turned off in Octopod") and every running session gets its toggles. `~/.claude.json` and `~/.claude/settings.json` are unchanged (compare their modification times) |
 | 5.16 | (MCP3) In a throwaway sandbox (empty `HOME` and `CLAUDE_CONFIG_DIR` under the scratchpad, never the real home), drive one stream-json session by hand: `initialize`, then `mcp_toggle {serverName, enabled: false}` for a configured stdio server, then close stdin. Copy `~/.claude.json` and every `settings*.json` of that sandbox (user and project `.claude/`) before and compare with `cmp` after | `cmp` of each file, and a second session's `mcp_status` | Record whether the files are byte-identical and whether the second session starts with the server `disabled`. If Claude Code remembers the toggle (e.g. `disabledMcpServers` in `~/.claude.json`), change the manual, `docs/technical/mcp-servers.md` and `McpUseSwitch.help` to say so plainly |
 
+## 6. `!` commands (CMD1)
+
+In a session of the scratch repo, from the Studio and then from the MacBook. Run only harmless commands.
+
+| # | Do | Look at | Pass, or what to record |
+|---|---|---|---|
+| 6.1 | `!echo $SHELL; echo $PATH; pwd` | The card | The login shell (`$SHELL -l -c`) ran: your shell, the login `PATH` (Homebrew's folders in it), the session's folder. Record anything your profile prints that shows up in the output |
+| 6.2 | `!env \| grep -c -E '^(ANTHROPIC\|OPENAI\|CLAUDE_CODE)'` | The card | `0`. `CLAUDE_CONFIG_DIR` is there when you set it |
+| 6.3 | `!sleep 120`, then **Stop** | Activity Monitor or `ps` in a terminal | The shell and `sleep` are gone at once |
+| 6.4 | `!sleep 120` from the MacBook, then turn its Wi-Fi off | `ps` on the Studio | `sleep` is gone within a second of the link closing |
+| 6.5 | `!ls`, then a message "what did ls print?" | The agent's answer and the conversation | The agent names the files; your bubble shows only your message |
+| 6.6 | `!npm login` (or any command that prompts) | The card | It ends at once with the terminal hint; nothing waits |
+| 6.7 | From the MacBook, `!echo` with about 1,000 characters, and a two-line command (`!echo a` Shift-Return `echo b`) | The Touch ID prompt | The prompt shows the command on one line, cut with "(N characters; the card shows it whole)", and the folder. Record what macOS itself cuts, if anything |
+
 ## Not live checks
 
 - Widen the F3 personal-data scan to `*.jsonl` and `*.json` when F3 merges (a code task).

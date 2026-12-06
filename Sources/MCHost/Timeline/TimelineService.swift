@@ -161,7 +161,8 @@ public actor TimelineService {
 
     static func excerpt(_ item: TimelineItem) -> String? {
         switch item.kind {
-        case .userMessage(let text): "User: " + text
+        // Never what the user's `!` commands printed as the user's words (CMD1).
+        case .userMessage(let text): "User: " + ShellContext.shown(text)
         case .assistantText(let text): "Agent: " + text
         case .toolCall, .plan, .notice, .unknown: nil
         }
@@ -277,8 +278,10 @@ public actor TimelineService {
     /// `item` with its mark, when it is a user message someone else sent; the agent's items
     /// and the user's own carry none.
     private func marked(_ item: TimelineItem, in timeline: SessionTimeline) -> TimelineItem {
-        guard case .userMessage = item.kind else { return item.authored(by: nil) }
-        return item.authored(by: timeline.authors.value(item.id))
+        guard case .userMessage(let text) = item.kind else { return item.authored(by: nil) }
+        // Shown without what the user's `!` commands printed, which went to the agent with it (CMD1).
+        let shown = TimelineItem(id: item.id, at: item.at, kind: .userMessage(text: ShellContext.shown(text)))
+        return shown.authored(by: timeline.authors.value(item.id))
     }
 
     private func store(_ item: TimelineItem, in timeline: SessionTimeline) {

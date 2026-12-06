@@ -70,6 +70,8 @@ extension AppModel {
         // A start or a trust check New session waits for: the panel says it; no toast as well.
         if subject.answers(RequestName.startSession, RequestName.resumeConversation), startFailed(error) { return }
         if folderTrustFailed(subject, error.message) { return }
+        // A refused `!` command: its card says why; no toast as well.
+        if shellRequestFailed(subject, error.message) { return }
         if subject.answers(RequestName.setMcpServersOff) {
             // The switches show the host's set again; an open sheet says why, else a toast.
             mcpOff.refused()

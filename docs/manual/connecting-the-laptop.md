@@ -64,6 +64,7 @@ With the approval key in place, the Studio accepts some requests from the laptop
 - **Approve for this session** on any request;
 - opening a session in a terminal (**Open in terminal**), and each time the laptop shows a terminal of the Studio: a session open in a terminal, or Claude's sign-in. Touch ID confirms that one terminal; if you cancel, the terminal stays closed and says why;
 - adding or removing a project source;
+- running a command typed after `!` in a session's composer, for exactly that command, session and folder ([Running a command on the Studio](conversation-and-composer.md#running-a-command-on-the-studio-));
 - **Delete for good** on a recent cleanup (deleting a folder from the Studio's Trash);
 - signing an agent in on the Studio: Claude's **Open sign-in in terminal**, and Codex's sign-in;
 - **Update** on an agent's card;

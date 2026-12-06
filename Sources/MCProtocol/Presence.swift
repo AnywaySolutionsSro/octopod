@@ -152,6 +152,11 @@ public enum PresenceStatement: Equatable, Sendable {
     /// (SEC4): a proof for one prompt, folder, mode, agent, checkout, model or effort never
     /// fits another.
     case startPrompt(projectPath: String, mode: PermissionMode?, agent: AgentKind, promptHash: String, runHash: String)
+    /// Running shell command `commandHash` (`shell(sessionId:directory:command:)`) in
+    /// `directory` for session `sessionId` (`ClientMessage.runShell`, CMD1): a command the user
+    /// typed after `!`, run as the user on the Studio. A proof for one command, folder or
+    /// session never fits another.
+    case shell(sessionId: String, directory: String, commandHash: String)
 
     static let version = "mc-presence-1"
 
@@ -246,6 +251,8 @@ public enum PresenceStatement: Equatable, Sendable {
         case .message(let sessionId, let textHash): ["message", Self.hash(sessionId), textHash]
         case .startPrompt(let projectPath, let mode, let agent, let promptHash, let runHash):
             ["start-prompt", mode?.rawValue ?? "default", agent.rawValue, Self.hash(projectPath), promptHash, runHash]
+        case .shell(let sessionId, let directory, let commandHash):
+            ["shell", Self.hash(sessionId), Self.hash(directory), commandHash]
         }
         return Data(([Self.version] + fields + [seconds]).joined(separator: "|").utf8)
     }
@@ -275,6 +282,11 @@ public enum PresenceStatement: Equatable, Sendable {
     /// The statement for sending `text`, exactly as the client sends it, to `sessionId`.
     public static func message(sessionId: String, text: String) -> PresenceStatement {
         .message(sessionId: sessionId, textHash: hash(text))
+    }
+
+    /// The statement for running `command` in `directory` for session `sessionId`.
+    public static func shell(sessionId: String, directory: String, command: String) -> PresenceStatement {
+        .shell(sessionId: sessionId, directory: directory, commandHash: hash(command))
     }
 
     /// The statement for starting a session in `projectPath` in `mode` with `prompt`, exactly
