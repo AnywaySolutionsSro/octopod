@@ -20,12 +20,21 @@ import MCProtocol
 /// What `record` found: whether Codex now trusts the folder, and the other folders whose
 /// `projects` entry appeared or changed meanwhile (at most `maxOtherFolders`, cleaned).
 struct TrustRecording: Equatable, Sendable {
-    let trusted: Bool
+    /// What the last `config/read` said of the folder (`CodexTrust.judge`).
+    let finding: CodexTrust.Finding
     let otherFolders: [String]
+    /// Whether the folder was trusted before Codex was asked: nothing was loaded.
+    var already = false
+
+    var trusted: Bool { finding.trusts }
 }
 
 enum CodexTrustProbe {
     static let maxOtherFolders = 8
+    /// How often `config/read` is asked after the thread loaded, `recordPause` apart, before
+    /// the trust counts as not recorded: Codex may write its config just after it answers.
+    static let recordReads = 3
+    static let recordPause: Duration = .milliseconds(500)
     static let timeLimit: Duration = .seconds(30)
     static let initializeLine = CodexUsageProbe.initializeLine
     static let initializedLine = CodexUsageProbe.initializedLine
@@ -35,24 +44,31 @@ enum CodexTrustProbe {
         static let account: Int64 = 2
         static let firstRead: Int64 = 3
         static let thread: Int64 = 4
+        /// The reads after the thread loaded are numbered from here.
         static let lastRead: Int64 = 5
     }
 
+    /// `scope` names the keys Codex looks the folder up by; nil: the folder itself.
     static func read(
-        transport: any AgentTransport, cwd: String, timeLimit: Duration = timeLimit,
+        transport: any AgentTransport, cwd: String, scope: CodexTrust.Scope? = nil, timeLimit: Duration = timeLimit,
         sleep: @escaping @Sendable (Duration) async throws -> Void = BoundedWork.suspendingSleep
-    ) async -> Result<Bool, UsageProbeFailure> {
-        await probe(transport, cwd: cwd, timeLimit: timeLimit, sleep: sleep) { (lines: inout UsageProbeLines) async throws(UsageProbeFailure) -> Bool in
+    ) async -> Result<CodexTrust.Finding, UsageProbeFailure> {
+        let scope = scope ?? CodexTrust.Scope(folder: cwd)
+        return await probe(transport, cwd: cwd, timeLimit: timeLimit, sleep: sleep) {
+            (lines: inout UsageProbeLines) async throws(UsageProbeFailure) -> CodexTrust.Finding in
             try await greet(transport, &lines)
-            return CodexTrust.recordsTrust(cwd: cwd, configRead: try await configRead(cwd, id: Id.firstRead, transport, &lines))
+            return CodexTrust.judge(scope, configRead: try await configRead(cwd, id: Id.firstRead, transport, &lines))
         }
     }
 
+    /// `pause` waits between the reads after the thread loaded.
     static func record(
-        transport: any AgentTransport, cwd: String, timeLimit: Duration = timeLimit,
-        sleep: @escaping @Sendable (Duration) async throws -> Void = BoundedWork.suspendingSleep
+        transport: any AgentTransport, cwd: String, scope: CodexTrust.Scope? = nil, timeLimit: Duration = timeLimit,
+        sleep: @escaping @Sendable (Duration) async throws -> Void = BoundedWork.suspendingSleep,
+        pause: @escaping @Sendable (Duration) async throws -> Void = BoundedWork.suspendingSleep
     ) async -> Result<TrustRecording, UsageProbeFailure> {
-        await probe(transport, cwd: cwd, timeLimit: timeLimit, sleep: sleep) {
+        let scope = scope ?? CodexTrust.Scope(folder: cwd)
+        return await probe(transport, cwd: cwd, timeLimit: timeLimit, sleep: sleep) {
             (lines: inout UsageProbeLines) async throws(UsageProbeFailure) -> TrustRecording in
             try await greet(transport, &lines)
             try await send(.accountRead, id: Id.account, transport)
@@ -60,14 +76,21 @@ enum CodexTrustProbe {
                   WireField.string(account, "type") == CodexSession.subscriptionAccount
             else { throw .notSubscription }
             let before = try await configRead(cwd, id: Id.firstRead, transport, &lines)
-            if CodexTrust.recordsTrust(cwd: cwd, configRead: before) { return TrustRecording(trusted: true, otherFolders: []) }
+            let found = CodexTrust.judge(scope, configRead: before)
+            // Trusted already, or something Codex's load would not change: nothing is loaded.
+            guard found == .notRecorded else { return TrustRecording(finding: found, otherFolders: [], already: found.trusts) }
             let params = CodexThreadParams(
                 cwd: cwd, sandbox: .workspaceWrite, approvalPolicy: .onRequest, model: nil, effort: nil, hooksEnabled: false)
             try await send(.threadStart(params), id: Id.thread, transport)
             _ = try await reply(to: Id.thread, &lines)
-            let after = try await configRead(cwd, id: Id.lastRead, transport, &lines)
-            return TrustRecording(
-                trusted: CodexTrust.recordsTrust(cwd: cwd, configRead: after), otherFolders: otherFolders(cwd, before: before, after: after))
+            var after = before
+            var finding = found
+            for attempt in 0..<recordReads where finding == .notRecorded {
+                if attempt > 0 { try? await pause(recordPause) }
+                after = try await configRead(cwd, id: Id.lastRead + Int64(attempt), transport, &lines)
+                finding = CodexTrust.judge(scope, configRead: after)
+            }
+            return TrustRecording(finding: finding, otherFolders: otherFolders(cwd, before: before, after: after))
         }
     }
 

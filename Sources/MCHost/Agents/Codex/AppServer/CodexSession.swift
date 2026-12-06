@@ -83,6 +83,8 @@ public actor CodexSession: AgentSession {
     let tick: Duration
     /// The folder as Codex is told it: the thread's `cwd`, and where trust is looked up.
     let cwd: String
+    /// The keys Codex looks `cwd`'s trust up by (`AgentLaunchSpec.trustScope`).
+    var trustScope: CodexTrust.Scope { spec.trustScope ?? CodexTrust.Scope(folder: cwd) }
 
     var mapper: CodexEventMapper
     var correlator = RPCCorrelator()

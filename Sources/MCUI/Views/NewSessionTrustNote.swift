@@ -14,6 +14,9 @@ struct NewSessionTrustNote: View {
     static let unreadable = "Couldn't check whether Codex trusts this folder"
     static let worktree = "A new worktree is a folder Codex doesn't trust yet"
     static let worktreeDetail = "Codex runs Allow everything only in a folder it trusts. Turn off Separate worktree under Options, or use the Rules engine."
+    static let notRepository = "Codex doesn't record trust outside a Git repository"
+    static let notRepositoryDetail = "This folder isn't a Git repository, so Codex doesn't record trust for it. "
+        + "Use the Rules engine: the session asks before it changes files."
     static let recording = "Asking Codex to record that it trusts this folder…"
 
     var body: some View {
@@ -40,6 +43,9 @@ struct NewSessionTrustNote: View {
                     .fixedSize()
                 rulesButton
             }
+        case .notRepository:
+            headline(Self.notRepository, detail: Self.notRepositoryDetail)
+            rulesButton
         case .worktree:
             headline(Self.worktree, detail: Self.worktreeDetail)
             rulesButton

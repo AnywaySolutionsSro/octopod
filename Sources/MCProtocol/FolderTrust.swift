@@ -23,8 +23,15 @@ public struct FolderTrust: Codable, Sendable, Hashable {
     public let state: State
     /// Why the trust could not be read or recorded, in the host's fixed words; nil otherwise.
     public let failure: String?
+    /// True when the folder is not in a Git repository (CDX2). Codex records trust only for
+    /// a Git repository, so **Trust this folder in Codex** cannot work there and is not
+    /// offered. Nil from an older host.
+    public let notRepository: Bool?
 
-    public init(agent: AgentKind, projectPath: String, shownPath: String, state: State, failure: String? = nil) {
+    public init(
+        agent: AgentKind, projectPath: String, shownPath: String, state: State, failure: String? = nil, notRepository: Bool? = nil
+    ) {
+        self.notRepository = notRepository
         self.agent = agent
         self.projectPath = projectPath
         self.shownPath = shownPath

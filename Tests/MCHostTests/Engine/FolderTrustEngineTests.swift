@@ -22,18 +22,22 @@ import Testing
 
     static func recordSteps(_ path: String, after level: String?) -> [AgentScript.Step] {
         CodexTrustProbeTests.greeting + CodexTrustProbeTests.subscription + [S.expect("config/read"), S.reply(trustRead(path, nil))]
-            + CodexTrustProbeTests.threadStarted + [S.expect("config/read"), S.reply(trustRead(path, level))]
+            + CodexTrustProbeTests.threadStarted
+            + Array(repeating: [S.expect("config/read"), S.reply(trustRead(path, level))], count: level == nil ? CodexTrustProbe.recordReads : 1)
+            .flatMap { $0 }
     }
 
     /// A lifecycle harness whose Codex processes replay `steps` (for `demo`'s path), with the
     /// home of the Studio set to the projects' parent so paths show as `~/…`.
     static func harness(
         _ steps: @escaping (String) -> [AgentScript.Step], codexInstalled: Bool = true, base: URL = LifecycleHarness.newBase(),
-        gitTools: GitTools = git
+        gitTools: GitTools = git, repository: Bool = true
     ) async throws -> (LifecycleHarness, Recorder) {
         let path = base.appendingPathComponent("projects/demo").path
         let (runtime, recorder) = ScriptedRuntime.runtime(scripts: ["codex": AgentScript(steps: steps(path))], clock: { Date() })
         let h = try LifecycleHarness(codexInstalled: codexInstalled, runtime: runtime, base: base, gitTools: gitTools)
+        // Codex records trust only for a Git repository (CDX2): `demo` is one unless asked otherwise.
+        if repository { _ = try GitRepo(at: URL(fileURLWithPath: h.projectPath)) }
         await h.engine.useProjectHome(URL(fileURLWithPath: h.projectPath).deletingLastPathComponent().path)
         _ = await h.engine.handle(.listAgents)
         return (h, recorder)
@@ -51,7 +55,8 @@ import Testing
             let (h, recorder) = try await Self.harness { Self.readSteps($0, level) }
             defer { h.cleanup() }
             let trust = try #require(Self.answer(await h.engine.handle(.readFolderTrust(agent: .codex, projectPath: h.projectPath))))
-            #expect(trust == FolderTrust(agent: .codex, projectPath: h.projectPath, shownPath: "~/demo", state: state))
+            let failure = level == "untrusted" ? HostEngine.trustVetoed : nil
+            #expect(trust == FolderTrust(agent: .codex, projectPath: h.projectPath, shownPath: "~/demo", state: state, failure: failure))
             let spec = try #require(UsageProbeEngineTests.specs(recorder, "codex").first)
             #expect(spec.arguments == HostEngine.codexProbeArguments)
             #expect(spec.workingDirectory.lastPathComponent == HostEngine.trustFolderName)
@@ -235,16 +240,102 @@ import Testing
     @Test func aFolderInsideARepositoryIsNotAskedButItsTopLevelIs() async throws {
         let repo = try GitRepo()
         defer { repo.remove() }
-        let (inside, insideRecorder) = try await Self.harness({ Self.recordSteps($0, after: "trusted") }, base: repo.url.appendingPathComponent("sub"))
+        let (inside, insideRecorder) = try await Self.harness(
+            { Self.recordSteps($0, after: "trusted") }, base: repo.url.appendingPathComponent("sub"), repository: false)
         defer { inside.cleanup() }
         let refused = await inside.engine.handle(.trustFolder(agent: .codex, projectPath: inside.projectPath))
         #expect(refused.first?.errorText?.hasPrefix("This folder is inside the Git repository at ") == true, "\(refused)")
         #expect(insideRecorder.transportSpecs.isEmpty)
-        let (top, _) = try await Self.harness { Self.recordSteps($0, after: "trusted") }
+        let (top, _) = try await Self.harness({ Self.recordSteps($0, after: "trusted") }, repository: false)
         defer { top.cleanup() }
         _ = try GitRepo(at: URL(fileURLWithPath: top.projectPath))
         #expect(await top.engine.gitPlace(of: top.projectPath) == .topLevel)
         #expect(Self.answer(await top.engine.handle(.trustFolder(agent: .codex, projectPath: top.projectPath)))?.isTrusted == true)
+    }
+
+    // MARK: How Codex looks trust up (CDX2)
+
+    /// Codex records no trust outside Git: the read says so, and Trust is refused unasked.
+    @Test func aFolderOutsideGitSaysCodexRecordsNoTrustThere() async throws {
+        let (h, recorder) = try await Self.harness({ Self.readSteps($0, nil) }, repository: false)
+        defer { h.cleanup() }
+        let trust = try #require(Self.answer(await h.engine.handle(.readFolderTrust(agent: .codex, projectPath: h.projectPath))))
+        #expect(trust.state == .untrusted && trust.notRepository == true && trust.failure == HostEngine.trustNotRepository)
+        let asked = recorder.transportSpecs.count
+        #expect(await h.engine.handle(.trustFolder(agent: .codex, projectPath: h.projectPath)) == [.error(HostEngine.trustNotRepository)])
+        #expect(recorder.transportSpecs.count == asked)
+        #expect(await h.engine.gitFacts(of: h.projectPath) == HostEngine.GitFacts(place: .outside, root: nil))
+    }
+
+    /// An entry the user wrote for a folder outside Git still counts: Codex looks the folder
+    /// itself up first.
+    @Test func aFolderOutsideGitWithItsOwnEntryIsTrusted() async throws {
+        let (h, _) = try await Self.harness({ Self.readSteps($0, "trusted") }, repository: false)
+        defer { h.cleanup() }
+        let trust = try #require(Self.answer(await h.engine.handle(.readFolderTrust(agent: .codex, projectPath: h.projectPath))))
+        #expect(trust.isTrusted && trust.notRepository == nil)
+    }
+
+    /// A subfolder of a repository whose root the user trusts: Codex trusts it, so does the read.
+    @Test func aSubfolderOfATrustedRepositoryIsTrustedThroughItsRoot() async throws {
+        let repo = try GitRepo()
+        defer { repo.remove() }
+        let root = try #require(HostEngine.realPath(repo.path))
+        let (h, _) = try await Self.harness(
+            { _ in CodexTrustProbeTests.greeting + [S.expect("config/read"), S.reply(CodexHarness.trustRead([root: "trusted"]))] },
+            base: repo.url.appendingPathComponent("sub"), repository: false)
+        defer { h.cleanup() }
+        #expect(await h.engine.gitFacts(of: h.projectPath).root == root)
+        let trust = try #require(Self.answer(await h.engine.handle(.readFolderTrust(agent: .codex, projectPath: h.projectPath))))
+        #expect(trust.isTrusted)
+        #expect(await h.engine.codexTrustScope(of: h.projectPath) == CodexTrust.Scope(folder: h.projectPath, repository: root))
+    }
+
+    /// A linked worktree resolves to its main checkout, as Codex resolves it.
+    @Test func aWorktreeResolvesToItsMainCheckout() async throws {
+        let repo = try GitRepo()
+        defer { repo.remove() }
+        try repo.write("a.txt", "a")
+        try repo.git("add", "a.txt")
+        try repo.git("commit", "-q", "-m", "a")
+        let root = try #require(HostEngine.realPath(repo.path))
+        let (h, recorder) = try await Self.harness({ _ in
+            CodexTrustProbeTests.greeting + CodexTrustProbeTests.subscription
+                + [S.expect("config/read"), S.reply(CodexHarness.trustRead([root: "trusted"]))]
+        }, repository: false)
+        defer { h.cleanup() }
+        // `demo` becomes a linked worktree of the repository.
+        try FileManager.default.removeItem(atPath: h.projectPath)
+        try repo.git("worktree", "add", "-q", h.projectPath)
+        #expect(await h.engine.gitFacts(of: h.projectPath) == HostEngine.GitFacts(place: .topLevel, root: root))
+        // A Codex session there is judged with the main checkout's root (the project scan
+        // lists no linked worktree, so Trust is not asked here: CodexTrustProbeTests covers it).
+        #expect(await h.engine.codexTrustScope(of: h.projectPath) == CodexTrust.Scope(folder: h.projectPath, repository: root))
+        #expect(recorder.transportSpecs.isEmpty)
+    }
+
+    /// A project added by a link's path: Codex looks the real path up, and so does the read.
+    @Test func aLinkedFolderIsLookedUpByItsRealPath() async throws {
+        let target = LifecycleHarness.newBase()
+        try FileManager.default.createDirectory(at: target.appendingPathComponent("projects/demo"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: target) }
+        let link = LifecycleHarness.newBase()
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+        let real = try #require(HostEngine.realPath(target.appendingPathComponent("projects/demo").path))
+        let (h, _) = try await Self.harness(
+            { _ in CodexTrustProbeTests.greeting + [S.expect("config/read"), S.reply(CodexHarness.trustRead([real: "trusted"]))] },
+            base: link, repository: false)
+        defer { h.cleanup() }
+        let trust = try #require(Self.answer(await h.engine.handle(.readFolderTrust(agent: .codex, projectPath: h.projectPath))))
+        #expect(trust.isTrusted)
+    }
+
+    @Test func eachFindingThatIsNotTrustSaysWhy() {
+        #expect(HostEngine.findingText(.notUserLayer) == HostEngine.trustNotUserLayer)
+        #expect(HostEngine.findingText(.overridden) == HostEngine.trustOverridden)
+        #expect(HostEngine.findingText(.unreadable) == HostEngine.trustUnconfirmed)
+        #expect(HostEngine.findingText(.unaskable) == HostEngine.trustUnaskable)
+        #expect(HostEngine.findingText(.notRecorded) == nil && HostEngine.findingText(.folder) == nil)
     }
 
     @Test func aLinkedPathHomeOrSystemFolderIsNotAsked() async throws {
@@ -258,6 +349,7 @@ import Testing
         #expect(await linked.engine.handle(.trustFolder(agent: .codex, projectPath: linked.projectPath)) == [.error(HostEngine.trustLinked)])
         // A path that does not resolve at all is no real path either.
         #expect(HostEngine.realPath(target.appendingPathComponent("gone").path) == nil)
+        #expect(HostEngine.realFolder(target.appendingPathComponent("gone").path) == target.appendingPathComponent("gone").path)
         let (home, _) = try await Self.harness { Self.recordSteps($0, after: "trusted") }
         defer { home.cleanup() }
         await home.engine.useProjectHome(home.projectPath)

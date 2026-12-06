@@ -1220,7 +1220,7 @@ the engine does not start one yet.
   is not the ChatGPT subscription (`apiKeyInUse`), or when the thread is not the one asked for.
 - **Folder trust:** a folder is loaded writable only when `AgentLaunchSpec.folderTrusted` is
   true and Codex's `config/read` shows a `trusted` entry for the folder itself in the
-  user's own config layer (`CodexTrust.recordsTrust`). Otherwise the thread and every turn are read-only and ask
+  user's own config layer, for the folder or its repository's root (`CodexTrust.judge`). Otherwise the thread and every turn are read-only and ask
   before everything, and bypass is refused with `refused(CodexSession.untrustedFolder)`
   before `thread/start` or `thread/resume`. A session's own worktree is a folder of its own:
   Codex trusts it only once it has its own entry, so bypass in a new worktree is refused.
@@ -1683,7 +1683,7 @@ push API.
 2. `admit` refuses the launch: while the host quits; for a session that is being ended (`DriveState.ending`); for one whose `drive` is `terminal`, or whose stored drive, read at that moment, is `terminal`, or that has a hand-off under way (`refuseWhileInTerminal`; tmux is never asked); for one whose broker was lost; and for one in a crash loop.
 3. **One writer.** If an earlier agent of the session was stopped and its pump has not handled its last event yet (`DriveState.draining`), the launch waits for that pump.
 4. `launchConversation` picks the conversation. A stored `conversation_id` is resumed (`.resume`); without one a new conversation gets the session's id (`.new`). A stored id must be a UUID, must be the oldest session's with that id, and no live session may hold it. After `launchSpec`, a launch (not an attach) that resumes a conversation a terminal session from before the update may run is refused (`lingeringHold`, [below](#lingering-sessions)).
-5. `launchSpec` builds the `AgentLaunchSpec`: the agent's executable from `HostConfig` (for Codex also the one the agent inventory found), the folder from the session's `LaunchRecord` (its worktree when it has one), its mode, model and effort, the app's environment through `AgentEnvironment.scrubbed` with the login shell's `PATH` and Octopod's `octopod-open` as its browser ([Pages an agent opens](#pages-an-agent-opens)), and `gitRoot`.
+5. `launchSpec` builds the `AgentLaunchSpec`: the agent's executable from `HostConfig` (for Codex also the one the agent inventory found), the folder from the session's `LaunchRecord` (its worktree when it has one), its mode, model and effort, the app's environment through `AgentEnvironment.scrubbed` with the login shell's `PATH` and Octopod's `octopod-open` as its browser ([Pages an agent opens](#pages-an-agent-opens)), `gitRoot`, and for Codex `trustScope` (`HostEngine.codexTrustScope(of:)`: the folder's real path and its repository's root, see [codex-app-server.md](codex-app-server.md#folder-trust)).
 6. The runtime makes the driver, and `start()` runs its handshake.
 7. `greeting` reads the driver's events up to its `ready`, which both drivers emit before `start()` returns. The conversation it reports must be a UUID that no other session holds, stored or live. This runs before the pump exists, so a refused agent never changes the session. A driver that ends without `ready` is refused.
 8. `recordProcess` stores the process identity. A process that cannot be recorded (its program cannot be read, or the store fails) fails the launch: after a host crash nothing could find it again. A failed launch forgets the record, except when it was refused because another agent already runs for the session: then that agent's process is recorded again.
@@ -2026,7 +2026,9 @@ CDX1. Host: `Sources/MCHost/Engine/HostEngine+StartOutcome.swift`,
   conversation highlighted on **Resume**) and a project picked, the client sends
   `readFolderTrust` once per folder while the panel is open (`AppModel.ensureFolderTrust`,
   also from the permissions step's `.task`). `AppModel.newSessionBypassBlock` says why
-  **Allow everything** cannot start: `checking`, `untrusted`, `unreadable(reason)`, or
+  **Allow everything** cannot start: `checking`, `untrusted`, `notRepository` (the answer's
+  `FolderTrust.notRepository` is true: the folder is outside Git, where Codex records no
+  trust, so the note offers only **Use Rules engine instead**), `unreadable(reason)`, or
   `worktree` (a new worktree is a folder Codex does not trust). While it is set,
   `submitNewSession` sends nothing and goes to the permissions step. The host answers from
   `CodexTrustProbe.read` ([codex-app-server.md](codex-app-server.md#asking-codex-to-record-trust)).
@@ -2041,8 +2043,9 @@ CDX1. Host: `Sources/MCHost/Engine/HostEngine+StartOutcome.swift`,
   `~` stands for a macOS home folder (`/Users/<name>`, `/var/root`); otherwise the full path. From a laptop the client signs
   `PresenceStatement.trustFolder(agent:path:)`; a declined prompt sends nothing. The
   confirmation also shows `FolderTrust.disclosure`. The host refuses a folder that is the
-  home, `/` or a system tree, is not its own real path, or lies inside a Git repository
-  without being its top level (`HostEngine.recordingRefusal`), and reports any other
+  home, `/` or a system tree, is not its own real path, is outside Git
+  (`HostEngine.trustNotRepository`), or lies inside a Git repository without being its top
+  level (`HostEngine.recordingRefusal`), and reports any other
   `projects` entry Codex wrote (in `failure`, and in the host log with the cleaned keys); a client shows that report in the note, or once as an info toast when the reading says trusted (`AppModel.applyFolderTrust`). It answers with a new reading; **Allow everything** is allowed only when that reading says
   `trusted`. A reading or recording that failed is shown in the note with **Check again**.
 - **The panel waits.** With `startOutcomes`, the panel stays open after **Start session**

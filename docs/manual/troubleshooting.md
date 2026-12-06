@@ -61,6 +61,7 @@ New session stays open and says why above its buttons. What to do:
 - "could not start session: This session would bill an API key, so it was stopped.": the agent is signed in with an API key. Sign in with the subscription instead.
 - "could not start session: This version of the agent is not supported. …": update the agent on the Studio.
 - "could not start session: The agent did not answer in time." or another reason: try again; if it keeps failing, the Studio's log says more.
+- **Allow everything** is off with **Codex doesn't record trust outside a Git repository**: the project isn't a Git repository, and Codex records trust only for one. Use the Rules engine; the session asks before it changes files.
 - **Allow everything** is off with **A new worktree is a folder Codex doesn't trust yet**: turn **Separate worktree** off under **Options**, or use the Rules engine.
 
 ## "This conversation is still open in the terminal session …"
