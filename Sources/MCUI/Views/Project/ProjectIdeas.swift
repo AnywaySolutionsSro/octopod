@@ -80,7 +80,7 @@ struct ProjectIdeasTab: View {
     }
 }
 
-/// Beside the Ideas label (the tab's and the Overview's): a spinner and "Supervisor is
+/// Beside the Ideas tab's label: a spinner and "Supervisor is
 /// working…" while it works on the project, or "Last run failed:" and why.
 struct ProjectSupervisorStatus: View {
     let page: ProjectPageStore

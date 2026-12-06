@@ -14,7 +14,9 @@ Each project has a page with its sessions, git state, a summary, goals, notes, i
 
 ![A project page on its Overview tab](../../Tests/MCUITests/__Snapshots__/ProjectPageViewTests/populated.project-light.png)
 
-The page has three parts: a header strip along the top, tabs on the left, and the **Thread** with the supervisor, always on the right.
+The page has three parts: a header strip along the top, tabs on the left, and the **Thread** with the supervisor, always on the right. On **Overview** the tabs and the Thread each take half the width; on the other tabs the Thread is a narrower column.
+
+The supervisor panel (⌘J) doesn't open over a project page: the Thread is already there. See [The supervisor panel](#the-supervisor-panel).
 
 ### The header
 
@@ -32,7 +34,7 @@ From left to right:
 
 | Tab | Key | What it holds |
 |---|---|---|
-| **Overview** | ⌘1 | What needs you, the summary, goal progress, the newest ideas and the first notes |
+| **Overview** | ⌘1 | What needs you and the summary, beside the Thread |
 | **Sessions** | ⌘2 | The project's sessions |
 | **Goals** | ⌘3 | The goals board (only with a Studio that serves it) |
 | **Ideas** | ⌘4 | The supervisor's ideas |
@@ -40,7 +42,7 @@ From left to right:
 | **Git** | ⌘6 | The project's Git panel |
 | **Artifacts** | ⌘7 | The newest artifacts across the project's sessions |
 
-Each tab shows its count: sessions, open goals, ideas, notes ("3/20") and artifacts. The tab in front shows its key. While a project page is shown, ⌘1–⌘7 switch its tabs instead of going to Inbox, Sessions, Decided for you, the Supervisor page and the Dashboard; ⌘0 still goes Home, and the Go menu lists the tabs. Press Escape first to use the areas' keys. The page opens on **Overview**.
+Each tab shows its count: sessions, open goals, ideas, notes ("3/20") and artifacts. The tab in front shows its key. When the tabs are short of room (on **Overview** in a narrow window) they sit closer and the key is left out; hovering over a tab still shows it. While a project page is shown, ⌘1–⌘7 switch its tabs instead of going to Inbox, Sessions, Decided for you, the Supervisor page and the Dashboard; ⌘0 still goes Home, and the Go menu lists the tabs. Press Escape first to use the areas' keys. The page opens on **Overview**.
 
 A tab's key also puts the keyboard in it: ⌘3 on the board, ⌘4 on the first idea, ⌘5 in **Add a note…** (not with 20 notes, when there is no field). A click on a tab only shows it. When you leave a tab, whatever had the keyboard there lets go of it.
 
@@ -48,11 +50,8 @@ A tab's key also puts the keyboard in it: ⌘3 on the board, ⌘4 on the first i
 
 - **Needs you**, when something does: the project's sessions waiting on you, each with **Open**, **Review changes (N)** and its artifacts, and the project's suggestions (problems in its agent setup, see [Suggestions](suggestions.md)).
 - **Summary**: the supervisor's summary, with "As of COMMIT · 5m ago". **Refresh** asks for a new one.
-- **Goals**: each open goal with **Following** or **Paused**, its steps done ("2 / 5"), a bar, and its next step. **Open board** (⌘3) opens the Goals tab.
-- **Ideas**: the three newest ideas, with "Supervisor is working…" or "Last run failed:" beside the label. Click an idea to see it in the Ideas tab, outlined, with the keyboard on it. **All N** (⌘4) opens the tab.
-- **Notes**: the first three notes, how many there are, and **Add a note…**. **Edit** (⌘5) opens the Notes tab.
 
-In a wide window the blocks sit side by side.
+Goals, ideas and notes are on their own tabs (⌘3, ⌘4, ⌘5). The right half of the Overview is the Thread.
 
 ![The Overview in a wide window](../../Tests/MCUITests/__Snapshots__/ProjectPageViewTests/overviewWide.project-overview-wide-light.png)
 
@@ -74,7 +73,7 @@ In a wide window the blocks sit side by side.
 
 ### The Thread
 
-The **Thread** stays on the right whatever tab is in front: the chat, its proposal cards, the start picker, and the composer with **Ask for ideas**, **Send** and the idea being discussed. See [Thread](#thread).
+The **Thread** stays on the right whatever tab is in front, at half the page's width on **Overview**: the chat, its proposal cards, the start picker, and the composer with **Ask for ideas**, **Send** and the idea being discussed. See [Thread](#thread).
 
 ### Before the supervisor is set up
 
@@ -131,7 +130,7 @@ Notes are short facts about the project that the supervisor should always keep i
 
 ![Notes and proposed notes](../../Tests/MCUITests/__Snapshots__/ProjectNotesTests/theNotesListAndTheCards.project-notes-light.png)
 
-- **Add a note.** Type it in **Add a note…** on the **Notes** tab (or the Overview), then press **Add** or Return. The field empties as soon as the note is sent; the note shows in the list once the Studio has saved it. If the Studio refuses it, a message says why and the typed text is not kept.
+- **Add a note.** Type it in **Add a note…** on the **Notes** tab, then press **Add** or Return. The field empties as soon as the note is sent; the note shows in the list once the Studio has saved it. If the Studio refuses it, a message says why and the typed text is not kept.
 - **Save a proposed note.** When you ask the supervisor in the Thread to remember something, it answers with a **Proposed note** card. Nothing is saved until you press **Save note**; on a laptop, Touch ID (or your password) confirms exactly that note, as it does for retiring one. A long note opens with **Show all** first. While the Studio saves it, the card shows **Saving…**; once the note is saved, **Saved**.
 - **Delete a note** with its trash button. It leaves the list once the Studio has deleted it.
 - **On a laptop**, adding and deleting a note ask for Touch ID (or your password) for exactly that note. If you cancel, nothing is sent.
@@ -143,7 +142,7 @@ Notes are short facts about the project that the supervisor should always keep i
 
 ## Goals and plans
 
-A **goal** is one line of what you want done in the project, such as "Ship the login" or "Cut cold start under a second". Its **plan** is a list of steps. The **Goals** tab of the project page (⌘3) shows each goal of the project with its steps. It appears only with a Studio that serves it. The Overview shows each open goal's progress.
+A **goal** is one line of what you want done in the project, such as "Ship the login" or "Cut cold start under a second". Its **plan** is a list of steps. The **Goals** tab of the project page (⌘3) shows each goal of the project with its steps. It appears only with a Studio that serves it.
 
 ![The goals board](../../Tests/MCUITests/__Snapshots__/SupervisorCardTests/theBoardShowsGoalsStepsAndTheNextStep.goals-board-light.png)
 
@@ -377,7 +376,9 @@ The **Memory** tab of the Supervisor page lists every note the supervisor is sho
 
 ## Asking from anywhere
 
-Press ⌘K in any area, type a question and press ⌥Return. The question goes to the supervisor with what is on screen (the selected approval, the open session, the project page, and so on), the supervisor panel opens (on Home and the Supervisor page, the docked one) and the keyboard is in its message field for a follow-up. Escape there closes the panel and brings the keyboard back where it was before ⌘K.
+Press ⌘K in any area, type a question and press ⌥Return. The question goes to the supervisor with what is on screen (the selected approval, the open session, and so on), the supervisor panel opens (on Home and the Supervisor page, the docked one) and the keyboard is in its message field for a follow-up. Escape there closes the panel and brings the keyboard back where it was before ⌘K.
+
+On a project page the question goes to that project's **Thread** instead, and the keyboard goes to the Thread's message field. Before the project's supervisor is set up, it goes to the Supervisor page.
 
 ![Ask the Supervisor](../../Tests/MCUITests/__Snapshots__/SupervisorPaletteTests/thePaletteOverAnyAreaIsDrawn.palette-ask-light.png)
 
@@ -385,12 +386,20 @@ Press ⌘K in any area, type a question and press ⌥Return. The question goes t
 - On the Supervisor page and on a project page, when a goal has a step ready, ⌘K opens with **Start the next step: …** first and highlighted, so ⌘K, Return opens that step as Return on the board would. On the Supervisor page it is the first followed goal's step; on a project page that project's (followed goals first).
 - Escape in the palette, or in the message field after asking, gives the keyboard back where it was: a session's composer, the search field, the supervisor's message field, a project page's message field, the goals board, the memory list or the suggestions, on the same row.
 - What you type is sent as a message, never run as a command, even when it starts with `/`.
-- When the question can't go now (no connection, the budget is stopped, or an answer is still coming), it waits in the panel's message field, after anything already typed there.
+- When the question can't go now (no connection, the budget is stopped, or an answer is still coming), it waits in the panel's message field (on a project page, the Thread's), after anything already typed there.
 - Outside a session, ⌘K lists the supervisor's rows: **What needs me?** (asks it), **Start the next step** (opens the first next step of your open goals, as Return on it would), **Goals**, **New goal…**, **Memory**, **Today's briefing** (selects the briefing in the suggestions) and **Doctor**. With a Studio that has no goals board, only **What needs me?**, **Today's briefing** and **Doctor**. Inside a session they show once you type.
 
 ## The supervisor panel
 
-The supervisor panel (⌘J, or **View › Supervisor**) opens beside any area. Ask it about whatever you are looking at: an approval, a session, your decisions. It only ever advises.
+The supervisor panel (⌘J, or **View › Supervisor**) opens beside Inbox, Sessions, Decided for you and the Dashboard, and on Home in a narrow window. Ask it about whatever you are looking at: an approval, a session, your decisions. It only ever advises.
+
+Where a page has a supervisor conversation of its own, the panel and its sparkle tab don't show, and a swipe doesn't bring them out:
+
+- **Home** in a wide window: the panel is docked on the right. ⌘J puts the keyboard in its message field, or gives it back.
+- **The Supervisor page**: the thread is its middle column. ⌘J works as on Home.
+- **A project page**: the project's **Thread** is on the right. ⌘J puts the keyboard in the Thread's message field. ⇧⌘J (Doctor) and a suggestion's **Open Doctor** go to the Supervisor page, where the Doctor works.
+
+A panel you left open comes back when you leave such a page.
 
 ### Swiping the panel in and out
 
@@ -405,7 +414,7 @@ The panel (or, while it is closed, the sparkle tab) follows your fingers. Past a
 - A swipe over something that scrolls sideways (a wide table, a code block, the table view, a row of chips) scrolls that instead, even when it is already scrolled to its end.
 - A swipe that starts on a suggestion row swipes the row (see [Swiping a row](suggestions.md#swiping-a-row)).
 - Nothing happens while a sheet or an overlay is open (New session, the command palette, the shortcut list, Review, a sign-in, the Git or MCP panels and the like).
-- It works wherever the panel opens: Home in a narrow window, Inbox, Sessions, Decided, Dashboard and project pages. On Home in a wide window and on the Supervisor page the supervisor is always on screen, so there is nothing to swipe.
+- It works wherever the panel opens: Home in a narrow window, Inbox, Sessions, Decided and Dashboard. On Home in a wide window, on the Supervisor page and on a project page a supervisor conversation is always on screen, so there is nothing to swipe.
 - It follows your fingers whichever **Natural scrolling** setting your Mac has. With **Reduce motion** on, the panel doesn't follow your fingers; it appears or goes when you lift them.
 - With a mouse, use the sparkle tab, the x, ⌘J or **View › Supervisor**.
 

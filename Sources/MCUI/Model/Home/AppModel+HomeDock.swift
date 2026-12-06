@@ -12,6 +12,25 @@ extension AppModel {
         (isShowingHome && supervisorPanel.dockFits) || isShowingSupervisorPage
     }
 
+    /// A page embeds a Supervisor conversation of its own: the docked panel (Home, the
+    /// Supervisor page) or a project page, whose Thread is docked on every tab. The ⌘J panel
+    /// is not drawn there and its swipe is off (`drawsSupervisorPanel`, `canSwipeSupervisorPanel`);
+    /// ⌘J moves the keyboard into the embedded thread's composer instead.
+    public var isSupervisorEmbedded: Bool {
+        isSupervisorDocked || isShowingProject
+    }
+
+    /// The window draws the ⌘J panel (or its edge tab) over the content. Not where a
+    /// Supervisor conversation is embedded, nor on Home, which draws it itself when narrow.
+    public var drawsSupervisorPanel: Bool {
+        !isSupervisorEmbedded && !isShowingHome
+    }
+
+    /// The global thread's composer is on screen: docked, or the ⌘J panel open where it is drawn.
+    var supervisorPanelShows: Bool {
+        isSupervisorDocked || (supervisorPanel.isOpen && !isShowingProject)
+    }
+
     /// The thread is wanted: the ⌘J panel is open, or the docked one shows.
     var wantsSupervisorThread: Bool {
         supervisorPanel.isOpen || isSupervisorDocked
@@ -25,9 +44,10 @@ extension AppModel {
     }
 
     /// Something that docks or undocks the panel changed (the area, a project page, the
-    /// window's width): subscribe or unsubscribe, and drop the keyboard of a panel that went away.
+    /// window's width): subscribe or unsubscribe, and drop the keyboard of a panel that went
+    /// away. A ⌘J panel left open under a project page stays open, hidden, for when the page goes.
     func supervisorDockChanged() {
-        if !wantsSupervisorThread, supervisorPanel.isFocused {
+        if !supervisorPanelShows, supervisorPanel.isFocused {
             supervisorPanel.isFocused = false
             blurToken += 1
         }

@@ -41,7 +41,7 @@ public final class ProjectPageStore {
     public internal(set) var tab: ProjectTab = .overview
     /// The thread composer's text.
     public var draft = ""
-    /// "Add a note…"'s text, kept while the tabs change (the field is on Overview and Notes).
+    /// "Add a note…"'s text, kept while the tabs change.
     public var noteDraft = ""
     /// A one-shot request for the note field to take the keyboard (`focusNoteField`): the
     /// field consumes it as it acts on it, so a field drawn again later takes nothing.

@@ -44,17 +44,27 @@ extension AppModel {
         palette = nil
         editingFields.remove(.palette)
         lowerBackdrop()
-        askSupervisor(text, context: context, returnTo: state.returnTo)
+        askFromPalette(text, context: context, returnTo: state.returnTo)
+    }
+
+    /// A question from the palette. On a project page whose supervisor is set up it goes to
+    /// the page's own Thread, docked beside it (no ⌘J panel opens there); elsewhere to the
+    /// global thread (`askSupervisor`).
+    func askFromPalette(_ text: String, context: SupervisorContext, returnTo: FocusReturn) {
+        if let page = projectPage, !page.isNotConfigured {
+            askProjectThread(text, page: page)
+        } else {
+            askSupervisor(text, context: context, returnTo: returnTo)
+        }
     }
 
     /// Sends `text` to the global thread about `context` and shows the thread with the keyboard
     /// in its composer (docked on Home and on the Supervisor page, else the ⌘J panel). When it
     /// cannot go now (no link, the budget, an answer pending) it waits in the composer instead.
+    /// From a project page, whose own Thread is docked, the Supervisor page shows the global thread.
     func askSupervisor(_ text: String, context: SupervisorContext, returnTo: FocusReturn) {
         supervisorPanel.isDoctor = false
-        if !isSupervisorDocked {
-            openSupervisorPanel()
-        }
+        let moved = revealGlobalThread()
         let message = ClientMessage.sendSupervisorMessage(text: text, context: context)
         if canSendSupervisorMessage, message.isServed(by: hostFeatures), text.utf8.count <= Self.supervisorMessageLimit {
             supervisorPanel.isAwaitingReply = true
@@ -65,8 +75,18 @@ extension AppModel {
             supervisorPanel.draft = draft.isEmpty ? text : draft + "\n" + text
         }
         // Asked from this same composer: Escape there only leaves it.
-        supervisorPanel.askedFrom = returnTo == .supervisorComposer ? nil : returnTo
+        // Asked from a page that has gone: nothing to return to.
+        supervisorPanel.askedFrom = returnTo == .supervisorComposer || moved ? nil : returnTo
         supervisorPanel.isFocused = true
+    }
+
+    /// A question asked on a project page: it goes to the page's Thread, or waits in its
+    /// composer when it cannot go now, and the composer takes the keyboard.
+    private func askProjectThread(_ text: String, page: ProjectPageStore) {
+        if !sendThreadMessage(text) {
+            page.draft = page.draft.isEmpty ? text : page.draft + "\n" + text
+        }
+        page.focusComposer()
     }
 
     /// Escape in the thread's composer: the ⌘J panel closes (docked, it stays), and the
@@ -87,7 +107,7 @@ extension AppModel {
     func performSupervisorRow(_ row: SupervisorPaletteRows.Row) {
         switch row {
         case .whatNeedsMe:
-            askSupervisor(SupervisorPaletteRows.whatNeedsMePrompt, context: supervisorContext(for: supervisorTarget), returnTo: .none)
+            askFromPalette(SupervisorPaletteRows.whatNeedsMePrompt, context: supervisorContext(for: supervisorTarget), returnTo: .none)
         case .nextStep:
             showSupervisorPage(tab: .goals)
             supervisorPage.wantsNextStep = true

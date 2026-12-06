@@ -3,18 +3,21 @@ import SwiftUI
 
 /// A project's page, layout B: the header strip on top; below it the tabs (Overview,
 /// Sessions, Goals, Ideas, Notes, Git, Artifacts) on the left and the Thread with the supervisor always
-/// docked on the right. Drawn on flat layers.
+/// docked on the right. On Overview the two share the width equally; on the other tabs the
+/// Thread is `threadWidth` wide. Drawn on flat layers.
 struct ProjectPage: View {
     let model: AppModel
     let page: ProjectPageStore
     /// The host runs on this Mac (artifacts are revealed, not downloaded).
     let isLocal: Bool
 
-    /// The docked Thread's width. The tabs keep at least `CardTextLayout.minColumnWidth`, the
-    /// width an idea card's text is measured at, even in the narrowest window.
+    /// The docked Thread's width beside every tab but Overview. The tabs keep at least
+    /// `CardTextLayout.minColumnWidth`, the width an idea card's text is measured at, even in
+    /// the narrowest window.
     static let threadWidth: CGFloat = 380
 
     var body: some View {
+        let width = Self.threadWidths(page.tab)
         VStack(alignment: .leading, spacing: Metrics.lg) {
             ProjectHeader(model: model, page: page)
             HStack(alignment: .top, spacing: Metrics.lg) {
@@ -24,9 +27,10 @@ struct ProjectPage: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
                 .frame(minWidth: CardTextLayout.minColumnWidth, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                // The same column on every tab, only its width changes: the Thread keeps its
+                // scroll position, its draft and the keyboard.
                 ProjectThreadColumn(model: model, page: page)
-                    .frame(width: Self.threadWidth)
-                    .frame(maxHeight: .infinity)
+                    .frame(minWidth: width.min, maxWidth: width.max, maxHeight: .infinity)
             }
         }
         .padding(Metrics.contentInset)
@@ -34,25 +38,46 @@ struct ProjectPage: View {
     }
 }
 
+extension ProjectPage {
+    /// The Thread's width on `tab`: as flexible as the tabs' column on Overview, which it
+    /// halves; `threadWidth` on the others.
+    static func threadWidths(_ tab: ProjectTab) -> (min: CGFloat?, max: CGFloat) {
+        tab == .overview ? (nil, .infinity) : (threadWidth, threadWidth)
+    }
+}
+
 /// The tab bar: each tab with its count, the shown one underlined with its key. A click
 /// shows a tab; ⌘1–⌘7 also move the keyboard into it (`AppModel.selectProjectTabByKey`).
+/// Where the full row does not fit (Overview's half of a narrow window) the tabs sit closer
+/// and the key goes; it stays in each tab's tooltip.
 struct ProjectTabBar: View {
     let model: AppModel
     let page: ProjectPageStore
 
     var body: some View {
-        HStack(spacing: Metrics.lg) {
-            ForEach(model.projectTabs) { tab in
-                ProjectTabButton(model: model, tab: tab, count: Self.count(tab, model: model, page: page), isSelected: page.tab == tab)
-            }
-            Spacer(minLength: 0)
+        ViewThatFits(in: .horizontal) {
+            // At its full width or not at all: a tab never squeezes into two lines.
+            row(spacing: Metrics.lg, showsKey: true).fixedSize(horizontal: true, vertical: false)
+            row(spacing: Metrics.md, showsKey: false)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Metrics.xs)
         .overlay(alignment: .bottom) {
             Rectangle().fill(Palette.stroke).frame(height: 1)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Project tabs")
+    }
+
+    private func row(spacing: CGFloat, showsKey: Bool) -> some View {
+        HStack(spacing: spacing) {
+            ForEach(model.projectTabs) { tab in
+                ProjectTabButton(
+                    model: model, tab: tab, count: Self.count(tab, model: model, page: page), isSelected: page.tab == tab,
+                    showsKey: showsKey)
+            }
+            Spacer(minLength: 0)
+        }
     }
 
     /// What a tab counts: sessions, open goals, ideas, notes ("3/20"), artifacts; nothing for Overview
@@ -78,19 +103,22 @@ struct ProjectTabButton: View {
     let tab: ProjectTab
     let count: String?
     let isSelected: Bool
+    /// The shown tab's key beside it; not where the row is tight (`ProjectTabBar`).
+    var showsKey = true
 
     var body: some View {
         Button(action: select) {
             HStack(spacing: Metrics.xs + 2) {
                 Text(verbatim: tab.title)
                     .font(Typography.bodyEmphasis)
+                    .lineLimit(1)
                     .foregroundStyle(isSelected ? Palette.textPrimary : Palette.textSecondary)
                 if let count {
                     Text(verbatim: count)
                         .font(Typography.numeric)
                         .foregroundStyle(Palette.textTertiary)
                 }
-                if isSelected {
+                if isSelected, showsKey {
                     KeyCap(label: tab.key.display)
                 }
             }
@@ -157,7 +185,7 @@ struct ProjectTabScroll<Content: View>: View {
 }
 
 /// Keeps the project's goals coming while the page shows, whichever tab is in front: the
-/// Overview's progress and the Goals tab's count read them. Only with a host that serves the
+/// Goals tab's count reads them. Only with a host that serves the
 /// board.
 struct ProjectBoardKeeper: View {
     let model: AppModel
