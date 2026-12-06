@@ -117,8 +117,8 @@ struct PanelMotionTests {
     /// The composer's leading edge moved from `start` to its end one way only, over at
     /// least `minimum` frames in between; its trailing edge and its top never moved; no row
     /// ever reached past the scroll view's visible trailing edge; and while it moved the
-    /// conversation's content kept one height and one scroll place: the start's while the
-    /// session widens, the end width's from the first frame while it narrows.
+    /// conversation's content kept one height and one scroll place, the start's (RSZ1: the
+    /// list keeps its frame until the move settles).
     static func expectSmooth(_ frames: [Sample], from start: Sample, minimum: Int = 2) {
         let xs = [start.composer.minX] + frames.map(\.composer.minX)
         let end = xs[xs.count - 1]

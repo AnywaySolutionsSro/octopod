@@ -5,10 +5,10 @@ import SwiftUI
 /// on each frame and none jumps; the vertical layout never changes.
 ///
 /// While the panel moves (`isMoving`), every conversation below holds its text width
-/// (`conversationWidthChange`, `ConversationList`): its rows are not measured again on each
-/// frame, so its scroll place holds. A conversation that widens keeps its start width and
-/// takes the new one once, when the move settles; one that narrows takes its end width on
-/// the first frame, so no row is ever cut by its scroll view.
+/// (`conversationWidthChange`): a session's conversation keeps its whole frame, pinned to the
+/// edge that does not move, and reflows once when the move settles (`ConversationGlide`);
+/// the Supervisor page's thread holds its rows' width (`HoldsWidth`). Either way its rows
+/// are not measured again on each frame, so its scroll place holds.
 ///
 /// The view keeps its own copy of the panel's state, set after the model changes, so the
 /// hold is in place in the same update as the first frame of the move.
