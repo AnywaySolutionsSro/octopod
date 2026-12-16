@@ -1,6 +1,7 @@
 # Cheap checks on every push and pull request: lint the scripts and workflows, then a
-# debug build and the tests without coverage. The full 100% coverage gate, the app bundle
-# and the end-to-end test run in merge-gate.yml when a maintainer labels a PR.
+# debug build and the fast test targets without coverage. The full gate (100% coverage, all
+# targets, the app bundle, the end-to-end test) runs on the maintainer's Studio with
+# scripts/studio-gate.sh and reports the `studio-gate` commit status, which main requires.
 #
 # Security: read-only token, no secrets, `pull_request` (never pull_request_target),
 # GitHub-hosted runners only, third-party actions pinned by commit SHA.
@@ -61,7 +62,7 @@ jobs:
   build-and-test:
     name: build-and-test
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,7 +73,7 @@ jobs:
         uses: ./.github/actions/xcode
 
       # Pull-request caches are scoped to the PR and can never be restored by main or by
-      # a release (the release and merge-gate workflows build from scratch).
+      # a release (the release workflow builds from scratch).
       - name: Cache .build
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -84,20 +85,11 @@ jobs:
       - name: swift build
         run: swift build
 
-      # The runner renders text and blur slightly differently from the Mac the reference
-      # images were recorded on, so snapshots are rendered here but compared only on that
-      # macOS version (Tests/MCUITests/__Snapshots__/RECORDED_ON). The renders are
-      # uploaded so a reviewer can look at them.
-      - name: swift test (no coverage)
+      # The fast targets only. MCHostTests and MCUITests (most of the suite, with the timing,
+      # window and snapshot tests) stall or time out on the hosted VM and run in the Studio
+      # gate instead (testing.md, "Slow CI runner").
+      - name: swift test (fast targets, no coverage)
+        timeout-minutes: 30
         env:
-          MC_SNAPSHOT_OUT: ${{ runner.temp }}/snapshots
-        run: swift test --parallel
-
-      - name: Upload rendered snapshots
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: snapshots
-          path: ${{ runner.temp }}/snapshots
-          if-no-files-found: ignore
-          retention-days: 14
+          MC_SLOW_RUNNER: "1"
+        run: swift test --parallel --skip '^MCHostTests\.' --skip '^MCUITests\.'

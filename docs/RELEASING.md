@@ -1,7 +1,7 @@
-# Releasing Mission Control
+# Releasing Octopod
 
-Mission Control ships from GitHub Releases at
-<https://github.com/AnywaySolutionsSro/mission-control/releases>. Each release is signed
+Octopod ships from GitHub Releases at
+<https://github.com/AnywaySolutionsSro/octopod/releases>. Each release is signed
 with a Developer ID certificate, notarised by Apple and stapled. The app updates itself
 with Sparkle 2.
 
@@ -21,16 +21,18 @@ This document covers:
 2. [One-time setup](#one-time-setup)
 3. [Cutting a release](#cutting-a-release)
 4. [First install on each Mac](#first-install-on-each-mac)
-5. [Troubleshooting, recovery and key loss](#troubleshooting-recovery-and-key-loss)
+5. [Notarised local build](#notarised-local-build)
+6. [Troubleshooting, recovery and key loss](#troubleshooting-recovery-and-key-loss)
 
 ## The workflows
 
 | Workflow | Trigger | What it does | Secrets |
 |---|---|---|---|
-| `ci.yml` | every push and pull request | Job `lint`: shellcheck, the release self-test and actionlint. Job `build-and-test`: `swift build`, then `swift test` without coverage. | none |
-| `merge-gate.yml` | a PR labelled `merge-gate`, then every push while the label is on | Runs `scripts/check.sh` (the 100% coverage gate), `scripts/build-app.sh` (ad hoc) and `scripts/e2e.sh`. The job to require is `merge-gate`. | none |
+| `ci.yml` | every push and pull request | Job `lint`: shellcheck, the release self-test and actionlint. Job `build-and-test`: `swift build`, then `swift test` of the fast test targets (all but `MCHostTests` and `MCUITests`), without coverage. | none |
 | `version-and-release.yml` | a push to `main` (a merge) | Looks up the merged PR, picks the next version from its branch name (see [Versions](#versions)), tags the merge commit, and dispatches `release.yml` on `main` with that tag. | none |
 | `release.yml` | `workflow_dispatch` on `main` only, with input `tag` | Runs four jobs, listed below. | `sign` job only, via the `release` environment |
+
+The full gate is not a workflow. `scripts/studio-gate.sh <PR number>` runs it on the maintainer's Studio: `scripts/check.sh` (the 100% coverage gate, all test targets), `scripts/build-app.sh` (ad hoc), `scripts/e2e.sh` and `scripts/release.sh pin-sparkle` on a copy of the bundle, in a fresh detached worktree at the PR's head commit. It reports the result as the commit status `studio-gate` on that commit. The hosted macOS VM is too slow for the full suite (see [testing.md, "Slow CI runner"](technical/testing.md#slow-ci-runner)).
 
 The four `release.yml` jobs:
 
@@ -68,18 +70,18 @@ Under **Settings → General → Releases**, enable **Immutable releases**. Afte
 
 Under **Settings → Code security**, enable **Private vulnerability reporting**. `SECURITY.md` points reporters to it.
 
-### 2. Code owners, review and the merge gate for `main`
+### 2. Code owners, review and the `studio-gate` status for `main`
 
 `.github/CODEOWNERS` assigns `.github/`, `scripts/`, the package manifests, `Resources/` and `SECURITY.md` to the maintainer, `@JakubZak1988`.
 
-These paths define the checks and the release pipeline. Without the code-owner rule below, a PR could change its own workflow and, for example, make `merge-gate` pass without running anything.
+These paths define the checks and the release pipeline. Without the code-owner rule below, a PR could change its own workflow and, for example, make `build-and-test` pass without running anything.
 
 Code owners only take effect when GitHub can resolve them:
 
 1. Give the owner **write** access to the repository: **Settings → Collaborators and teams**. Owners without write access are ignored.
 2. After pushing CODEOWNERS, check it. The command must print `[]`:
    ```sh
-   gh api repos/AnywaySolutionsSro/mission-control/codeowners/errors --jq '.errors'
+   gh api repos/AnywaySolutionsSro/octopod/codeowners/errors --jq '.errors'
    ```
 
 GitHub never counts a PR author's own approval. While the maintainer is the only code owner, a PR they open that touches these paths needs a second person with write access to approve it.
@@ -90,13 +92,6 @@ GitHub never counts a PR author's own approval. While the maintainer is the only
 2. In a PR, replace `@JakubZak1988` with `@AnywaySolutionsSro/maintainers` on every line of `.github/CODEOWNERS`. The current owner reviews that PR.
 3. After the merge, run the `codeowners/errors` check above again.
 4. Add the team as a required reviewer of the `release` environment (section 4).
-
-Create the label:
-
-```sh
-gh label create merge-gate --repo AnywaySolutionsSro/mission-control \
-  --color B60205 --description "Ready to merge: run the full check (coverage, bundle, e2e)"
-```
 
 Create two branch rulesets under **Settings → Rules → Rulesets → New branch ruleset**, both targeting the default branch with **Enforcement:** Active.
 
@@ -116,19 +111,20 @@ Create two branch rulesets under **Settings → Rules → Rulesets → New branc
 
 - **Bypass list:** empty.
 - **Rules:** Require status checks to pass, with "Require branches to be up to date before merging" ticked.
-  - Add the checks `merge-gate`, `build-and-test` and `lint`.
-  - A check appears in the picker only after it has run once, so open a PR first if one is missing.
+  - Add the checks `lint` and `build-and-test`, with GitHub Actions as their source.
+  - Add `studio-gate`, the commit status that `scripts/studio-gate.sh` sets. Leave its source as any source: a commit status has no app.
+  - A check appears in the picker only after it has run once, so open a PR and run the Studio gate on it first if one is missing.
 
-Because the checks can't be bypassed and the branch must be up to date, a merge lands exactly the code the checks tested. Nothing runs the tests again on `main`: CI skips `main`, and the release build only builds.
+Because the checks can't be bypassed and the branch must be up to date, a merge lands exactly the code the checks tested. A commit status belongs to one commit, so every new push to the PR, an update from `main` included, needs a new Studio gate run. Nothing runs the tests again on `main`: CI skips `main`, and the release build only builds.
 
 How a PR gets merged:
 
-1. Review the PR, including every change under `.github/` and `scripts/`. These run on the hosted runner with the PR's own definitions.
-2. When the PR is ready, a maintainer adds the `merge-gate` label. Only people with triage access or higher can add labels.
-3. The gate runs again on every push while the label is on. Removing the label turns it red.
-4. Merge when `merge-gate` is green and the review is approved.
+1. Review the PR, including every change under `.github/` and `scripts/`. The workflows run on GitHub-hosted runners with the PR's own definitions, and `scripts/studio-gate.sh` runs the PR's own scripts on the Studio. Review them before you run the gate.
+2. When the PR is ready and up to date with `main`, the maintainer runs `scripts/studio-gate.sh <PR number>` on the Studio. It sets `studio-gate` to pending, then to success or failure.
+3. After any new push, run it again.
+4. Merge when `lint`, `build-and-test` and `studio-gate` are green and the review is approved.
 
-Without the label, the `merge-gate` job fails with "Add the 'merge-gate' label". This is deliberate: GitHub counts a skipped job as passing for a required check, so the gate never skips.
+`studio-gate` is an attestation, not a hosted check: GitHub records that someone with write access set the status on that commit. Only people with write access can set a commit status. There is no self-hosted runner; every workflow runs on GitHub-hosted runners.
 
 ### 3. Release tags
 
@@ -184,8 +180,8 @@ Create the environment under **Settings → Environments → New environment**, 
 Set each secret from a file or a prompt, never as a command-line argument, so it never lands in your shell history:
 
 ```sh
-gh secret set NAME --env release --repo AnywaySolutionsSro/mission-control   # prompts for the value
-gh secret set NAME --env release --repo AnywaySolutionsSro/mission-control < file
+gh secret set NAME --env release --repo AnywaySolutionsSro/octopod   # prompts for the value
+gh secret set NAME --env release --repo AnywaySolutionsSro/octopod < file
 ```
 
 ### 5. Developer ID certificate
@@ -203,10 +199,10 @@ gh secret set NAME --env release --repo AnywaySolutionsSro/mission-control < fil
    3. Set a strong password: it becomes `MC_DEVELOPER_ID_P12_PASSWORD`.
 4. Store the certificate, then delete the export:
    ```sh
-   base64 -i DeveloperID.p12 | gh secret set MC_DEVELOPER_ID_P12_BASE64 --env release --repo AnywaySolutionsSro/mission-control
-   gh secret set MC_DEVELOPER_ID_P12_PASSWORD --env release --repo AnywaySolutionsSro/mission-control
-   gh secret set MC_SIGN_IDENTITY --env release --repo AnywaySolutionsSro/mission-control
-   gh secret set APPLE_TEAM_ID --env release --repo AnywaySolutionsSro/mission-control
+   base64 -i DeveloperID.p12 | gh secret set MC_DEVELOPER_ID_P12_BASE64 --env release --repo AnywaySolutionsSro/octopod
+   gh secret set MC_DEVELOPER_ID_P12_PASSWORD --env release --repo AnywaySolutionsSro/octopod
+   gh secret set MC_SIGN_IDENTITY --env release --repo AnywaySolutionsSro/octopod
+   gh secret set APPLE_TEAM_ID --env release --repo AnywaySolutionsSro/octopod
    rm DeveloperID.p12
    ```
 
@@ -219,9 +215,9 @@ gh secret set NAME --env release --repo AnywaySolutionsSro/mission-control < fil
 2. Note the Key ID and the Issuer ID shown on that page.
 3. Store the key, then delete the download:
    ```sh
-   base64 -i AuthKey_XXXXXXXXXX.p8 | gh secret set APPLE_API_KEY_P8_BASE64 --env release --repo AnywaySolutionsSro/mission-control
-   gh secret set APPLE_API_KEY_ID --env release --repo AnywaySolutionsSro/mission-control
-   gh secret set APPLE_API_ISSUER_ID --env release --repo AnywaySolutionsSro/mission-control
+   base64 -i AuthKey_XXXXXXXXXX.p8 | gh secret set APPLE_API_KEY_P8_BASE64 --env release --repo AnywaySolutionsSro/octopod
+   gh secret set APPLE_API_KEY_ID --env release --repo AnywaySolutionsSro/octopod
+   gh secret set APPLE_API_ISSUER_ID --env release --repo AnywaySolutionsSro/octopod
    rm AuthKey_XXXXXXXXXX.p8
    ```
 
@@ -255,19 +251,21 @@ tar -xJf Sparkle-2.10.1.tar.xz
    The private key stays in your login Keychain. The command prints the public key, the value after `SUPublicEDKey`. Run `./bin/generate_keys -p` to print it again later.
 2. Store the public key as a repository variable:
    ```sh
-   gh variable set MC_SPARKLE_PUBLIC_KEY --repo AnywaySolutionsSro/mission-control --body "<public key>"
+   gh variable set MC_SPARKLE_PUBLIC_KEY --repo AnywaySolutionsSro/octopod --body "<public key>"
    ```
 3. Export the private key for the secret, store it, then delete the file:
    ```sh
    ./bin/generate_keys -x sparkle_private_key
-   gh secret set SPARKLE_PRIVATE_ED_KEY --env release --repo AnywaySolutionsSro/mission-control < sparkle_private_key
+   gh secret set SPARKLE_PRIVATE_ED_KEY --env release --repo AnywaySolutionsSro/octopod < sparkle_private_key
    rm sparkle_private_key
    ```
 4. Back up the private key in your password manager. Every installed copy trusts only this key (see [key loss](#troubleshooting-recovery-and-key-loss)).
 
-Use one key for Mission Control and never commit it. The public key is not secret: it ships inside every app.
+Use one key for Octopod and never commit it. The public key is not secret: it ships inside every app.
 
 ## Cutting a release
+
+Before a release that changes the Supervisor's prompts, tools or models, run its live golden tasks and commit the results file: `OCTOPOD_LIVE=1 OCTOPOD_GOLDENS_KEY=… scripts/supervisor-goldens.sh` ([testing.md](technical/testing.md#supervisor-goldens-scriptssupervisor-goldenssh)).
 
 ### Versions
 
@@ -322,8 +320,8 @@ Use this for a release that didn't come from a release branch. Tag a commit that
 
 ```sh
 git switch main && git pull --ff-only
-git tag -a v1.00.00 -m "Mission Control 1.00.00" && git push origin v1.00.00
-gh workflow run release.yml --repo AnywaySolutionsSro/mission-control --ref main -f tag=v1.00.00
+git tag -a v1.00.00 -m "Octopod 1.00.00" && git push origin v1.00.00
+gh workflow run release.yml --repo AnywaySolutionsSro/octopod --ref main -f tag=v1.00.00
 ```
 
 Pushing a tag alone starts nothing. Don't tag by hand a version that the automatic path will produce.
@@ -349,7 +347,7 @@ Pushing a tag alone starts nothing. Don't tag by hand a version that the automat
 
    Until you approve, no secret is used.
 3. **`build`** (no secrets) checks out the tag's commit, then:
-   1. runs `scripts/build-app.sh` with an ad hoc signature, without running the tests again: `main` only receives commits whose PR passed `merge-gate` on an up-to-date branch, and nobody can bypass that check;
+   1. runs `scripts/build-app.sh` with an ad hoc signature, without running the tests again: `main` only receives commits whose PR head passed `studio-gate` on an up-to-date branch, and nobody can bypass that check;
    2. uploads the bundle, zipped with `ditto`, as a one-day artifact;
    3. records the zip's SHA-256.
 4. **`sign`** (secrets, no project code). The release tooling (`scripts/release.sh`, `scripts/sign-app.sh`) comes from `main`'s dispatched commit; only `Resources/` (the entitlements) comes from the tag's commit. Then:
@@ -363,7 +361,7 @@ Pushing a tag alone starts nothing. Don't tag by hand a version that the automat
       - `Autoupdate`;
       - `Updater.app`;
       - `Sparkle.framework`;
-      - `mc-hook`;
+      - each helper in `Contents/MacOS` (`mc-relay`, `octopod-agentd`);
       - the main executable;
       - the bundle.
    5. `scripts/release.sh package` takes over:
@@ -378,7 +376,7 @@ Pushing a tag alone starts nothing. Don't tag by hand a version that the automat
 5. **`publish`** (write token, no secrets):
    1. Re-verifies the files with `scripts/release.sh verify`: checksums, length, URL, and the Ed25519 signatures of the archive and of the appcast against `MC_SPARKLE_PUBLIC_KEY`. The appcast's signature block must be the very last thing in the file, so nothing can be appended after signing.
    2. Creates a draft with three files:
-      - `MissionControl-1.00.00.zip`
+      - `Octopod-1.00.00.zip`
       - `appcast.xml`
       - `SHA256SUMS`
    3. Stops there, leaving the draft, unless the repository variable `MC_AUTO_PUBLISH` is `true`.
@@ -394,29 +392,29 @@ The first release that goes through Developer ID signing, notarisation and Spark
 2. Download the draft's files. Drafts are visible only to people with write access:
    ```sh
    mkdir -p ~/mc-draft && cd ~/mc-draft
-   gh release download vX.YY.ZZ --repo AnywaySolutionsSro/mission-control
+   gh release download vX.YY.ZZ --repo AnywaySolutionsSro/octopod
    shasum -a 256 -c SHA256SUMS
    ```
 3. On a Mac, open it:
-   1. Double-click the zip and move **Mission Control** to `/Applications` (quit and replace any older copy).
+   1. Double-click the zip and move **Octopod** to `/Applications` (quit and replace any older copy).
    2. Open it. macOS must open it after the usual "downloaded from the Internet" confirmation, without any "cannot be verified" warning. If you get one, stop: delete the draft and investigate.
-   3. Check the version under **Mission Control → About Mission Control**.
-   4. Choose **Mission Control → Check for Updates…**. Sparkle's window must open. With no published release yet, it reports that it couldn't load the update feed; that is expected.
+   3. Check the version under **Octopod → About Octopod**.
+   4. Choose **Octopod → Check for Updates…**. Sparkle's window must open. With no published release yet, it reports that it couldn't load the update feed; that is expected.
 4. Check that the tag still points at the commit the workflow built. Compare with the `Commit` line of the `resolve` summary:
    ```sh
-   gh api repos/AnywaySolutionsSro/mission-control/commits/refs/tags/vX.YY.ZZ --jq .sha
+   gh api repos/AnywaySolutionsSro/octopod/commits/refs/tags/vX.YY.ZZ --jq .sha
    ```
 5. Publish the draft and mark it latest:
    ```sh
-   gh release edit vX.YY.ZZ --repo AnywaySolutionsSro/mission-control --draft=false --latest
+   gh release edit vX.YY.ZZ --repo AnywaySolutionsSro/octopod --draft=false --latest
    ```
    Or use **Publish release** on the draft's page.
 6. From then on, let the workflow publish by itself:
    ```sh
-   gh variable set MC_AUTO_PUBLISH --repo AnywaySolutionsSro/mission-control --body true
+   gh variable set MC_AUTO_PUBLISH --repo AnywaySolutionsSro/octopod --body true
    ```
-   To go back to checking each release by hand, delete the variable (`gh variable delete MC_AUTO_PUBLISH --repo AnywaySolutionsSro/mission-control`), and repeat steps 2–5 for each draft.
-6. Installed apps find the update through `https://github.com/AnywaySolutionsSro/mission-control/releases/latest/download/appcast.xml` within a day, or right away from **Check for Updates…**.
+   To go back to checking each release by hand, delete the variable (`gh variable delete MC_AUTO_PUBLISH --repo AnywaySolutionsSro/octopod`), and repeat steps 2–5 for each draft.
+6. Installed apps find the update through `https://github.com/AnywaySolutionsSro/octopod/releases/latest/download/appcast.xml` within a day, or right away from **Check for Updates…**. Copies released before the rename to Octopod read the same feed under the repository's old name (`…/mission-control/releases/latest/download/appcast.xml`) and reach it through GitHub's redirect for renamed repositories. Never create a new repository named `mission-control` in the organisation: that would end the redirect and strand those copies on their version.
 
 Runs for different tags proceed in parallel; they converge on the right "latest" as described above. A second run for the same tag waits for the first and is never cancelled.
 
@@ -437,8 +435,8 @@ built="$(git rev-parse HEAD)"               # the commit you build: publish chec
 eval "$(scripts/release.sh version v1.00.00)"; export MC_VERSION MC_BUILD
 export MC_SPARKLE_PUBLIC_KEY="<public key>" APPLE_TEAM_ID=ABCDE12345 MC_NOTARY_PROFILE=mc-notary
 MC_SIGN_IDENTITY="-" scripts/build-app.sh
-scripts/release.sh pin-sparkle "build/Mission Control.app"
-MC_SIGN_IDENTITY="Developer ID Application: … (ABCDE12345)" scripts/sign-app.sh "build/Mission Control.app"
+scripts/release.sh pin-sparkle "build/Octopod.app"
+MC_SIGN_IDENTITY="Developer ID Application: … (ABCDE12345)" scripts/sign-app.sh "build/Octopod.app"
 scripts/release.sh package                  # Sparkle-signs (archive and appcast) with the key in your login Keychain
 MC_SPARKLE_PUBLIC_KEY="<public key>" scripts/release.sh verify
 # Uploads a draft; publishes it only with MC_AUTO_PUBLISH=true and while the tag still points at the built commit.
@@ -450,8 +448,8 @@ MC_EXPECTED_SHA="$built" scripts/release.sh publish v1.00.00   # needs gh with w
 The dry run works on an ad hoc bundle:
 
 ```sh
-scripts/release.sh pin-sparkle "build/Mission Control.app"
-MC_DRY_RUN=1 MC_SIGN_IDENTITY=- scripts/sign-app.sh "build/Mission Control.app"
+scripts/release.sh pin-sparkle "build/Octopod.app"
+MC_DRY_RUN=1 MC_SIGN_IDENTITY=- scripts/sign-app.sh "build/Octopod.app"
 MC_DRY_RUN=1 scripts/release.sh package
 ```
 
@@ -488,16 +486,44 @@ The Ed25519 check needs OpenSSL 3 or newer. macOS's `/usr/bin/openssl` is LibreS
 
 After this first install, every later version arrives through the app's own updater.
 
-1. Open <https://github.com/AnywaySolutionsSro/mission-control/releases/latest> and download `MissionControl-MAJOR.MINOR.PATCH.zip`.
+1. Open <https://github.com/AnywaySolutionsSro/octopod/releases/latest> and download `Octopod-MAJOR.MINOR.PATCH.zip`.
 2. Optional: check it against `SHA256SUMS` from the same release:
    ```sh
    cd ~/Downloads && shasum -a 256 -c SHA256SUMS --ignore-missing
    ```
-3. Double-click the zip to unpack it, then move **Mission Control** to **/Applications**. If an older copy from `scripts/install.sh` is already there, quit it first and replace it.
+3. Double-click the zip to unpack it, then move **Octopod** to **/Applications**. If an older copy from `scripts/install.sh` is already there, quit it first and replace it.
 4. Open it from /Applications. It is notarised, so macOS opens it after the usual "downloaded from the Internet" confirmation. If macOS says it cannot verify the app, don't bypass the warning: delete the copy and download it again.
 5. Continue with the role setup in the README (Studio: both; laptop: client).
 
-Updates are checked once a day. **Mission Control → Check for Updates…** checks right away. Installing an update restarts the app. On the Studio, pending decisions survive the restart.
+Updates are checked once a day. **Octopod → Check for Updates…** checks right away. Installing an update restarts the app. On the Studio, pending decisions survive the restart.
+
+## Notarised local build
+
+`scripts/install.sh --notarized` builds the current checkout on the Studio, signs it with your Developer ID, notarises and staples it, installs it in `/Applications`, and leaves `~/Desktop/Octopod-<commit>-notarized.zip` for AirDrop to the laptop. The laptop then opens it without a Gatekeeper warning.
+
+It is **not a release**. It publishes nothing, uses no Sparkle key and no GitHub secret, and the bundle is exactly what `--local` builds: version `0.00.00`, the same bundle identifier, updates off. [build-and-release.md](technical/build-and-release.md#notarised-local-build) describes each step.
+
+One-time setup on the Studio:
+
+1. The Developer ID certificate and its private key in the login Keychain ([step 5](#5-developer-id-certificate), item 1). Check that exactly one shows:
+   ```sh
+   security find-identity -v -p codesigning     # one "Developer ID Application: … (TEAMID)"
+   ```
+   With more than one, set `MC_SIGN_IDENTITY` to the one to use.
+2. A notarytool Keychain profile named `octopod-notary`. It asks for an app-specific password from <https://account.apple.com> and stores it in the Keychain:
+   ```sh
+   xcrun notarytool store-credentials octopod-notary --apple-id <your Apple ID> --team-id <TEAMID>
+   ```
+   Another name works with `MC_NOTARY_PROFILE=<name>`.
+
+Then:
+
+```sh
+scripts/install.sh --notarized                  # the full gate first
+MC_SKIP_CHECK=1 scripts/install.sh --notarized  # a quick rebuild without the gate
+```
+
+Notarisation takes a few minutes. A rejection prints the notary log's summary and each issue, and installs nothing.
 
 ## Troubleshooting, recovery and key loss
 
