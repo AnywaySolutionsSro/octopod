@@ -56,16 +56,9 @@ struct DecisionCard: View {
     private var meta: some View {
         HStack(spacing: Metrics.sm) {
             WaitingChip(model: model, since: card.createdAt)
-            ProjectBadge(
-                logos: model.logos, projectPath: model.projectPath(ofSession: card.sessionId), name: card.projectName,
-                size: 16)
-            Text(verbatim: card.projectName)
-                .font(Typography.bodyEmphasis)
-                .foregroundStyle(Palette.textPrimary)
-            Text(verbatim: "·").foregroundStyle(Palette.textTertiary)
-            Text(verbatim: card.sessionName)
-                .font(Typography.monoSmall)
-                .foregroundStyle(Palette.textSecondary)
+            SessionProjectLabel(
+                logos: model.logos, projectPath: model.projectPath(ofSession: card.sessionId), projectName: card.projectName,
+                sessionName: card.sessionName, sessionFont: Typography.monoSmall)
             Spacer(minLength: Metrics.sm)
             Text(verbatim: card.toolLabel)
                 .font(Typography.chip)

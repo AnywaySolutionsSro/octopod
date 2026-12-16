@@ -1813,6 +1813,13 @@ The Supervisor page (⌘4) lays out three columns from its own width: goals or m
 - **The board stays open** while the page shows (`ProjectBoardKeeper`, with a host that serves it), whichever tab is in front: the Goals tab's count reads it.
 - **Open Idea** brings the Ideas tab forward (`ProjectPageStore+Reveal.show`), unless the idea came after the click and something in another tab holds the keyboard (`tabKeyboardIsTaken`). The composer is beside every tab, so it does not count.
 
+## Home's sessions name their project (HOME1)
+
+Home (`Sources/MCUI/Views/Home/`) shows sessions in two places, and each names its project the same way: `SessionProjectLabel` (`Sources/MCUI/Views/Project/SessionProjectLabel.swift`) draws the project's `ProjectBadge` (logo from `ProjectLogos`, else the monogram), the project's name, a dot and the session's name on one line. The project's name and the dot have `layoutPriority(1)`, so when the line is short of room the session's name is cut first and the project never is. `Size.regular` (16 pt badge, `Typography.bodyEmphasis`) is for cards and session lines; `Size.compact` (14 pt) for a card's quiet header.
+
+- **Needs you.** `DecisionCard`'s meta line and `QuestionCardView`'s header (with `showsSource`, as on Home and in the Inbox) use it with the card's `projectName` and `sessionName`; the path comes from `AppModel.projectPath(ofSession:)`.
+- **Sessions.** `HomeSessionsCard` keeps `HomeModel.groups` (`AppModel.sessionGroups`, project by project) and draws a hairline between groups instead of a group header. Each `HomeSessionLineView` starts with the label (`SessionRowModel.projectPath`, `projectName` and `shortName`, in `SessionNameStyle`'s font and truncation) and the age; under it, indented past the badge, the `StatusChip` and the latest line. The rows still take the plain `HomeSessionLine` value and add no observation of their own.
+
 ## ⌘K: sessions and projects
 
 `CommandPalette.placeRows(sessions:projects:except:)` adds the other sessions (newest activity first) and the projects, at most 200 of each, under the sections **Sessions** and **Projects**, titled `›name`. `AppModel.paletteWithPlaces(for:)` appends them to the session's own rows when ⌘K opens and when the catalog changes. `PaletteState.ranked` lists them only once a query is typed. Choosing one performs `PaletteRow.Action.openSession(_:)` (`select(session:)`) or `.openProject(_:)` (`openProject`).

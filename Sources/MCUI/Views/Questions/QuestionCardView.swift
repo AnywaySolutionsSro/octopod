@@ -63,12 +63,10 @@ struct QuestionCardView: View {
                 .font(Typography.small.weight(.semibold))
                 .foregroundStyle(Palette.textSecondary)
             if showsSource {
-                ProjectBadge(
-                    logos: model.logos, projectPath: model.projectPath(ofSession: card.sessionId), name: card.projectName,
-                    size: 14)
-                Text(verbatim: card.projectName + " · " + card.sessionName)
-                    .font(Typography.small)
-                    .foregroundStyle(Palette.textTertiary)
+                SessionProjectLabel(
+                    logos: model.logos, projectPath: model.projectPath(ofSession: card.sessionId),
+                    projectName: card.projectName, sessionName: card.sessionName, sessionFont: Typography.small,
+                    size: .compact)
             }
             Spacer(minLength: Metrics.sm)
             if let position {
