@@ -9,7 +9,8 @@ import MCProtocol
 /// 3. `account/read`: the ChatGPT subscription;
 /// 4. `config/read`, only when the spec says the folder is trusted: the user's Codex config
 ///    must hold a `trusted` entry for the folder itself or its repository's root
-///    (`CodexTrust.judge` with the spec's `trustScope`);
+///    (`CodexTrust.judge` with the spec's `trustScope`). With a parallel limit the same read
+///    gives the user's own developer instructions, read alone when the folder is not trusted;
 /// 5. `thread/start` or `thread/resume`, with the policy of the mode and of that trust. Its
 ///    reply is checked, and `ready` emitted, when the line is read (`threadLoaded`);
 /// 6. the optional reads: `account/rateLimits/read`, `model/list`,
@@ -37,6 +38,7 @@ extension CodexSession {
         try await greet()
         try await requireSubscription()
         trusted = try await folderIsTrusted()
+        if spec.parallelLimit != nil, !spec.folderTrusted { try await readUserInstructions() }
         guard trusted || mode != .bypass else { throw .refused(Self.untrustedFolder) }
         // What `ready` reports is the policy that really runs: an untrusted folder accepts no edits.
         if !trusted, mode == .acceptEdits { mode = .rules }
@@ -127,10 +129,21 @@ extension CodexSession {
         guard spec.folderTrusted else { return false }
         switch await call(.configRead(cwd: cwd)) {
         case .result(let value):
+            if spec.parallelLimit != nil { userInstructions = .read(CodexLaunch.developerInstructions(value)) }
             let finding = CodexTrust.judge(trustScope, configRead: value)
             note("folder trust: \(finding.rawValue)")
             return finding.trusts
         case .error: return false
+        case .failed(let failure): throw failure
+        }
+    }
+
+    /// The user's own developer instructions, for a session with a parallel limit whose
+    /// folder trust was not read: a refused read leaves them unread, and so untouched.
+    private func readUserInstructions() async throws(AgentFailure) {
+        switch await call(.configRead(cwd: cwd)) {
+        case .result(let value): userInstructions = .read(CodexLaunch.developerInstructions(value))
+        case .error: break
         case .failed(let failure): throw failure
         }
     }
@@ -148,7 +161,7 @@ extension CodexSession {
         let policy = CodexLaunch.policy(mode: mode, folderTrusted: trusted)
         return CodexThreadParams(
             cwd: cwd, sandbox: policy.threadSandbox, approvalPolicy: policy.approval, model: model, effort: effort,
-            hooksEnabled: hooksEnabled)
+            hooksEnabled: hooksEnabled, parallelLimit: spec.parallelLimit, instructions: userInstructions)
     }
 
     /// The reply to `thread/start` or `thread/resume`, read in line order: `ready` and

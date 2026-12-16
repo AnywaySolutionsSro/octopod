@@ -99,6 +99,12 @@ public enum HostFeature: String, Sendable, CaseIterable {
     /// answered with `shellDirectory` and `shellRun`; the output goes to the agent with the
     /// session's next message (`ShellContext`). A client sends none of them to a host without it.
     case shellCommands
+    /// Reads `parallelLimit` in `startSession` and `resumeConversation` (PAR1): it refuses a
+    /// value outside `ParallelLimit.range`, keeps the session's limit, tells the agent the
+    /// number at every launch and sets the agent's own concurrency cap, and reports the limit
+    /// in `SessionLifecycleState.parallelLimit`. A client sends the field only to a host with
+    /// it, and offers no limit otherwise.
+    case parallelLimit
 
     /// What a host built from this code announces. Listed by hand: a feature is announced
     /// only once the host serves it.
@@ -106,7 +112,7 @@ public enum HostFeature: String, Sendable, CaseIterable {
         .ping, .linkAck, .adaptiveAck, .structuredErrors, .structuredSessions, .confirmsInput, .signInTerminal, .runsProposedControls,
         .supervisorAssistant, .assistantEdits, .grants, .memoryView, .supervisorStreaming, .supervisorHelping,
         .messageAuthors, .agentUsage, .mcpServers, .folderTrust, .startOutcomes, .mcpUseInOctopod,
-        .boundPresence, .openRequests, .shellCommands,
+        .boundPresence, .openRequests, .shellCommands, .parallelLimit,
     ]
 
     /// The features a snapshot line announces, read without decoding anything else.

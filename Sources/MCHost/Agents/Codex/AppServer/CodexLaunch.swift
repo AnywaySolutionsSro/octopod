@@ -6,6 +6,14 @@ import MCProtocol
 /// The user's own Codex hooks run by default, as in their terminal. `hooksEnabled: false`
 /// is the off switch: `--disable hooks` for the process and `features.hooks = false` on every
 /// thread load, because Codex keeps no `config` override across a load.
+/// The user's own Codex developer instructions, as this session found them (PAR1).
+enum CodexUserInstructions: Sendable, Equatable {
+    /// Not read: Codex refused the read, or the session did not need it.
+    case unread
+    /// Read: the user's text, or nil when they have none.
+    case read(String?)
+}
+
 enum CodexLaunch {
     /// The launch line with hooks on. Never a `CODEX_HOME`, never a bypass flag.
     static let arguments = ["app-server", "-c", "check_for_update_on_startup=false"]
@@ -39,12 +47,43 @@ enum CodexLaunch {
         }
     }
 
-    /// The `config` map sent on every `thread/start` and `thread/resume`.
-    static func config(effort: String?, hooksEnabled: Bool = true) -> JSONValue {
+    /// Codex's cap on the agent threads a session has open at once, besides its main one
+    /// (`agents.max_threads`, the documented alias of `agents.max_concurrent_threads_per_session`
+    /// that older Codex releases read too).
+    static let maxThreadsKey = "agents.max_threads"
+    /// Codex's developer instructions (`developer_instructions`). A `config` override replaces
+    /// the user's own value, so the user's comes first and the parallel guidance after it.
+    static let developerInstructionsKey = "developer_instructions"
+    /// The longest developer instructions Octopod sends. When the user's own and the guidance
+    /// do not fit together, the guidance is left out and the user's stay as they are.
+    static let maxDeveloperInstructionsBytes = 16_384
+
+    /// The `config` map sent on every `thread/start` and `thread/resume`. With a parallel
+    /// limit (PAR1) it caps Codex's agent threads and, once the user's own developer
+    /// instructions were read, adds the guidance after them. Unread, they are left alone:
+    /// only the cap is sent, since an override would replace them.
+    static func config(
+        effort: String?, hooksEnabled: Bool = true, parallelLimit: Int? = nil, instructions: CodexUserInstructions = .unread
+    ) -> JSONValue {
         var members: [String: JSONValue] = [:]
         if !hooksEnabled { members["features.hooks"] = .bool(false) }
         if let effort { members["model_reasoning_effort"] = .string(effort) }
+        if let parallelLimit {
+            members[maxThreadsKey] = .number(Double(parallelLimit))
+            if case .read(let mine) = instructions {
+                let guidance = ParallelPrompt.guidance(limit: parallelLimit)
+                let joined = mine.map { $0 + "\n\n" + guidance } ?? guidance
+                if joined.utf8.count <= maxDeveloperInstructionsBytes { members[developerInstructionsKey] = .string(joined) }
+            }
+        }
         return .object(members)
+    }
+
+    /// The user's own developer instructions in a `config/read` reply (its merged `config`);
+    /// nil when there are none or they are not text.
+    static func developerInstructions(_ configRead: JSONValue) -> String? {
+        guard case .string(let text)? = configRead["config"]?[developerInstructionsKey] else { return nil }
+        return text
     }
 
     /// The terminal hand-off (spec §6.9): `codex resume <thread>`. `--` keeps a thread id from

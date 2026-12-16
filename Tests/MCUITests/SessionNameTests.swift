@@ -464,7 +464,7 @@ struct SessionNameStartTests {
         #expect(!model.handleShownStartKey(KeyInput(key: "1", modifiers: []), target: .idea(Fixtures.id(102))))
         field.endEditing()
         model.startShown(.idea(Fixtures.id(102)), mode: .rules)
-        guard case .startSession(_, _, _, _, _, _, _, _, _, let title)? = starts.last else {
+        guard case .startSession(_, _, _, _, _, _, _, _, _, let title, _)? = starts.last else {
             Issue.record("no start")
             return
         }
@@ -475,7 +475,7 @@ struct SessionNameStartTests {
         model.openStartPicker(.message(Fixtures.id(202)))
         page.startName = "a\tb"
         model.startShown(.message(Fixtures.id(202)), mode: .rules)
-        guard case .startSession(_, _, _, _, _, _, _, _, _, let refused)? = starts.last else {
+        guard case .startSession(_, _, _, _, _, _, _, _, _, let refused, _)? = starts.last else {
             Issue.record("no start")
             return
         }

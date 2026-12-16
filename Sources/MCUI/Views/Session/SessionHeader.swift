@@ -267,29 +267,44 @@ struct SessionActivityChip: View {
     }
 }
 
-/// "2 agents" while subagents or background tasks run; a click opens the Agents view
-/// (⌘⇧A). It reads the conversation's rows, which change with every streamed piece, so only
-/// it redraws for them.
+/// "2 agents", or "2 of 4 agents" in a session with a parallel limit, while subagents or
+/// background tasks run; a click opens the Agents view (⌘⇧A). Over the limit it turns red.
+/// It reads the conversation's rows, which change with every streamed piece, so only it
+/// redraws for them.
 struct RunningAgentsChip: View {
     let model: AppModel
     let sessionId: String
 
     var body: some View {
         let count = model.runningAgents(in: sessionId)
+        let limit = model.parallelLimit(of: sessionId)
         if count > 0 {
             Button(action: open) {
-                Chip(text: count == 1 ? "1 agent" : "\(count) agents", tone: .accent, symbol: "person.2")
+                Chip(text: Self.text(count, limit: limit), tone: Self.tone(count, limit: limit), symbol: "person.2")
                     .fixedSize()
             }
             .buttonStyle(.plain)
-            .help(Self.help(count))
+            .help(Self.help(count, limit: limit))
         }
     }
 
-    /// "2 agents running · ⇧⌘A".
-    static func help(_ count: Int) -> String {
+    /// Red over the session's limit (amber is only "waiting on you"), the accent otherwise.
+    static func tone(_ count: Int, limit: Int?) -> ChipTone {
+        guard let limit, count > limit else { return .accent }
+        return .danger
+    }
+
+    /// "1 agent", "2 agents", "2 of 4 agents".
+    static func text(_ count: Int, limit: Int?) -> String {
+        guard let limit else { return count == 1 ? "1 agent" : "\(count) agents" }
+        return "\(count) of \(limit) agent" + (limit == 1 ? "" : "s")
+    }
+
+    /// "2 agents running · ⇧⌘A", with the limit when there is one.
+    static func help(_ count: Int, limit: Int? = nil) -> String {
         let noun = count == 1 ? "1 agent running" : "\(count) agents running"
-        return [noun, ShortcutCatalog.hint(for: .openAgents)].compactMap { $0 }.joined(separator: " · ")
+        let cap = limit.map { "at most \($0) at once" }
+        return [noun, cap, ShortcutCatalog.hint(for: .openAgents)].compactMap { $0 }.joined(separator: " · ")
     }
 
     func open() {

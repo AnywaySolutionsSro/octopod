@@ -211,7 +211,9 @@ extension HostEngine {
             lastActivity: clock(), task: parent.task, agent: parent.agent, permissionMode: parent.permissionMode,
             drive: .structured)
         compose.forkedFrom[id] = parent.id
-        let replies = await launchResumed(session, conversation: conversation, choice: launch.choice)
+        // The copy keeps the parent's parallel limit, as it keeps its model and effort.
+        let parallel = try? store.parallelLimit(sessionId: parent.id)
+        let replies = await launchResumed(session, conversation: conversation, choice: launch.choice, parallelLimit: parallel)
         if !replies.isEmpty { compose.forkedFrom[id] = nil }
         return replies
     }

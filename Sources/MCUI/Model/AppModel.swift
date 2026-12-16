@@ -434,6 +434,8 @@ public final class AppModel {
     @ObservationIgnored var confirmations: [UUID: Task<Void, Never>] = [:]
     /// The Git panels and the New session worktree choice.
     public let git = GitPanelModel()
+    /// New sessions' parallel limits (PAR1): the default, each project's, New session's.
+    public let parallel = ParallelLimitsModel()
     /// The MCP servers sheet (`AppModel+Mcp`).
     public let mcp = McpServersModel()
     /// The MCP servers turned off in Octopod (`AppModel+McpOff`).
@@ -504,6 +506,7 @@ public final class AppModel {
         lastProjectPath = defaults.lastProjectPath
         sessionDefaults = defaults
         git.useDefaults(defaults)
+        parallel.useDefaults(defaults)
         defaultAgentSetting = defaults.defaultAgent
         agentDefaults = Dictionary(uniqueKeysWithValues: [AgentKind.claude, .codex].map { agent in
             (agent, ModelChange(model: defaults.model(for: agent), effort: defaults.effort(for: agent)))

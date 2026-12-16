@@ -39,13 +39,17 @@ public struct AgentLaunchSpec: Sendable, Equatable {
     /// The host's own folder for this session's composer uploads (`AttachmentService`): an
     /// image a message names by its absolute path is read only from here. Nil: none.
     public let uploadFolder: URL?
+    /// The most subagents and background tasks the agent is told it may run at once, and
+    /// the agent's own cap where it has one (PAR1, `ParallelLimit`); nil for no limit.
+    public let parallelLimit: Int?
 
     public init(
         sessionId: String, agent: AgentKind, executable: URL, workingDirectory: URL, conversation: Conversation,
         mode: PermissionMode, model: String?, effort: String?, extraDirectories: [String], folderTrusted: Bool,
         environment: [String: String], gitRoot: URL? = nil, lastAppliedPolicy: CodexPolicy? = nil, uploadFolder: URL? = nil,
-        trustScope: CodexTrust.Scope? = nil
+        trustScope: CodexTrust.Scope? = nil, parallelLimit: Int? = nil
     ) {
+        self.parallelLimit = parallelLimit.flatMap { ParallelLimit.isValid($0) ? $0 : nil }
         self.trustScope = trustScope
         self.uploadFolder = uploadFolder
         self.gitRoot = gitRoot

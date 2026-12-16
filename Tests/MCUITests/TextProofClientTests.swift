@@ -143,7 +143,7 @@ struct TextProofClientTests {
         refuse(model, .startSession(projectPath: "/Users/me/atelier", prompt: "read @away/notes.txt"))
         await confirmed(model)
         #expect(signer.signed == [.startPrompt(projectPath: "/Users/me/atelier", mode: .rules, prompt: "read @away/notes.txt")])
-        #expect(sent.all.contains { if case .startSession(_, "read @away/notes.txt", .rules, _, _, _, _, .some, _, _) = $0 { true } else { false } })
+        #expect(sent.all.contains { if case .startSession(_, "read @away/notes.txt", .rules, _, _, _, _, .some, _, _, _) = $0 { true } else { false } })
         // Asked for once: a second refusal is a failure like any other.
         #expect(model.textStartResend == nil)
     }

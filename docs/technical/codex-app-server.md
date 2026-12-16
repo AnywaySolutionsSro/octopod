@@ -129,6 +129,15 @@ Every inbound line is untrusted.
   An untrusted folder is read-only with `on-request` in every mode (spec §7.3), because a writable
   load there makes Codex record the folder as trusted in `~/.codex/config.toml`. Network
   access is always off.
+- `CodexLaunch.config` is the `config` map of every thread load: `model_reasoning_effort`,
+  `features.hooks: false` when hooks are off, and for a session with a parallel limit
+  `agents.max_threads` (the documented alias of `agents.max_concurrent_threads_per_session`)
+  and `developer_instructions`. A `config` override replaces the user's own
+  `developer_instructions`, so the map carries the user's text as `config/read` gave it, a
+  blank line, then `ParallelPrompt.guidance`. When the user's text was not read
+  (`CodexUserInstructions.unread`: the read was refused, or the session was restored from its
+  journal) or the two together pass 16 KiB (`maxDeveloperInstructionsBytes`), only
+  `agents.max_threads` is sent. See [agents-and-lifecycle.md](agents-and-lifecycle.md#parallel-limit).
 - `terminalResume` is `codex resume -- <threadId>`. The `--` keeps the id from being read as an
   option.
 
@@ -362,7 +371,7 @@ is stopped before `start()` throws.
 | 1 | The launch spec: a model and an effort that pass `LaunchRecord.isSafeOption`, a working directory that is an absolute path without hidden characters, a resumed thread id that is a UUID, and no fork | `launchFailed`, `handshakeFailed("thread id")`, `unsupported("fork at launch")` |
 | 2 | `initialize` (with `experimentalApi`), then `initialized`. `userAgent` must name Codex `0.172.x` | `versionUnsupported(found:supported:)` |
 | 3 | `account/read`. `account.type` must be `chatgpt`. No account emits `notice(.authRequired)` | `apiKeyInUse`; `handshakeFailed("not signed in")` |
-| 4 | `config/read` with `includeLayers: true`, only when the spec says the folder is trusted (see [Folder trust](#folder-trust)) | the process ending, or a timeout |
+| 4 | `config/read` with `includeLayers: true`, when the spec says the folder is trusted (see [Folder trust](#folder-trust)). A spec with a parallel limit reads the user's `developer_instructions` from the same reply; with a folder the spec calls untrusted, it sends its own `config/read` for them, and a refused one leaves them unread | the process ending, or a timeout |
 | 5 | `thread/start`, or `thread/resume` for `.resume`, with `CodexLaunch.policy` for the mode and the trust, the spec's model and effort, and the `config` map | `handshakeFailed("unreadable thread")`, `("thread mismatch")`, `("unexpected sandbox")` |
 | 6 | `account/rateLimits/read`, `model/list`, `collaborationMode/list`, `skills/list` | nothing: each is optional |
 

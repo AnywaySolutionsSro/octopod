@@ -17,10 +17,12 @@ struct InspectorAgentsSection: View {
     var body: some View {
         let rows = model.agentRows(for: session.id).filter { $0.kind != .main }
         let running = rows.filter(\.isRunning).count
-        InspectorSectionView(section: .agents, store: store, count: Self.count(rows: rows.count, running: running)) {
+        let limit = model.parallelLimit(of: session.id)
+        InspectorSectionView(section: .agents, store: store, count: Self.count(rows: rows.count, running: running, limit: limit)) {
             if rows.isEmpty {
                 InspectorNote(text: Self.empty)
             }
+            OverLimitNote(notice: ParallelLimitsModel.overLimitNotice(running: running, limit: limit))
             ForEach(rows) { row in
                 AgentRowView(row: row, isSelected: false, now: model.now, onOpen: open)
             }
@@ -33,10 +35,10 @@ struct InspectorAgentsSection: View {
         }
     }
 
-    /// "2 running", "3", or nil for none.
-    static func count(rows: Int, running: Int) -> String? {
+    /// "2 running", "2 of 4 running" with a parallel limit, "3", or nil for none.
+    static func count(rows: Int, running: Int, limit: Int? = nil) -> String? {
         guard rows > 0 else { return nil }
-        return running > 0 ? "\(running) running" : "\(rows)"
+        return running > 0 ? ParallelLimitsModel.count(running, limit: limit) + " running" : "\(rows)"
     }
 
     func open(_ row: AgentRow) {

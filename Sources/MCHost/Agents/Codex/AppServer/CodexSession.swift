@@ -93,6 +93,9 @@ public actor CodexSession: AgentSession {
     var failure: AgentFailure?
     /// The spec says the folder is trusted and Codex confirmed it. False until then.
     var trusted = false
+    /// The user's own developer instructions, read at the handshake for a session with a
+    /// parallel limit (PAR1); `unread` otherwise.
+    var userInstructions = CodexUserInstructions.unread
     var mode: PermissionMode
     /// What the next turn runs with: the spec's, else the thread's own.
     var model: String?

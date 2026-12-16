@@ -57,6 +57,7 @@ extension AppModel {
         if hostFeatures != features {
             hostFeatures = features
         }
+        parallel.isOffered = features.contains(.parallelLimit)
         // A board a view opened before the host said it serves one.
         syncBoardSubscription()
         syncGrantsSubscription()

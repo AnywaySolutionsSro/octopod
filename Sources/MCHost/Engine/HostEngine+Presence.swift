@@ -42,7 +42,7 @@ extension HostEngine {
                 return nil
             }
             return (.resume(sessionId: sessionId, mode: session.permissionMode), proof)
-        case .startSession(let path, let prompt, let mode, let agent, let model, let effort, let isolation, let proof, let origin, _):
+        case .startSession(let path, let prompt, let mode, let agent, let model, let effort, let isolation, let proof, let origin, _, _):
             // A proposal's brief starts an agent the supervisor described: a laptop proves it
             // for that brief's stored content, whatever its mode.
             if let origin, origin.proposalId != nil { return (try briefStatement(origin), proof) }
@@ -57,7 +57,7 @@ extension HostEngine {
             }
             let run = StartRun(agent: agent ?? .claude, prompt: prompt, conversationId: nil, isolation: isolation, model: model, effort: effort)
             return Self.startStatement(path, mode, run, proof)
-        case .resumeConversation(let path, let agent, let conversationId, let mode, let model, let effort, let proof):
+        case .resumeConversation(let path, let agent, let conversationId, let mode, let model, let effort, let proof, _):
             let run = StartRun(agent: agent, prompt: nil, conversationId: conversationId, isolation: nil, model: model, effort: effort)
             return Self.startStatement(path, mode, run, proof)
         case .authorizeAttach(let window, let proof):
@@ -164,7 +164,7 @@ extension HostEngine {
 
     /// What one proof may be used for once: a batch's proof once per row it starts.
     static func proofUse(_ message: ClientMessage) -> String? {
-        guard case .startSession(_, _, _, _, _, _, _, _, let origin?, _) = message, origin.batch != nil else { return nil }
+        guard case .startSession(_, _, _, _, _, _, _, _, let origin?, _, _) = message, origin.batch != nil else { return nil }
         return "brief \(origin.briefIndex ?? 0)"
     }
 

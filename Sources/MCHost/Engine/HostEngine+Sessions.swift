@@ -19,11 +19,22 @@ extension HostEngine {
         var title: String?
         /// The standing grant starting it with its own claim of the brief (`performGranted`); nil for a client's start.
         var grant: UUID?
+        /// The most subagents and background tasks it may run at once (`ParallelLimit`),
+        /// unchecked; nil for no limit.
+        var parallelLimit: Int?
     }
 
     static let startFailed = "could not start session"
     static let unknownAgentReason = "unknown agent"
     static let codexMissingReason = "codex not found"
+    static let parallelLimitReason = "parallel limit out of range"
+
+    /// A start's refusal of a parallel limit outside `ParallelLimit.range`; nil for none or
+    /// one in range.
+    static func parallelRefusal(_ limit: Int?) -> ServerMessage? {
+        guard let limit, !ParallelLimit.isValid(limit) else { return nil }
+        return .error(parallelLimitReason)
+    }
 
     /// Validates the request, stores the session, starts its agent and hands it the prompt
     /// (spec §6.1). Any failure after the session was stored rolls it back: the agent is
@@ -47,6 +58,7 @@ extension HostEngine {
         case .success(let checked): title = checked
         case .failure(let refusal): return [.error(refusal.message)]
         }
+        if let refusal = Self.parallelRefusal(request.parallelLimit) { return [refusal] }
         // Only a scanned project, matched exactly: never an arbitrary path.
         guard let project = scanProjects().first(where: { $0.path == request.projectPath }) else {
             return [.error(HostErrorText.unknownProject)]
@@ -96,6 +108,7 @@ extension HostEngine {
         agentStarting: inout Bool
     ) async throws {
         try store.setTitle(session.title, sessionId: session.id)
+        try store.setParallelLimit(request.parallelLimit, sessionId: session.id)
         try emit(.sessionUpdated(session))
         let cwd = try await checkout(for: session, isolation: request.isolation, title: session.title ?? prompt ?? projectName)
         // Recorded before the agent starts, so every launch runs where the first one did.

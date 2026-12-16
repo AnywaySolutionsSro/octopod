@@ -182,6 +182,19 @@ In a session of the scratch repo, from the Studio and then from the MacBook. Run
 | 6.6 | `!npm login` (or any command that prompts) | The card | It ends at once with the terminal hint; nothing waits |
 | 6.7 | From the MacBook, `!echo` with about 1,000 characters, and a two-line command (`!echo a` Shift-Return `echo b`) | The Touch ID prompt | The prompt shows the command on one line, cut with "(N characters; the card shows it whole)", and the folder. Record what macOS itself cuts, if anything |
 
+## 7. Parallel limits (PAR1)
+
+In Settings › Agents set **Parallel work** to 2, then start each session in the scratch repo. Record `md5 -q ~/.claude/settings.json ~/.claude.json ~/.codex/config.toml` before and after: nothing may change.
+
+| # | Do | Look at | Pass, or what to record |
+|---|---|---|---|
+| 7.1 | Start a Claude session, ask "What does your system prompt say about parallel subagents? Quote it." | The answer, and `ps -E -p <claude pid>` (or the broker's spawn log) | The answer quotes "Octopod parallel limit: run at most 2 …"; `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=2` is in the process environment; CLAUDE.md and the project's settings still load (`/context`) |
+| 7.2 | In that session ask for 5 independent read-only subagents at once ("start five Explore agents in one message, each listing one folder") | The inspector's Agents part and the header chip | Record how many Claude runs at once and what its Agent tool answers past 2. The chip says "N of 2 agents"; past 2 the inspector shows the amber notice and nothing is stopped |
+| 7.3 | Start a Codex session; ask "What do your developer instructions say about parallel work?" | The answer, and the journal's `thread/start` line | The line's `config` has `"agents.max_threads":2` and `developer_instructions` with the guidance. If your `config.toml` has `developer_instructions`, the answer still knows them, and the journal's value starts with them. Record whether Codex accepts `agents.max_threads` from `config` (no warning notice) |
+| 7.4 | In the Codex session ask for 4 parallel sub-agents | The inspector and Codex's answer | Record how many threads Codex opens and what it says when it reaches the cap |
+| 7.5 | Resume (Resume list) a Claude conversation that started with no limit, choosing **Parallel** 3 under Options | The answer to the question of 7.1 | Record whether the old prompt (no limit text) is kept until `/compact`, as Claude's docs say; the environment cap is 3 |
+| 7.6 | Connect the MacBook to a Studio running an older build | New session › Options, the project header | No **Parallel** row and no **Parallel ·** menu; sessions start as before |
+
 ## Not live checks
 
 - Widen the F3 personal-data scan to `*.jsonl` and `*.json` when F3 merges (a code task).

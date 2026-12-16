@@ -1945,7 +1945,9 @@ on the command backdrop. Nothing here asks the host anything until a row is open
   replaces the view; the palette then returns focus where the view took it from.
 - **Header chip.** `RunningAgentsChip` ("N agents") shows in the session header while
   `runningAgents(in:)` (running subagent calls, counted without building rows, plus live
-  tasks) is above 0; its help is `RunningAgentsChip.help`. Below the `chips` fit the chip is
+  tasks) is above 0; its help is `RunningAgentsChip.help`. A session with a parallel limit
+  shows "N of M agents", red over the limit (`RunningAgentsChip.text`, `tone`; see
+  [agents-and-lifecycle.md](agents-and-lifecycle.md#parallel-limit)). Below the `chips` fit the chip is
   left off the line and its help is listed in the "…" menu. The inspector's Agents part lists the rows.
 - **Older hosts.** Without `startedAt`, `toolUseId` and `tokens`, the view is as before:
   a task's start is when this client first saw it listed, a Claude agent run in the
