@@ -42,7 +42,8 @@ set_status() {
         -f description="$2" -f target_url="$url"
 }
 
-work="$(mktemp -d "${TMPDIR:-/tmp}/mc-studio-gate.XXXXXX")"
+# The real path: coverage.sh compares paths, and $TMPDIR is under /var, a link to /private/var.
+work="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/mc-studio-gate.XXXXXX")" && pwd -P)"
 tree="$work/tree"
 result="failure"
 finish() {
