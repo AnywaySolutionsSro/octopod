@@ -33,9 +33,31 @@ struct ShellSnapshotTests {
             Self.run("npm login", "npm ERR! could not read password: not a tty\n", .exited, status: 1, truncated: true),
             Self.run("ls -la", "total 0\n", .exited, status: 0, expanded: false),
         ]
-        let view = ShellRunCards(runs: runs, actions: ShellRunActions(model: model, sessionId: "s"))
+        let actions = ShellRunActions(model: model, sessionId: "s")
+        let view = VStack(alignment: .leading, spacing: Metrics.sm) {
+            ForEach(runs) { ShellRunCard(run: $0, actions: actions) }
+        }
             .padding(16).frame(width: Self.size.width).background(Palette.canvas)
         assertAppearances(of: view, size: Self.size, named: "shell-cards")
+    }
+
+    /// CMD2: each run sits in the conversation after the row that was newest when it was run;
+    /// the rows that came later follow it, and the newest run is at the bottom.
+    @Test func runsInTheConversation() {
+        let model = AppModel(now: Fixtures.now, clock: { Fixtures.now })
+        let rows = TimelineFixtures.rows(TimelineFixtures.short)
+        let first = ShellRunView(id: Fixtures.id(1), sessionId: "s", command: "git status --short", after: "u-1")
+            .applying(ShellRunUpdate(
+                runId: Fixtures.id(1), sessionId: "s", command: "git status --short", directory: "/Users/me/code/atelier",
+                output: " M Sources/Grid.swift\n", state: .exited, exitStatus: 0, truncated: false))
+        let second = ShellRunView(id: Fixtures.id(2), sessionId: "s", command: "npm test", after: "a-1")
+            .applying(ShellRunUpdate(
+                runId: Fixtures.id(2), sessionId: "s", command: "npm test", directory: "/Users/me/code/atelier",
+                output: "> vitest run\n", state: .running, exitStatus: nil, truncated: false))
+        let list = ConversationList(
+            rows: rows, hasEarlier: false, follow: .following, shellRuns: [first, second],
+            shellActions: ShellRunActions(model: model, sessionId: "s"), onShowEarlier: {})
+        assertAppearances(of: list.background(Palette.canvas), size: CGSize(width: 760, height: 620), named: "shell-in-conversation")
     }
 
     @Test func composerInShellMode() {
