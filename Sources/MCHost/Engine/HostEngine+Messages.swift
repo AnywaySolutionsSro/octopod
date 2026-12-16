@@ -30,13 +30,15 @@ extension HostEngine {
         case .answerQuestion(let id, let answers):
             return await answerQuestion(id: id, answers: answers)
         case .startSession(
-            let projectPath, let prompt, let mode, let agent, let model, let effort, let isolation, _, let origin, let title):
+            let projectPath, let prompt, let mode, let agent, let model, let effort, let isolation, _, let origin, let title,
+            let parallel):
             // An older client sends no mode (its sessions ask through the rules) and no
             // agent (it starts Claude Code).
             return await startSession(
                 NewSession(
                     projectPath: projectPath, prompt: prompt, mode: mode ?? .rules, agent: agent ?? .claude,
-                    model: model, effort: effort, isolation: isolation ?? .sameCheckout, origin: origin, title: title))
+                    model: model, effort: effort, isolation: isolation ?? .sameCheckout, origin: origin, title: title,
+                    parallelLimit: parallel))
         case .renameSession(let sessionId, let title):
             return renameSession(sessionId, title: title)
         case .sendText(let sessionId, let text, let clientId, let mentions, let queue, let proof):

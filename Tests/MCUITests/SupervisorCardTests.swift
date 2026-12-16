@@ -116,7 +116,7 @@ struct SupervisorCardTests {
         #expect(model.availability(of: record) == .sending)
         await confirmed(model)
         #expect(signer.signed == [.startBrief(proposalId: record.id, brief: 0, content: brief)])
-        guard case .startSession(_, _, _, _, _, _, _, let proof?, _, _)? = A.sentWithoutBoard(sent).last else {
+        guard case .startSession(_, _, _, _, _, _, _, let proof?, _, _, _)? = A.sentWithoutBoard(sent).last else {
             Issue.record("expected the brief's start, signed")
             return
         }
@@ -147,7 +147,7 @@ struct SupervisorCardTests {
         #expect(model.availability(of: record) == .sending)
         model.apply(.newSessionDraft(projectPath: A.path, prompt: "", brief: briefs[2], origin: StartOrigin(proposal: record.id, brief: 2)))
         let starts = A.sentWithoutBoard(sent).dropFirst().compactMap { message -> String? in
-            guard case .startSession(_, _, _, _, _, _, _, _, let origin?, let title) = message, origin.proposalId == record.id else { return nil }
+            guard case .startSession(_, _, _, _, _, _, _, _, let origin?, let title, _) = message, origin.proposalId == record.id else { return nil }
             return title
         }
         #expect(starts == ["One", "Three"] && model.availability(of: record) == .ready)

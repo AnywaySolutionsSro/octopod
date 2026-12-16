@@ -50,7 +50,7 @@ struct PanelSwipeTests {
         let overlay = SupervisorPanelOverlay(model: model, swipe: tracker)
         #expect(!model.supervisorPanel.isOpen)
         let taken = swipe(overlay, by: -200)
-        #expect(tracker.threshold == SupervisorPanelOverlay.width * RowSwipe.Limits.commitFraction)
+        #expect(tracker.threshold == SupervisorPanelOverlay.swipeWidth * RowSwipe.Limits.commitFraction)
         #expect(model.supervisorPanel.isOpen && model.supervisorPanel.isFocused, "as the edge tab opens it")
         #expect(sent.all == [.openSupervisor])
         // The began passes on; the sideways movement, the lift and its momentum are the panel's.

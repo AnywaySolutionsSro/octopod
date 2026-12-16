@@ -68,8 +68,8 @@ struct CodexHostileOutputTests {
         #expect(text(["type": "exitedReviewMode", "id": "a3", "review": nasty]) == Self.clean)
         func kind(_ item: JSONValue) -> TimelineItem.Kind? { rows(mapper.map(M.completed(item), at: t0)).first?.kind }
         #expect(kind(["type": "enteredReviewMode", "id": "a4", "review": nasty]) == .notice(text: "Review started: " + Self.clean))
-        #expect(kind(["type": "subAgentActivity", "id": "a5", "agentPath": nasty, "agentThreadId": "t", "kind": "started"])
-            == .notice(text: "Subagent \(Self.clean) started"))
+        #expect(call(["type": "subAgentActivity", "id": "a5", "agentPath": nasty, "agentThreadId": "t", "kind": "started"])?.summary
+            == Self.clean)
         let command = call(["type": "commandExecution", "id": "b1", "command": nasty, "status": "completed", "aggregatedOutput": nasty])
         #expect(command?.summary == Self.clean)
         #expect(command?.detail == Self.clean)

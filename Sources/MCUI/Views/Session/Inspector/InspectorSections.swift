@@ -1,42 +1,42 @@
 import MCProtocol
 import SwiftUI
 
-/// The inspector's Agents part: each subagent and background task with its state (the
-/// Agents view's rows), and, for an idle session with work in the background, that the agent
-/// continues when it ends, with Stop on each task (`BackgroundWorkView`). A row or "Agents
-/// view" opens the Agents view (⌘⇧A).
+/// The inspector's Agents part: each subagent and background task still at work with its
+/// state (the Agents view's rows; a finished one leaves as soon as it ends, AGT1), and, for an
+/// idle session with work in the background, that the agent continues when it ends, with Stop
+/// on each task (`BackgroundWorkView`). A row, "N finished" or "Agents view" opens the Agents
+/// view (⌘⇧A), which keeps the finished ones.
 struct InspectorAgentsSection: View {
     let model: AppModel
     let session: SessionRowModel
     let store: SessionInspectorStore
     /// The background tasks' list is open (its Hide and Show).
     @State private var showsTasks = true
-
-    static let empty = "No subagents or background tasks."
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let rows = model.agentRows(for: session.id).filter { $0.kind != .main }
-        let running = rows.filter(\.isRunning).count
-        InspectorSectionView(section: .agents, store: store, count: Self.count(rows: rows.count, running: running)) {
-            if rows.isEmpty {
-                InspectorNote(text: Self.empty)
+        let agents = InspectorAgents(model.agentRows(for: session.id), limit: model.parallelLimit(of: session.id))
+        InspectorSectionView(section: .agents, store: store, count: agents.countText) {
+            if let note = agents.note {
+                InspectorNote(text: note)
             }
-            ForEach(rows) { row in
+            OverLimitNote(notice: agents.overLimitNotice)
+            ForEach(agents.live) { row in
                 AgentRowView(row: row, isSelected: false, now: model.now, onOpen: open)
+                    .transition(InspectorMotion.rowTransition(reduceMotion: reduceMotion))
             }
             if session.showsBackground {
                 BackgroundWorkView(
                     tasks: session.backgroundTasks, agent: session.agent, isExpanded: showsTasks,
                     onToggle: toggleTasks, onStop: stopTask)
             }
+            if let finished = agents.finishedText {
+                InspectorLink(title: finished, symbol: "checkmark.circle", action: openAgents)
+                    .help("Show the finished agents in the Agents view")
+            }
             InspectorLink(title: "Agents view (⌘⇧A)", symbol: "person.2", action: openAgents)
         }
-    }
-
-    /// "2 running", "3", or nil for none.
-    static func count(rows: Int, running: Int) -> String? {
-        guard rows > 0 else { return nil }
-        return running > 0 ? "\(running) running" : "\(rows)"
+        .animation(InspectorMotion.rows(reduceMotion: reduceMotion), value: agents.live.map(\.id))
     }
 
     func open(_ row: AgentRow) {

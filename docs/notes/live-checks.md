@@ -103,6 +103,9 @@ Codex 0.172. Sessions in the scratch repo unless an item says otherwise.
 | 2.22 | (CDX2) **The real `config/read` layers.** In the same throwaway `CODEX_HOME`, with one `[projects."<scratch repo>"] trust_level = "trusted"` table, send `config/read {cwd: <scratch repo>, includeLayers: true}` | The whole reply | The user layer is `{"name": {"type": "user", "file": …}, "config": {"projects": {…}}}` and `disabledReason` is absent or null, as `CodexTrustScopeTests.reply` writes it. If the shape differs, fix `CodexTrust.judge` and the fixture. Also run `scripts/codex-schema.sh` and compare `ConfigReadResponse`, `ConfigLayer` and `ConfigLayerSource` with that fixture |
 | 2.23 | (CDX2) **Trust through the repository.** In a throwaway `CODEX_HOME` trusting only `<scratch repo>`: `thread/start` workspace-write in `<scratch repo>/sub` and in a `git worktree add` of it | The throwaway `config.toml` | Nothing is written for either (Codex trusts both through the root). Then, in the app with a real trusted repository, a project that is a worktree or subfolder of it: **Allow everything** is available without **Trust**, and the session's note says "folder trust: repository" |
 | 2.24 | (CDX2) After any **Trust** that ends "not recorded", read the host log line | "Codex was asked, on the user's click, to trust a project folder: …" | It names the finding in brackets (`notRecorded`, `vetoed`, `notUserLayer`, `overridden`, `unreadable`). Report it with the folder kind (Git top level, subfolder, worktree, plain folder) |
+| 2.25 | (CDX3) **Codex subagents.** In a Codex session of the scratch repo (GPT-6.3), ask: "Spawn three subagents named app_review, geometry_review and audit_review; each reads one file and reports one line; wait for all of them" | The conversation, the inspector's **Agents** part, ⇧⌘A, the session list; then the session's `journal-*.jsonl` | Three **Agent** steps named `/root/…`, **Running** while they work; the inspector shows 3 running, then none and **3 finished**; the Agents view lists all 3 with times, tokens if reported, and each one's last message as its step's detail. No "Subagent … started/finished" lines. In the journal record: each `subAgentActivity` (`kind`, `id`, `agentThreadId`), whether a `collabAgentToolCall` with `tool: spawnAgent` appears at all (CDX3 assumes it doesn't), and whether notifications naming the subagents' threads (`thread/tokenUsage/updated`, `item/completed` `agentMessage`) reach the parent's connection |
+| 2.26 | (CDX3) In the same session, ask for one long subagent ("sleep 90, then report") and end the turn without waiting for it | The session list and the inspector while it runs; the journal | While the session is idle the list says **1 in background** and the inspector lists it without **Stop**; when it ends it leaves the list. Record whether Codex starts a parent turn by itself when the subagent ends |
+| 2.27 | (CDX3) Ask the agent to send a follow-up to a subagent that already finished (`followup_task`), then let it finish again | The conversation; the journal | The subagent's step stays as it ended: no second line. Record the `interacted` and the second `completed` (`id` `subagent-completed-<turn>`) in the journal |
 | 2.14 | (USG1) Codex's `account/rateLimits/read` answer, from a session's journal | `rateLimitResetCredits`, `rateLimitUpsell`, `rateLimitsByLimitId`, `ordinaryUsageAllowed` | Record their shape when not `null`, their exact wording, and whether an app-server method claims a reset credit. Octopod reads none of them today |
 | 2.15 | (OPEN1) In a Codex session of the scratch repo, in its default sandbox, ask the agent to run `"$BROWSER" https://example.com/` | The session in Octopod and the command's exit status | A chip "The agent wants to open example.com" shows. Record whether Codex's sandbox refuses the helper's write to Octopod's `open/<session id>/` folder (the command then fails and nothing shows) |
 
@@ -182,25 +185,39 @@ In a session of the scratch repo, from the Studio and then from the MacBook. Run
 | 6.6 | `!npm login` (or any command that prompts) | The card | It ends at once with the terminal hint; nothing waits |
 | 6.7 | From the MacBook, `!echo` with about 1,000 characters, and a two-line command (`!echo a` Shift-Return `echo b`) | The Touch ID prompt | The prompt shows the command on one line, cut with "(N characters; the card shows it whole)", and the folder. Record what macOS itself cuts, if anything |
 
-## 7. Studio terminals (TERM1)
+## 7. Parallel limits (PAR1)
+
+In Settings › Agents set **Parallel work** to 2, then start each session in the scratch repo. Record `md5 -q ~/.claude/settings.json ~/.claude.json ~/.codex/config.toml` before and after: nothing may change.
+
+| # | Do | Look at | Pass, or what to record |
+|---|---|---|---|
+| 7.1 | Start a Claude session, ask "What does your system prompt say about parallel subagents? Quote it." | The answer, and `ps -E -p <claude pid>` (or the broker's spawn log) | The answer quotes "Octopod parallel limit: run at most 2 …"; `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=2` is in the process environment; CLAUDE.md and the project's settings still load (`/context`) |
+| 7.2 | In that session ask for 5 independent read-only subagents at once ("start five Explore agents in one message, each listing one folder") | The inspector's Agents part and the header chip | Record how many Claude runs at once and what its Agent tool answers past 2. The chip says "N of 2 agents"; past 2 the inspector shows the amber notice and nothing is stopped |
+| 7.3 | Start a Codex session; ask "What do your developer instructions say about parallel work?" | The answer, and the journal's `thread/start` line(s) | The line's `config` has `"agents.max_concurrent_threads_per_session":2` (never `agents.max_threads`) and `developer_instructions` with the guidance. If your `config.toml` has `developer_instructions`, the answer still knows them, and the journal's value starts with them. Record whether Codex accepts the key: one `thread/start` and no "Codex refused the parallel cap" row. If it refuses it, record the error text (from the journal) and check that a second `thread/start` without the key followed, the session started, and the row is shown |
+| 7.3b | Repeat 7.3 with `multi_agent_v2` on, in the scratch repo's `.codex/config.toml` only (`[features]` `multi_agent_v2 = true`; never the global file) | The same | Record whether Codex accepts the cap beside `multi_agent_v2`, or refuses it and the start goes on without it, with the row |
+| 7.4 | In the Codex session ask for 4 parallel sub-agents, without and with `multi_agent_v2` | The inspector and Codex's answer | Record how many threads Codex opens and what it says when it reaches `agents.max_concurrent_threads_per_session` |
+| 7.5 | Resume (Resume list) a Claude conversation that started with no limit, choosing **Parallel** 3 under Options | The answer to the question of 7.1 | Record whether the old prompt (no limit text) is kept until `/compact`, as Claude's docs say; the environment cap is 3 |
+| 7.6 | Connect the MacBook to a Studio running an older build | New session › Options, the project header | No **Parallel** row and no **Parallel ·** menu; sessions start as before |
+
+## 8. Studio terminals (TERM1)
 
 From the Studio's window, then from the MacBook. Use the scratch repo's session for the session terminal.
 
 | # | Do | Look at | Pass, or what to record |
 |---|---|---|---|
-| 7.1 | ⇧⌘T on the MacBook | The Touch ID prompt, then the window | The prompt names the Studio's home folder; the shell shows your prompt there. `echo $TERM $SHELL; pwd` prints `xterm-256color`, your shell and home. Record anything your profile prints |
-| 7.2 | ⌥⌘T in the session | The window | It starts in the session's folder (its worktree when it has one). ⌥⌘T again brings the same window forward |
-| 7.3 | `env \| grep -c -E '^(ANTHROPIC\|OPENAI)'` | The terminal | `0`, unless your own profile sets them |
-| 7.4 | `vim`, `top`, then resize the window by dragging | The terminal | Full-screen programs draw right and redraw to the new size; arrows, Escape and Control-keys work; typing feels as quick as Terminal over the same link |
-| 7.5 | Select text, ⌘C, ⌘V into the terminal; paste a 50 KB file | The terminal | Copy and paste work; the large paste arrives whole |
-| 7.6 | `yes` (or `cat` a big file) on the MacBook's link, then Control-C | The terminal and the main window | Control-C stops it within about a second; approvals and the conversation still update meanwhile |
-| 7.7 | `sleep 300`, then ⌘W | The question, then `ps` on the Studio | "sleep is still running…" asks; **Close** ends the shell and `sleep` within 2 s; with only the prompt showing, ⌘W closes without asking |
-| 7.8 | `sleep 300` from the MacBook, then turn its Wi-Fi off | The window, `ps` on the Studio | The window says the connection dropped; the shell and `sleep` are gone on the Studio once the Studio sees the link closed (within about 30 s) |
-| 7.9 | Lock Octopod (⌃⌘L) with a terminal open, then type, ⌘A and ⌘C in its window | The terminal window, then `history` after unlocking | It shows **Octopod is locked** and its title is just **Studio Terminal**; nothing typed while locked reached the shell and nothing was copied; after unlocking, the terminal and its output are back |
-| 7.12 | `printf '\e]8;;file:///etc/passwd\e\\click\e]8;;\e\\\n'`, then click and ⌘-click `click` and a printed `https://` address | The laptop | Nothing opens on the laptop |
-| 7.13 | `cat` (reading), then paste 1 MB of text; then `sleep 30` and paste 1 MB | The terminal | The first paste arrives whole; for the second the window says part was not sent, nothing after the cut runs, and the next typing works |
-| 7.10 | Quit Octopod on the Studio with a terminal open from the MacBook | The window, `ps` on the Studio | The window says Octopod on the Studio quit; no shell of the terminal is left |
-| 7.11 | `exit` | The window | **The shell exited.** stays until you close the window |
+| 8.1 | ⇧⌘T on the MacBook | The Touch ID prompt, then the window | The prompt names the Studio's home folder; the shell shows your prompt there. `echo $TERM $SHELL; pwd` prints `xterm-256color`, your shell and home. Record anything your profile prints |
+| 8.2 | ⌥⌘T in the session | The window | It starts in the session's folder (its worktree when it has one). ⌥⌘T again brings the same window forward |
+| 8.3 | `env \| grep -c -E '^(ANTHROPIC\|OPENAI)'` | The terminal | `0`, unless your own profile sets them |
+| 8.4 | `vim`, `top`, then resize the window by dragging | The terminal | Full-screen programs draw right and redraw to the new size; arrows, Escape and Control-keys work; typing feels as quick as Terminal over the same link |
+| 8.5 | Select text, ⌘C, ⌘V into the terminal; paste a 50 KB file | The terminal | Copy and paste work; the large paste arrives whole |
+| 8.6 | `yes` (or `cat` a big file) on the MacBook's link, then Control-C | The terminal and the main window | Control-C stops it within about a second; approvals and the conversation still update meanwhile |
+| 8.7 | `sleep 300`, then ⌘W | The question, then `ps` on the Studio | "sleep is still running…" asks; **Close** ends the shell and `sleep` within 2 s; with only the prompt showing, ⌘W closes without asking |
+| 8.8 | `sleep 300` from the MacBook, then turn its Wi-Fi off | The window, `ps` on the Studio | The window says the connection dropped; the shell and `sleep` are gone on the Studio once the Studio sees the link closed (within about 30 s) |
+| 8.9 | Lock Octopod (⌃⌘L) with a terminal open, then type, ⌘A and ⌘C in its window | The terminal window, then `history` after unlocking | It shows **Octopod is locked** and its title is just **Studio Terminal**; nothing typed while locked reached the shell and nothing was copied; after unlocking, the terminal and its output are back |
+| 8.10 | Quit Octopod on the Studio with a terminal open from the MacBook | The window, `ps` on the Studio | The window says Octopod on the Studio quit; no shell of the terminal is left |
+| 8.11 | `exit` | The window | **The shell exited.** stays until you close the window |
+| 8.12 | `printf '\e]8;;file:///etc/passwd\e\\click\e]8;;\e\\\n'`, then click and ⌘-click `click` and a printed `https://` address | The laptop | Nothing opens on the laptop |
+| 8.13 | `cat` (reading), then paste 1 MB of text; then `sleep 30` and paste 1 MB | The terminal | The first paste arrives whole; for the second the window says part was not sent, nothing after the cut runs, and the next typing works |
 
 ## Not live checks
 

@@ -22,7 +22,7 @@ Work through the steps in order. Return moves to the next step, every step inclu
 
 Press **Start session** (⌘Return), or **Cancel** (Escape). Clicking outside the panel also cancels.
 
-**Options** (click to open) shows the model, the effort and **Separate worktree** (see [Separate worktrees](git-and-review.md#separate-worktrees)). Each starts on **Default**.
+**Options** (click to open) shows the model, the effort, **Separate worktree** (see [Separate worktrees](git-and-review.md#separate-worktrees)) and **Parallel** (see [Parallel work](#parallel-work)). Each starts on **Default**. With a limit, the Options line ends with it, for example "· 4 at once".
 
 A first prompt must not start with "-" and must have at least two words: the chosen agent would read the first as an option and a single word as a command. The message under the prompt names that agent, for example "Write at least two words: Codex reads a single word as a command."
 
@@ -113,7 +113,7 @@ The inspector is a column on the right of the conversation. Show or hide it with
 
 Its parts fold away with their headers:
 
-- **Agents:** each subagent and background task with its state; for an idle session with work in the background, that the agent continues when it ends, with **Stop** on each task. **Agents view (⌘⇧A)** opens the Agents view.
+- **Agents:** each subagent and background task still at work, with its state; for an idle session with work in the background, that the agent continues when it ends, with **Stop** on each task. A subagent or task leaves the list as soon as it has finished (done, failed or stopped); it fades out, or simply goes with Reduce Motion on. The header counts only those still running (**2 running**, or **2 of 4 running** with a [parallel limit](#parallel-work)); when more run than the limit, the part says so and that Octopod stops nothing. When none is running, the part says **None running now.** (or **No subagents or background tasks.** if the session never started one). **N finished** and **Agents view (⌘⇧A)** open the Agents view, which still lists the finished ones.
 - **Plan:** while the agent has a plan, how many steps are done and each step.
 - **Changes:** the branch and how many files changed, with **Review changes**.
 - **Artifacts:** the session's files, with **Preview**, **Open** and **Download** (**Show in Finder** on the Studio). **All artifacts…** opens the Artifacts sheet.
@@ -165,21 +165,46 @@ Right-click one of your messages in the conversation:
 - **Fork from here** starts a new conversation that begins as this one did up to that message. Forking isn't offered from Octopod yet. With Codex the answer is "Fork is not available for Codex yet."; with Claude it says to use **Open in terminal**. From the MacBook a fork asks for Touch ID.
 - **Rewind conversation to here** asks first, under the message: "Everything after it is forgotten. The files stay as they are." **Rewind conversation** does it. It isn't offered while the agent works ("Rewinding waits until the agent finishes its step.").
 
+## Parallel work
+
+A session can have a parallel limit: the most subagents and background tasks its agent should run at once. Octopod tells the agent the number and asks it to split independent work (separate files, questions or checks) into up to that many at the same time, and to keep steps that depend on each other in order.
+
+Where the limit comes from, first match wins:
+
+1. **Parallel** under New session's **Options**, for this session only: **Default**, **No limit**, or a number.
+2. The project's own limit: the **Parallel ·** menu in the project page's header (see [The header](project-page-and-supervisor.md#the-header)).
+3. **Parallel work** in **Settings › Agents** (see [Defaults for new sessions](agents-and-sign-in.md#defaults-for-new-sessions)). It starts at **No limit**: Octopod then tells the agent nothing.
+
+These choices are kept on each Mac, like the default model. A resumed conversation uses them too.
+
+A session keeps the limit it started with. Changing the default or a project's limit applies to sessions you start afterwards, not to running ones. A Claude conversation you resume keeps what Claude was told when that conversation began until it is compacted (**Compact**); the new limit's cap applies at once.
+
+What holds the limit:
+
+- **Claude** is told the number, and its own setting stops it from running more subagents at once. Background shells are only asked.
+- **Codex** is told the number in its developer instructions, after your own ones, and its own setting caps the agent threads it opens. Background terminals are only asked. If Codex refuses that setting, the session starts anyway, without the cap, and the conversation says "Codex refused the parallel cap, so it isn’t enforced. The agent was still told the limit; Octopod stops nothing." When Codex doesn't let Octopod read your own instructions, it gets the cap alone, so yours are never replaced.
+
+Octopod itself never stops anything because of the limit. While work runs, the header chip and the inspector's **Agents** part count it against the limit (see [The inspector](#the-inspector)); finished work doesn't count. When more run than the limit, the chip turns red and the inspector says, for example, "5 running, over this session's limit of 4. Octopod stops nothing; the agent was asked to stay within it." Stop work yourself from the **Agents** view if you want to.
+
+With an older Octopod on the Studio there is no **Parallel** choice in **Options** and no **Parallel ·** menu, and sessions start without a limit.
+
 ## Background work
 
 When an idle session still runs something in the background, its status says so ("idle · 1 background shell running"), and the inspector's **Agents** part lists each task, with **Stop** to end that task ("Stopped the background task."). The session stays.
 
 ## Agents
 
-The **Agents** view lists everything a session runs: the main agent, each subagent it started, and each background task (a shell or an agent). Open it with ⇧⌘A, with **Agents** in the command palette (⌘K), or from **Session › Agents…**. While a subagent or background task runs, the session header says so (**2 agents**); click it to open the view. The inspector's **Agents** part lists them too.
+The **Agents** view lists everything a session runs: the main agent, each subagent it started, and each background task (a shell or an agent). Open it with ⇧⌘A, with **Agents** in the command palette (⌘K), or from **Session › Agents…**. While a subagent or background task runs, the session header says so (**2 agents**, or **2 of 4 agents** with a [parallel limit](#parallel-work)); click it to open the view. The inspector's **Agents** part lists them too, while they run; the Agents view keeps them after they finish.
 
-Each row shows the title (the subagent's task, or the command), what it is (**Main agent**, **Subagent**, **Background shell**, **Background agent**), when it started, how long it ran, a subagent's steps, the tokens it used when the agent reports them ("6.0k tokens"), and its state: **Running**, **Waiting on 2 shells**, **Waiting for you**, **Idle**, **Done**, **Failed** or **Stopped**. Times are the Studio's: a background task started when the Studio first heard of it. A Claude subagent run in the background is one row, a **Background agent** with the subagent's steps. Codex calls that only wait for or message a subagent are not listed as subagents. The view lists the last 64 subagents and 64 background tasks of the session.
+Each row shows the title (the subagent's task, or the command), what it is (**Main agent**, **Subagent**, **Background shell**, **Background agent**), when it started, how long it ran, a subagent's steps, the tokens it used when the agent reports them ("6.0k tokens"), and its state: **Running**, **Waiting on 2 shells**, **Waiting for you**, **Idle**, **Done**, **Failed** or **Stopped**. Times are the Studio's: a background task started when the Studio first heard of it. A Claude subagent run in the background is one row, a **Background agent** with the subagent's steps. Codex calls that only wait for or message a subagent are not listed as subagents.
+
+Codex subagents (such as `/root/app_review`) are listed too. While one runs it is a **Background agent**, named by its path, with its tokens when Codex reports them; an idle Codex session with one at work shows "N in background" in the session list and stays unfinished. In the conversation each Codex subagent is one **Agent** step: it shows **Running** while the subagent works and turns into done (or failed, if it was interrupted) when it ends, with how long it ran and the subagent's last message as its detail. A subagent is started once and ends once: when Codex reports the same subagent finishing again (after a follow-up message, for example), nothing new is shown. Codex has no way to stop one subagent on its own, so a Codex subagent has no **Stop**; interrupt the turn instead. A Codex session's history shows its past subagents as done. The view lists the last 64 subagents and 64 background tasks of the session.
 
 With an older Octopod on the Studio, rows show no tokens, a background task's start is when this Mac first saw it, and a Claude subagent run in the background can appear twice: as the subagent that launched it (**Done** once launched) and as the background agent.
 
 - ↑ ↓ or `j` `k` move. Return opens the highlighted row:
   - a subagent: the view closes, its steps open in the conversation and the conversation takes the keyboard;
-  - a Claude background task: its output appears in a card above the composer. Codex does not report a task's output;
+  - a Claude background task: its output appears in a card above the composer. Codex does not report a task's output; a Codex subagent opens its **Agent** step in the conversation, with its last message;
   - the main agent: the conversation goes to its newest message.
 - `x` stops the highlighted row. A background task, a Claude subagent run in the background among them, is stopped on its own: the row says **Stop** before you press it, and "Stopping…" until the agent answers. Any other subagent can't be stopped on its own, so `x` interrupts the turn, which stops the subagents with it; its row says **Interrupt turn** before you press it.
 - ⌃X then ⌃K asks what it will do, for example "Stop 2 background tasks and interrupt the turn?" or "Interrupt the turn?". Return (or **Stop all**) does it: each background task is stopped, and the turn is interrupted once when a subagent or the main agent runs. Escape (or **Keep running**) takes the question back. For a moment after an interrupt or **Stop all**, `x` and Return do nothing, so a key pressed twice acts once.

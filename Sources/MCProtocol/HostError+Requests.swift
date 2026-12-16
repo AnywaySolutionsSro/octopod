@@ -39,10 +39,10 @@ extension ClientMessage {
 
     private var namedPath: String? {
         switch self {
-        case .startSession(let path, _, _, _, _, _, _, _, _, _), .openProject(let path), .closeProject(let path),
+        case .startSession(let path, _, _, _, _, _, _, _, _, _, _), .openProject(let path), .closeProject(let path),
              .refreshProjectSummary(let path), .requestIdeas(let path), .dismissProposal(_, let path),
              .sendThreadMessage(let path, _, _), .listConversations(let path),
-             .resumeConversation(let path, _, _, _, _, _, _), .gitStatus(.project(let path)),
+             .resumeConversation(let path, _, _, _, _, _, _, _), .gitStatus(.project(let path)),
              .previewGitAction(.project(let path), _), .fetchProjectLogo(let path), .findProjectLogos(let path),
              .setProjectLogo(let path, _, _), .previewProjectSource(let path, _, _), .browseDirectory(let path),
              .addProjectSource(let path, _, _, _, _), .removeProjectSource(let path, _),
@@ -85,7 +85,7 @@ extension ClientMessage {
             clientId.uuidString
         case .beginLogin(let agent, _), .submitLoginCode(let agent, _), .cancelLogin(let agent), .updateAgent(let agent, _, _),
              .openSignInTerminal(let agent, _),
-             .resumeConversation(_, let agent, _, _, _, _, _), .readFolderTrust(let agent, _), .trustFolder(let agent, _, _),
+             .resumeConversation(_, let agent, _, _, _, _, _, _), .readFolderTrust(let agent, _), .trustFolder(let agent, _, _),
              .setMcpServersOff(let agent, _, _, _):
             agent.rawValue
         default:

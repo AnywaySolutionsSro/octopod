@@ -17,11 +17,13 @@ import MCProtocol
 ///
 /// Only this session's thread is shown: once `threadOpened` named it, a notification that
 /// names another thread (a subagent's) is skipped, except a spawned subagent's token report,
-/// which shows on its spawn call. A request is surfaced whatever thread it names, because
+/// which shows on its spawn call, and a subagent's completed message, which is its row's
+/// detail (`CodexEventMapper+Activity`). A request is surfaced whatever thread it names, because
 /// nothing else would answer it.
 ///
 /// A turn runs from `turn/started` to `turn/completed`. When a turn or the process ends,
-/// every tool call still running is closed as failed and every open request is withdrawn.
+/// every tool call still running is closed as failed and every open request is withdrawn. A
+/// subagent's row is the exception: it may outlive its turn, so only the process's end closes it.
 struct CodexEventMapper: Sendable {
     static let maxTrackedItems = 4_096
     static let maxRunningItems = 256
@@ -99,7 +101,7 @@ struct CodexEventMapper: Sendable {
     mutating func processEnded(_ exit: AgentExit, at now: Date) -> [AgentEvent] {
         guard !hasEnded else { return [] }
         hasEnded = true
-        var events = closeRunning() + withdraw { _ in true }
+        var events = closeRunning() + closeSubagents(at: now) + withdraw { _ in true }
         if activeTurnId != nil {
             activeTurnId = nil
             events.append(.turnEnded(TurnEnd(outcome: .interrupted, startedByAgent: false)))
@@ -159,7 +161,11 @@ struct CodexEventMapper: Sendable {
     private mutating func notification(_ method: String, _ params: JSONValue, at now: Date) -> [AgentEvent] {
         if method == "serverRequest/resolved" { return resolved(params) }
         guard concernsThisThread(params) else {
-            return method == "thread/tokenUsage/updated" ? subagentTokens(params) : []
+            switch method {
+            case "thread/tokenUsage/updated": return subagentTokens(params)
+            case "item/completed": return subagentMessage(params)
+            default: return []
+            }
         }
         switch method {
         case "turn/started": return turnStarted(params)

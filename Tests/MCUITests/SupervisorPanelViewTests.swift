@@ -121,6 +121,39 @@ struct SupervisorPanelActionTests {
     }
 }
 
+/// SUP2: the panel is twice its old width (760 pt), less on a narrow window, where it always
+/// leaves `minUncoveredWidth` of the window showing and never gets narrower than its cards.
+@MainActor
+struct SupervisorPanelWidthTests {
+    @Test func thePanelIsTwiceItsOldWidthWhereTheWindowHasRoom() {
+        #expect(SupervisorPanelOverlay.width == 760)
+        #expect(SupervisorPanelOverlay.width(available: 1_280) == 760)
+        #expect(SupervisorPanelOverlay.width(available: 2_560) == 760)
+    }
+
+    @Test func onANarrowWindowItLeavesTheRestShowing() {
+        let inset = 2 * Metrics.windowInset
+        #expect(SupervisorPanelOverlay.minUncoveredWidth == 400)
+        #expect(SupervisorPanelOverlay.width(available: 960) == 960 - inset - 400)
+        #expect(SupervisorPanelOverlay.width(available: 1_100) == 1_100 - inset - 400)
+        for available: CGFloat in [960, 1_000, 1_100, 1_180, 1_280] {
+            let panel = SupervisorPanelOverlay.width(available: available)
+            #expect(available - panel - inset >= SupervisorPanelOverlay.minUncoveredWidth)
+        }
+    }
+
+    @Test func itIsNeverNarrowerThanItsCards() {
+        #expect(SupervisorPanelOverlay.width(available: 0) == CardTextLayout.minPanelWidth)
+        #expect(SupervisorPanelOverlay.width(available: 500) == CardTextLayout.minPanelWidth)
+        // The narrowest window the app allows still gets more than the old 380 pt.
+        #expect(SupervisorPanelOverlay.width(available: RootView.minimumSize.width) > 380)
+    }
+
+    @Test func theSwipeKeepsItsOldDistance() {
+        #expect(SupervisorPanelOverlay.swipeWidth == 380)
+    }
+}
+
 /// The panel over the window, dark and light.
 @MainActor
 @Suite(.testWindows, .snapshots(record: .missing))

@@ -30,6 +30,7 @@ struct AgentSettingsPage: View {
                     SettingsRow(title: "Default agent", detail: "Preselected in New session when both are installed.") {
                         DefaultAgentPicker(model: model, agents: rows.filter(\.isUsable).map(\.agent))
                     }
+                    ParallelDefaultRow(parallel: model.parallel)
                 }
                 ForEach(rows) { row in
                     AgentSettingsCard(model: model, row: row)

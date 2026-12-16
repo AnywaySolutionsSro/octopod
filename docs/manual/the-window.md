@@ -37,8 +37,8 @@ The search field (**Search sessions, commands**) filters the cards and sessions.
 
 Home starts with a row of counts: **Approvals**, **Questions**, **Sessions**, **Working** and **Projects**. Then:
 
-- **Needs you**: the cards waiting on you. When there are many, it ends with "N more in the Inbox".
-- **Sessions**: the running sessions. Click one to open it.
+- **Needs you**: the cards waiting on you. Each card names its project (badge and name) and then the session, in the same place at the top of the card. When there are many, it ends with "N more in the Inbox".
+- **Sessions**: the running sessions, project by project, with a thin line between projects. Each line starts with the project's badge and name, then the session's name, so two sessions with the same name in different projects are easy to tell apart. Below that are the session's status and its latest line. When a line is short of room, the session's name is shortened before the project's. Click one to open it.
 - **Usage**: the same meters as the Dashboard.
 - **Suggestions**: the supervisor's quiet list of updates, problems and ideas (see [Suggestions](suggestions.md)). Its count shows on **Home** in the sidebar.
 - **Housekeeping**: the same card as the Dashboard (see [Health and housekeeping](health-and-housekeeping.md)).

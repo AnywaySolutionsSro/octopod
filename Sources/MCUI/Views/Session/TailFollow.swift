@@ -69,16 +69,16 @@ enum TailFollowLogic {
         }
     }
 
-    /// What changes when the tail does: a new row, or the last tool strip growing.
+    /// What changes when the tail does: a new row or `!` run, or the last tool strip growing.
     struct TailKey: Hashable {
         let count: Int
         let lastId: String?
         let lastCalls: Int
     }
 
-    static func tailKey(_ rows: [TimelineRow]) -> TailKey {
-        guard let last = rows.last else { return TailKey(count: 0, lastId: nil, lastCalls: 0) }
-        return TailKey(count: rows.count, lastId: last.id, lastCalls: callCount(last))
+    static func tailKey(_ entries: [ConversationEntry]) -> TailKey {
+        guard let last = entries.last else { return TailKey(count: 0, lastId: nil, lastCalls: 0) }
+        return TailKey(count: entries.count, lastId: last.id, lastCalls: last.row.map(callCount) ?? 0)
     }
 
     static func callCount(_ row: TimelineRow) -> Int {
@@ -166,7 +166,7 @@ enum TailFollowLogic {
         let lastId: String?
         let count: Int
 
-        init(_ rows: [TimelineRow]) {
+        init(_ rows: [ConversationEntry]) {
             firstId = rows.first?.id
             lastId = rows.last?.id
             count = rows.count
@@ -178,7 +178,7 @@ enum TailFollowLogic {
     static let arrivalWindow = 64
 
     /// What happened to the rows, from `old` (nil: nothing drawn yet) to `rows`.
-    static func rowChange(from old: Ends?, to rows: [TimelineRow]) -> MotionPolicy.Change? {
+    static func rowChange(from old: Ends?, to rows: [ConversationEntry]) -> MotionPolicy.Change? {
         guard let old, let lastId = rows.last?.id, let oldLast = old.lastId else { return .rowsReplaced }
         if lastId == oldLast {
             if rows.first?.id == old.firstId { return nil }
@@ -190,7 +190,7 @@ enum TailFollowLogic {
 
     /// The rows' animation for a change from `old`: the arrival token at the tail, nothing
     /// for a reset, rows loaded above, or a row that changed in place.
-    static func rowAnimation(from old: Ends?, to rows: [TimelineRow], reduceMotion: Bool) -> Animation? {
+    static func rowAnimation(from old: Ends?, to rows: [ConversationEntry], reduceMotion: Bool) -> Animation? {
         guard let change = rowChange(from: old, to: rows) else { return nil }
         return MotionPolicy.animation(for: change, reduceMotion: reduceMotion)
     }

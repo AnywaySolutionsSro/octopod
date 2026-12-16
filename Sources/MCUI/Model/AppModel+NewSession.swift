@@ -74,7 +74,8 @@ extension AppModel {
         startSession(
             projectPath: path, prompt: newSessionPrompt, permissionMode: newSessionPermissionMode,
             agent: newSessionAgent, model: choice.model, effort: choice.effort,
-            isolation: isGitProject(path) ? git.newSessionIsolation : .sameCheckout, title: title)
+            isolation: isGitProject(path) ? git.newSessionIsolation : .sameCheckout, title: title,
+            parallelChoice: parallel.newSessionChoice)
         startSent()
     }
 
@@ -86,7 +87,7 @@ extension AppModel {
         rememberProject(projectPath)
         resume(
             projectPath: projectPath, agent: conversation.agent, conversationId: conversation.id,
-            mode: newSessionPermissionMode)
+            mode: newSessionPermissionMode, parallelChoice: parallel.newSessionChoice)
         startSent()
     }
 

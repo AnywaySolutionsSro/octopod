@@ -56,7 +56,6 @@ extension CodexEventMapper {
     static let attachmentText = "[attachment]"
     static let compactedText = "Conversation compacted"
     static let reviewText = "Review started"
-    static let subAgentVerbs = ["started": "started", "interrupted": "was interrupted", "completed": "finished"]
     static let maxPatchFiles = 64
     static let maxHistoryTurns = 512
     /// A week: a longer duration is garbage, not a call.
@@ -116,7 +115,7 @@ extension CodexEventMapper {
         case .collabAgentToolCall(let call): return collab(call, final: final, at: now)
         case .imageView(let id, let path): return tool(Self.imageCall(id: id, path: path), at: now)
         case .plan(let id, let text): return show(id, .plan, Self.planKind(text), final: final, at: now)
-        case .subAgentActivity(let activity): return show(activity.id, .notice, Self.notice(activity), final: final, at: now)
+        case .subAgentActivity(let activity): return subagentActivity(activity, at: now)
         case .contextCompaction(let id): return compaction(id, final: final, at: now)
         case .reviewMode(let id, let entered, let text): return review(id, entered: entered, text: text, final: final, at: now)
         case .unknown: return []
@@ -265,12 +264,6 @@ extension CodexEventMapper {
               Double(seconds) <= now.timeIntervalSince1970 + maxClockSkew
         else { return now }
         return Date(timeIntervalSince1970: Double(seconds))
-    }
-
-    private static func notice(_ activity: CodexSubAgentActivity) -> TimelineItem.Kind? {
-        guard let verb = subAgentVerbs[activity.kind] else { return nil }
-        let name = CodexShown.line(activity.agentPath, maxLength: CodexShown.nameLength)
-        return .notice(text: name.isEmpty ? "A subagent \(verb)" : "Subagent \(name) \(verb)")
     }
 }
 

@@ -44,9 +44,30 @@ Model and effort travel as launch arguments or protocol requests of that one ses
 
 ## Per-session lifecycle state
 
-`SessionLifecycleState` is sent as `ServerMessage.sessionLifecycle` on subscribe and whenever it changes: `sessionId`, `needsLogin`, `model`, `effort`, `restartAvailable`, `busy`, `paused` (a `SessionPause`, `diskFull` or `unknown`, while the session's broker cannot keep its record; absent from an older host, and an unknown value decodes as `unknown`), and `crashed` (its agent crashed and none has run since; false when an older host does not send it).
+`SessionLifecycleState` is sent as `ServerMessage.sessionLifecycle` on subscribe and whenever it changes: `sessionId`, `needsLogin`, `model`, `effort`, `restartAvailable`, `busy`, `paused` (a `SessionPause`, `diskFull` or `unknown`, while the session's broker cannot keep its record; absent from an older host, and an unknown value decodes as `unknown`), `crashed` (its agent crashed and none has run since; false when an older host does not send it), and `parallelLimit` (the session's [parallel limit](#parallel-limit); absent for none and from an older host, and a value outside 1 to 16 reads as none).
 
 The store keeps how each session was launched in the session's own row of `sessions` (`Store+Launch.swift`, `LaunchRecord.swift`): conversation id, model, effort, the CLI version its agent reported at its last handshake, and working directory. See [store.md](store.md#the-host-only-columns-of-sessions).
+
+## Parallel limit
+
+A session can have a parallel limit (PAR1): the most subagents and background tasks its agent may run at once, 1 to 16 (`ParallelLimit`, `Sources/MCProtocol/ParallelLimit.swift`). Nil means no limit: Octopod tells the agent nothing and sets nothing, as before.
+
+**Where it comes from.** The client picks it and sends it in `startSession` or `resumeConversation` (`parallelLimit`), only to a host that announces `HostFeature.parallelLimit`. The host refuses a value outside the range ("parallel limit out of range", `HostEngine.parallelRefusal`) before anything is stored. It keeps the limit beside the session (`Store.setParallelLimit`, table `session_parallel_limits`), sets it once at the start and never changes it. A fork keeps its parent's limit (`HostEngine+Commands.startFork`). A session started under a standing grant has none. Ending the session removes the row.
+
+**What each launch does.** `HostEngine.launchSpec` reads the stored limit into `AgentLaunchSpec.parallelLimit` at every launch: the first, a restart, a resume after the host restarted.
+
+| | Told (advisory) | Capped by the agent itself |
+|---|---|---|
+| Claude Code | `--append-system-prompt <ParallelPrompt.guidance>`, appended to Claude's own system prompt; CLAUDE.md, settings and everything else load as before | `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=<limit>` in the child's environment (Claude Code 2.1.217 or newer; its Agent tool refuses another subagent past it). Background shells are not covered |
+| Codex | `developer_instructions` in the thread's `config`: the user's own (from `config/read`) first, then the guidance ([codex-app-server.md](codex-app-server.md#launch-and-policy)) | `agents.max_concurrent_threads_per_session=<limit>` in the thread's `config`: Codex's cap on spawned-agent threads besides the main one. Background terminals are not covered. A Codex that refuses the key gets the thread loaded again without it, and the session shows a notice that the cap isn't enforced ([codex-app-server.md](codex-app-server.md#launch-and-policy)) |
+
+`ParallelPrompt.guidance(limit:)` (`Sources/MCHost/Drive/ParallelPrompt.swift`) starts "Octopod parallel limit:", names the number, asks the agent to split independent work into up to that many subagents or background tasks in parallel, to keep dependent steps in order, and never to run more at once. For a limit of 1 it asks for one at a time.
+
+Both mechanisms are per invocation. Octopod writes no settings file, no `~/.claude.json`, no `~/.codex/config.toml` and no CLAUDE.md or AGENTS.md, and passes none of the flags that trim what an agent loads.
+
+**When it applies.** The limit is fixed when the session starts, so there is no change to carry into a running agent. Claude records a conversation's system prompt at its first request and keeps it until the conversation is compacted: a conversation resumed into a new session with another limit keeps the old text until then, while the environment cap is the new session's. Codex reads the `config` at every thread load. Changing the default or a project's choice applies to sessions started afterwards.
+
+**What Octopod enforces.** Nothing by itself. The client counts the running subagents and background tasks it already shows and compares them with the limit (below). Octopod never stops one because of the limit.
 
 ## Restart, model change and resume
 
@@ -114,3 +135,6 @@ The update runner has a 10-minute deadline (`HostRuntime`'s `updateRunner`).
 - `AgentStore` (`Sources/MCUI/Model/Agents/AgentStore.swift`) holds the inventory and lifecycle state.
 - `LoginFlow` (`Sources/MCUI/Model/Agents/LoginFlow.swift`) drives the sign-in sheet.
 - `SessionDefaults` holds what New Session preselects.
+- `ParallelLimitsModel` (`Sources/MCUI/Model/ParallelLimitsModel.swift`, `AppModel.parallel`) holds the [parallel limit](#parallel-limit) choices, kept in `UserDefaults` on each Mac like the default model: the default (`MissionControl.sessionParallelLimit`, 0 for no limit), each project's own choice by path (`MissionControl.projectParallelLimits`), and New session's choice for the session being started (`newSessionChoice`, cleared when the panel opens). A start sends New session's choice, else the project's, else the default (`limit(forProject:override:)`); a supervisor brief's start sends its project's. `isOffered` follows `HostFeature.parallelLimit`: without it nothing is sent and the project and New session controls are hidden.
+- The views are in `Sources/MCUI/Views/ParallelViews.swift`: **Parallel work** in Settings › Agents (`ParallelDefaultRow`), the **Parallel · N** menu in the project page's header (`ProjectParallelMenu`), and **Parallel** under New session's Options (`ParallelOptionRow`).
+- `AppModel.parallelLimit(of:)` reads a session's limit from its lifecycle state. `RunningAgentsChip` shows "2 of 4 agents" (red when over, `RunningAgentsChip.tone`), and the inspector's Agents part counts its live rows "2 of 4 running" and shows `OverLimitNote` when more run than the limit (both from `InspectorAgents`, see [client-structured-sessions.md](client-structured-sessions.md)). The notice says Octopod stops nothing.

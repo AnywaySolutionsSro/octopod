@@ -2,8 +2,8 @@ import MCProtocol
 import SwiftUI
 
 /// The page's header strip: the logo (a click offers Find a logo, Choose file… and Remove),
-/// the name and path, the branch and pull request (opens Git…), the supervisor's state, and
-/// Ports, MCP servers and Back.
+/// the name and path, the branch and pull request (opens Git…), the supervisor's state, the
+/// project's parallel limit (with a host that keeps limits), and Ports, MCP servers and Back.
 struct ProjectHeader: View {
     let model: AppModel
     let page: ProjectPageStore
@@ -29,6 +29,7 @@ struct ProjectHeader: View {
                 BudgetPill(budget: budget)
                     .fixedSize()
             }
+            ProjectParallelMenu(parallel: model.parallel, projectPath: page.projectPath)
             ProjectPortsButton(ports: model.ports, sessionIds: model.projectPageSessions.map(\.id))
             Button(action: mcpServers) {
                 PillLabel(title: "MCP servers", symbol: "server.rack", key: nil)

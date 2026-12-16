@@ -26,7 +26,7 @@ struct BriefStartTests {
             model.apply(.newSessionDraft(projectPath: A.path, prompt: "", brief: briefs[row], origin: StartOrigin(proposal: id, brief: row)))
         }
         let starts = A.sentWithoutBoard(sent).dropFirst().compactMap { message -> (StartOrigin, PresenceProof)? in
-            guard case .startSession(_, _, _, _, _, _, _, let proof?, let origin?, _) = message else { return nil }
+            guard case .startSession(_, _, _, _, _, _, _, let proof?, let origin?, _, _) = message else { return nil }
             return (origin, proof)
         }
         // Two starts, one proof, each carrying the signed list; no second prompt.
@@ -82,7 +82,7 @@ struct BriefStartTests {
         model.apply(.newSessionDraft(projectPath: A.path, prompt: "", brief: revised, origin: next))
         await confirmed(model)
         #expect(signer.signed == [.startBrief(proposalId: id, brief: 0, content: revised)])
-        guard case .startSession(_, let prompt?, .rules?, _, _, _, _, _, next?, _)? = A.sentWithoutBoard(sent).last else {
+        guard case .startSession(_, let prompt?, .rules?, _, _, _, _, _, next?, _, _)? = A.sentWithoutBoard(sent).last else {
             Issue.record("expected the revision's start")
             return
         }

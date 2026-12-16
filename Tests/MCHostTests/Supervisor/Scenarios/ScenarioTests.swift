@@ -65,7 +65,7 @@ import Testing
             let (plan, session) = try await plannedAndStarted(runner)
             // One start, in plan or rules mode, carrying the brief's proposal as its origin.
             let starts = runner.sent.compactMap { message -> (PermissionMode?, StartOrigin?)? in
-                guard case .startSession(_, _, let mode, _, _, _, _, _, let origin, _) = message else { return nil }
+                guard case .startSession(_, _, let mode, _, _, _, _, _, let origin, _, _) = message else { return nil }
                 return (mode, origin)
             }
             #expect(starts.count == 1)
