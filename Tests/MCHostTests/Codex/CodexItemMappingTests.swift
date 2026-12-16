@@ -290,12 +290,17 @@ struct CodexItemMappingTests {
         #expect(rows(mapper.map(M.completed(["type": "enteredReviewMode", "id": "r2", "review": ""]), at: t0)).map(\.kind) == [.notice(text: "Review started")])
         #expect(rows(mapper.map(M.completed(["type": "exitedReviewMode", "id": "r3", "review": "Looks good.\nOne nit."]), at: t0)).map(\.kind)
             == [.assistantText(text: "Looks good.\nOne nit.")])
-        func activity(_ id: String, _ kind: String, path: String = "/root/reviewer") -> [TimelineItem.Kind] {
-            rows(mapper.map(M.completed(["type": "subAgentActivity", "id": .string(id), "agentPath": .string(path), "agentThreadId": "th-2", "kind": .string(kind)]), at: t0)).map(\.kind)
+        // A subagent is one `Agent` row (CDX3): started opens it, the first end closes it.
+        func activity(_ id: String, _ kind: String, path: String = "/root/reviewer", thread: String = "th-2") -> [ToolCall] {
+            rows(mapper.map(M.completed([
+                "type": "subAgentActivity", "id": .string(id), "agentPath": .string(path), "agentThreadId": .string(thread), "kind": .string(kind),
+            ]), at: t0)).compactMap(\.toolCall)
         }
-        #expect(activity("s1", "started") == [.notice(text: "Subagent /root/reviewer started")])
-        #expect(activity("s2", "completed") == [.notice(text: "Subagent /root/reviewer finished")])
-        #expect(activity("s3", "interrupted", path: "") == [.notice(text: "A subagent was interrupted")])
+        let started = activity("s1", "started")
+        #expect(started.map(\.name) == ["Agent"] && started.map(\.summary) == ["/root/reviewer"] && started.map(\.status) == [.running])
+        let ended = activity("s2", "completed")
+        #expect(ended.map(\.toolUseId) == ["s1"] && ended.map(\.status) == [.succeeded])
+        #expect(activity("s3", "interrupted", path: "", thread: "th-3").map(\.summary) == ["subagent"])
         #expect(activity("s4", "interacted").isEmpty)
     }
 

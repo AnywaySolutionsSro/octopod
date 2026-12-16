@@ -198,7 +198,10 @@ public actor CodexSession: AgentSession {
     var awaitingCompaction = false
     /// How the files a message names are checked. A test puts another in its place.
     let files: CodexFiles
+    /// The background terminals, as last listed.
     var background: [BackgroundTaskInfo] = []
+    /// What `background` last told: the terminals, then the subagents still at work.
+    var toldBackground: [BackgroundTaskInfo] = []
     /// A command ran in the turn: it may have left a background terminal behind.
     var turnRanCommand = false
     /// The re-reads that run now, and those asked for again meanwhile (`follow`).
@@ -410,6 +413,16 @@ public actor CodexSession: AgentSession {
         count(message.isRequest ? "request" : "notification")
         publish(mapper.map(message, at: time ?? clock()))
         refuse(mapper.takeReplies())
+        tellBackground()
+    }
+
+    /// Tells `background` when the terminals or the subagents at work changed: an idle
+    /// session with either is not finished.
+    func tellBackground() {
+        let all = Array((background + mapper.liveSubagents).prefix(BackgroundTaskInfo.maxTasks))
+        guard all != toldBackground else { return }
+        toldBackground = all
+        publish([.background(all)])
     }
 
     /// Queues refusals and makes sure they are being written. They go out from a task of

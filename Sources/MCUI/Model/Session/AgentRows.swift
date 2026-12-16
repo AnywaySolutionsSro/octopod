@@ -245,18 +245,39 @@ public enum AgentRows {
         _ record: AgentTaskRecord, agent: AgentKind, stops: [AgentStopRecord], now: Date, launcher: AgentCall? = nil
     ) -> AgentRow {
         let stop = stops.last { $0.taskId == record.id }
-        let state: AgentRow.State = record.isLive ? .running : (stop?.outcome == .stopped ? .stopped : .done)
+        let state: AgentRow.State = if record.isLive {
+            .running
+        } else if stop?.outcome == .stopped {
+            .stopped
+        } else {
+            // A launcher that failed (a Codex subagent interrupted) says how it ended.
+            launcher?.call.status == .failed ? .failed : .done
+        }
         let note: AgentRow.StopNote? = switch stop?.outcome {
         case .stopping? where record.isLive: .stopping
         case .refused(let reason)? where record.isLive: .refused(reason)
         default: nil
         }
+        let canStop = record.isLive && note != .stopping && stopsAlone(record.kind, agent: agent)
         return AgentRow(
             id: "task:" + record.id, kind: .task(record.kind), title: record.summary, state: state,
             startedAt: record.startedAt, elapsed: max(0, (record.endedAt ?? now).timeIntervalSince(record.startedAt)),
             steps: launcher.map { $0.call.stepCount - 1 }, tokens: record.tokens,
-            // Only Claude reads a task's output back; Codex reports none.
-            opening: agent == .claude ? .output(taskId: record.id) : .none,
-            stop: record.isLive && note != .stopping ? .task(record.id) : nil, stopNote: note)
+            opening: opening(record, agent: agent, launcher: launcher),
+            stop: canStop ? .task(record.id) : nil, stopNote: note)
+    }
+
+    /// Only Claude reads a task's output back. A Codex subagent opens its call, whose detail
+    /// is its last message; anything else of Codex's opens nothing.
+    static func opening(_ record: AgentTaskRecord, agent: AgentKind, launcher: AgentCall?) -> AgentRow.Opening {
+        if agent == .claude { return .output(taskId: record.id) }
+        guard let launcher else { return .none }
+        return .capsule(stripId: launcher.stripId, itemId: launcher.itemId)
+    }
+
+    /// Whether `SessionCommand.stopTask` can stop a task of `kind` alone. Codex has no
+    /// request that stops one subagent (CDX3), so its background agents offer no Stop.
+    public static func stopsAlone(_ kind: BackgroundTaskInfo.Kind, agent: AgentKind) -> Bool {
+        agent == .claude || kind != .agent
     }
 }

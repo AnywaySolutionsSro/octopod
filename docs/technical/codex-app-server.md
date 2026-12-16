@@ -21,6 +21,8 @@ one JSON-RPC 2.0 message without the `jsonrpc` member. The code is in
 | `CodexVersionGate.swift` | the supported Codex minor (`0.172`) |
 | `CodexEventMapper.swift` | `CodexEventMapper`: turns, the process ending, errors, usage, MCP servers, notices, hooks |
 | `CodexEventMapper+Items.swift` | `ThreadItem`s as timeline rows, live and from history |
+| `CodexEventMapper+Subagents.swift` | `spawnAgent` calls and their subagent threads' token reports (`CodexSpawn`) |
+| `CodexEventMapper+Activity.swift` | multi-agent v2 subagents from `subAgentActivity`: one `Agent` row each, `liveSubagents` |
 | `CodexEventMapper+Streams.swift` | deltas, plans and the turn's diff |
 | `CodexEventMapper+Requests.swift` | server requests as approvals, and the automatic refusals |
 | `CodexUsage.swift` | rate-limit windows and context use |
@@ -183,20 +185,25 @@ the engine, the store or the transport.
   record (`spawnClosed`), so a late report never shows it running again
   (`Sources/MCHost/Agents/Codex/AppServer/CodexEventMapper+Subagents.swift`). The mapper
   keeps at most `maxSpawnedAgents` (64) such threads (`CodexSpawn`); a spawn reported again
-  keeps its count. A count that is not a whole number from 0 to `TokenCount.max` is none. A server request is shown whatever thread it names, because nothing else would
-  answer it.
+  keeps its count. A count that is not a whole number from 0 to `TokenCount.max` is none.
+  The same token report reaches a newer subagent's row (see "Subagents" below), and so does
+  the subagent thread's completed `agentMessage`, which becomes that row's detail. Every
+  other notification of a subagent's thread is skipped. A server request is shown whatever
+  thread it names, because nothing else would answer it.
 - A turn runs from `turn/started` to the `turn/completed` that names the same turn. A
   `turn/started` for another id ends the running turn as interrupted first. An error reported
   between turns is not the next turn's failure.
 - When a turn ends, every tool call still running is emitted as failed, then every open
-  request of that turn is withdrawn, then `turnEnded` follows. `completed` and `failed` are
+  request of that turn is withdrawn, then `turnEnded` follows. A newer subagent's row is not
+  closed with the turn: the subagent may outlive it. `completed` and `failed` are
   read from the turn's status. Any other status is `interrupted`.
 - A failed turn's kind comes from `codexErrorInfo`: `unauthorized` is `auth`,
   `usageLimitExceeded` is `usageLimit`, `contextWindowExceeded` is `context`, anything else
   `other`. The `error` notification says it early: `notice(.authRequired)`, or `limits` with
   `rejected`. An error with `willRetry: true` is not a failure.
 - `TurnEnd.startedByAgent` is always false. The mapper cannot tell who started a turn.
-- `processEnded` closes running tool calls, withdraws every open request, ends the turn as
+- `processEnded` closes running tool calls and running subagents (failed, detail
+  `closedDetail`), withdraws every open request, ends the turn as
   interrupted and emits `exited` with the stderr tail cleaned. Nothing maps after it.
 
 ### Items
@@ -216,7 +223,8 @@ tool row into text. The mapper remembers the last 4 096 ids.
 | `webSearch`, `imageView` | tools `WebSearch`, `ViewImage` |
 | `collabAgentToolCall` | tool `Agent` for `spawnAgent` (it starts a subagent), `Agents` for every other collab tool (`wait`, `sendInput`, `closeAgent`…) |
 | `plan` | plan steps, one per line of the plan's text |
-| `contextCompaction`, `enteredReviewMode`, `subAgentActivity` | a notice row |
+| `subAgentActivity` | tool `Agent`, one row per subagent thread (see "Subagents" below) |
+| `contextCompaction`, `enteredReviewMode` | a notice row |
 | anything else | skipped |
 
 - A row is emitted only when it differs from what its id shows now, so `item/started` and
@@ -227,6 +235,56 @@ tool row into text. The mapper remembers the last 4 096 ids.
   is not zero.
 - `history` maps every item as completed, so nothing read from history is running. It returns
   rows even when they are unchanged, and it emits no notice and no `inputState`.
+
+### Subagents
+
+Codex has two ways of reporting subagents. The older one sends a `collabAgentToolCall` with
+`tool: spawnAgent`; its row is the `Agent` call above, which ends when the spawn call ends.
+Codex's multi-agent v2 (seen in GPT-6.3 sessions) no longer sends a public spawn
+call: `spawn_agent`, `wait_agent` and the other collab tools report through analytics only,
+except `wait_agent`, which still sends a `collabAgentToolCall` with `tool: wait` and no
+receivers. Each subagent is reported with `subAgentActivity` items on the parent's thread
+instead: `kind` (`started`, `interacted`, `interrupted`, `completed`), `agentThreadId` and
+`agentPath` (`/root/app_review`). Codex sends each one as `item/started` and `item/completed`
+with the same content.
+
+`CodexEventMapper+Activity.swift` turns them into one `Agent` row per subagent thread. The
+row's id is the `started` item's id (Codex's spawn call id), its summary the agent path, and
+it is kept in the same table as the spawn calls (`spawned`, `CodexSpawn.isActivity`).
+
+| Report | What happens |
+|---|---|
+| `started` for a thread with no row | the row opens, running, at this time |
+| `started` for a thread that has a row | nothing |
+| the first `completed` for a running row | the row ends `succeeded`, with `durationMs` from its start |
+| the first `interrupted` for a running row | the row ends `failed`, detail `Interrupted` unless it holds a message |
+| `completed` or `interrupted` for a row that has ended | nothing: no line, no change |
+| `completed` or `interrupted` for a thread with no row | a row of its own, already ended |
+| `interacted`, or a kind this version does not know | nothing |
+| the subagent thread's completed `agentMessage` | the row's detail (4 KiB), the last one wins |
+| the subagent thread's `thread/tokenUsage/updated` | the row's `tokens` |
+
+**De-duplication.** Codex sends `completed` each time one of the subagent's turns ends (the
+item id is `subagent-completed-<turn id>`). A subagent woken again by a follow-up
+(`interacted`) ends a second turn and reports `completed` again, and the parent's
+`wait_agent` only waits for mailbox activity. So the first end reported for a thread is its
+end, and every later report is dropped. A `wait` call is its own `Agents` row and never ends
+a subagent. The cost: a subagent that works again after its first end is shown done.
+
+- Read from history (`readingHistory`), a `started` row is already `succeeded`, because
+  Codex may not keep the end in a thread's history. A later end in history changes nothing.
+- The table keeps at most `maxSpawnedAgents` (64) threads. A running subagent forgotten to
+  make room is emitted as failed with `closedDetail`.
+- `liveSubagents` lists the running ones as `BackgroundTaskInfo` of kind `agent`: the id is
+  the subagent's thread, `toolUseId` the row's id, `startedAt` the row's start, and `tokens`
+  its count. `CodexSession.tellBackground` tells `background` as the terminals followed by
+  these, at most `BackgroundTaskInfo.maxTasks`, whenever the list changes: after every
+  message read and after every terminal list. So an idle session with a subagent at work is
+  "in background", and the client merges each task with its `Agent` call into one row.
+- `stopTask` with a subagent's id is refused (`subagentStopRefusal`) without asking Codex:
+  app-server has no request that stops one subagent.
+- `newConversation` forgets the old thread's subagents (`forgetSubagents`): their reports
+  come on a thread the session no longer follows.
 
 ### Streams
 
@@ -1086,7 +1144,7 @@ before it reaches the wire, and every answer is read by `CodexReplies`.
 | `status` | `account/read` for the plan type only | a table: conversation, mode, model, effort, folder trust, plan |
 | `hooks` | `hooks/list` | a table |
 | `memoryFiles` | none | a table of the thread's `instructionSources` |
-| `stopTask` | `thread/backgroundTerminals/terminate`, then the list | `done`, or `refused("not running")` |
+| `stopTask` | `thread/backgroundTerminals/terminate`, then the list; nothing for a subagent's id | `done`, or `refused("not running")`; `refused(subagentStopRefusal)` for a subagent |
 | `cleanBackground` | `thread/backgroundTerminals/clean`, then the list | `done` |
 | `reloadSkills` | `skills/list` | `done`; the catalog again when it changed |
 | `goal` | `thread/goal/get` for no text, `clear` for blank text, `set` otherwise | the goal as text, or `done` |

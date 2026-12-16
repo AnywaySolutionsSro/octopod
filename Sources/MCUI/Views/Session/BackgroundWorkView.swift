@@ -57,7 +57,7 @@ struct BackgroundWorkView: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .help(task.summary)
-            if let onStop {
+            if let onStop, AgentRows.stopsAlone(task.kind, agent: agent) {
                 Spacer(minLength: Metrics.sm)
                 BackgroundStopButton(task: task, onStop: onStop)
             }

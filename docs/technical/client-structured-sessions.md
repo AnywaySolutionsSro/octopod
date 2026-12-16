@@ -1881,8 +1881,8 @@ on the command backdrop. Nothing here asks the host anything until a row is open
     `status` (`working` running, `waitingOnMe` "Waiting for you", `idle` with background
     shells "Waiting on N shells", `errored` failed, `interrupted` stopped);
   - each subagent: a top-level call named `Task` or `Agent` (`TimelineStore.subagentTools`;
-    the host names Codex's `spawnAgent` calls `Agent` and its other collab calls, such as
-    `wait`, `Agents`, which are not subagents) that `TimelineStore.agentCalls` still holds. The store remembers when each was first seen (`noteAgentStart`, at most
+    the host names Codex's `spawnAgent` calls and its newer subagents (`subAgentActivity`,
+    CDX3) `Agent`, and its other collab calls, such as `wait`, `Agents`, which are not subagents) that `TimelineStore.agentCalls` still holds. The store remembers when each was first seen (`noteAgentStart`, at most
     `Limits.agentCalls`, 64) with the time of its first item (`TimelineItem.at`, set by
     the host), so a later update keeps its start. State from the call's
     status; steps are the calls nested under it, kept or only counted; elapsed is
@@ -1899,7 +1899,9 @@ on the command backdrop. Nothing here asks the host anything until a row is open
   - **One row per background subagent.** An agent task (`kind == .agent`) whose `toolUseId` is the id of a subagent
     call (`AgentCall.call.id`) replaces that call's row: the task row shows the call's steps
     and keeps the task's stop (`.task`), so that subagent stops alone. A call or task that
-    matches nothing (an older host names no call) stays its own row.
+    matches nothing (an older host names no call) stays its own row. A Codex subagent
+    (CDX3) is such a task while it runs; when it has ended, its row is `failed` when its
+    call failed (an interrupted subagent), else `done`.
 - **Tokens.** `AgentRow.tokens` (`TokenCount.valid`) shows in the row's detail line as
   `AgentRow.tokensText`: "850 tokens", "12.3k tokens", "1.2M tokens". No count, no text.
 - **Text.** Titles go through `CardText.plain` at `AgentRow.titleLimit` (120): ANSI,
@@ -1908,7 +1910,8 @@ on the command backdrop. Nothing here asks the host anything until a row is open
   widens the window with `showEarlier()` until the strip is drawn, opens it, puts
   `turnCursorId` on it and focuses the conversation); a Claude task sends
   `runCommand(.taskOutput(id:))`, whose answer is the command card above the composer; a
-  Codex task has nothing to open; the main agent jumps to the newest row.
+  Codex task opens the strip of the call it is merged with (a subagent, whose detail is its
+  last message), and otherwise has nothing to open; the main agent jumps to the newest row.
 - **Stop** (`x`; `stopAgent`): a background task goes through `stopBackgroundTask`, which
   sends `runCommand(.stopTask(id:), requestId:)` (the driver's `stop_task` for Claude,
   `thread/backgroundTerminals/terminate` for Codex; no presence, as for ⌘.). It sends
@@ -1916,7 +1919,9 @@ on the command backdrop. Nothing here asks the host anything until a row is open
   a session in a terminal. A subagent run in the background is its task row, stopped the
   same way ("Stop"). Any other subagent, and the main agent, is stopped with
   `interrupt(sessionId:)`, labelled "Interrupt turn": a foreground Claude subagent has no
-  task the client can name, and Codex has no request that stops one subagent.
+  task the client can name, and Codex has no request that stops one subagent. For the same
+  reason a Codex agent task has no stop (`AgentRows.stopsAlone`), here and in the
+  inspector's `BackgroundWorkView`.
 - **Answers.** Two things are kept apart. `AgentsViewState.pending` is, per session, the
   stops sent and not answered (`PendingStop`: task id, request id and `sentAt`, oldest
   first, at most 64); only an answer removes one, or giving up on it: `failCommands` (a
@@ -1957,7 +1962,8 @@ on the command backdrop. Nothing here asks the host anything until a row is open
   replaces the view; the palette then returns focus where the view took it from.
 - **Header chip.** `RunningAgentsChip` ("N agents") shows in the session header while
   `runningAgents(in:)` (running subagent calls, counted without building rows, plus live
-  tasks) is above 0; its help is `RunningAgentsChip.help`. Below the `chips` fit the chip is
+  tasks; a running call that a live agent task names is counted once, through
+  `TimelineStore.runningAgentCalls(excluding:)`) is above 0; its help is `RunningAgentsChip.help`. Below the `chips` fit the chip is
   left off the line and its help is listed in the "…" menu.
 - **Inspector's Agents part (AGT1).** `InspectorAgentsSection` lists only the rows still at
   work: `InspectorAgents` (`Sources/MCUI/Model/Session/InspectorAgents.swift`) takes
