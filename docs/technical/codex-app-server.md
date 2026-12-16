@@ -131,13 +131,26 @@ Every inbound line is untrusted.
   access is always off.
 - `CodexLaunch.config` is the `config` map of every thread load: `model_reasoning_effort`,
   `features.hooks: false` when hooks are off, and for a session with a parallel limit
-  `agents.max_threads` (the documented alias of `agents.max_concurrent_threads_per_session`)
-  and `developer_instructions`. A `config` override replaces the user's own
+  `agents.max_concurrent_threads_per_session` (`CodexLaunch.maxThreadsKey`, the current key of
+  Codex's config reference; its legacy alias `agents.max_threads` is never sent) and
+  `developer_instructions`. A `config` override replaces the user's own
   `developer_instructions`, so the map carries the user's text as `config/read` gave it, a
   blank line, then `ParallelPrompt.guidance`. When the user's text was not read
   (`CodexUserInstructions.unread`: the read was refused, or the session was restored from its
   journal) or the two together pass 16 KiB (`maxDeveloperInstructionsBytes`), only
-  `agents.max_threads` is sent. See [agents-and-lifecycle.md](agents-and-lifecycle.md#parallel-limit).
+  the cap is sent. See [agents-and-lifecycle.md](agents-and-lifecycle.md#parallel-limit).
+- **A refused cap never stops a start** (`CodexSession.openThread`). When `thread/start` or
+  `thread/resume` of a session with a limit is answered with an error whose message names the
+  cap (`CodexLaunch.refusesCap`: `max_concurrent_threads_per_session` or `max_threads`, for
+  example a Codex that does not know the key or refuses it beside another multi-agent
+  setting), the thread is loaded once more with the same request and `capsThreads: false`:
+  the guidance stays, the cap goes (`parallelCapRefused`). The error's text is only searched,
+  never shown or logged. When the session is ready it adds the notice row
+  `octopod-parallel-cap` ("Codex refused the parallel cap, so it isn’t enforced. The agent was
+  still told the limit; Octopod stops nothing."). Any other error, or a second refusal, fails
+  the start as before. A restore folds the journal as usual: the refused reply is skipped and
+  the second load's reply is the thread's. Fixtures: `codex/handshake-cap-refused`,
+  `codex/handshake-thread-refused` (`CodexParallelTests`).
 - `terminalResume` is `codex resume -- <threadId>`. The `--` keeps the id from being read as an
   option.
 
@@ -372,7 +385,7 @@ is stopped before `start()` throws.
 | 2 | `initialize` (with `experimentalApi`), then `initialized`. `userAgent` must name Codex `0.172.x` | `versionUnsupported(found:supported:)` |
 | 3 | `account/read`. `account.type` must be `chatgpt`. No account emits `notice(.authRequired)` | `apiKeyInUse`; `handshakeFailed("not signed in")` |
 | 4 | `config/read` with `includeLayers: true`, when the spec says the folder is trusted (see [Folder trust](#folder-trust)). A spec with a parallel limit reads the user's `developer_instructions` from the same reply; with a folder the spec calls untrusted, it sends its own `config/read` for them, and a refused one leaves them unread | the process ending, or a timeout |
-| 5 | `thread/start`, or `thread/resume` for `.resume`, with `CodexLaunch.policy` for the mode and the trust, the spec's model and effort, and the `config` map | `handshakeFailed("unreadable thread")`, `("thread mismatch")`, `("unexpected sandbox")` |
+| 5 | `thread/start`, or `thread/resume` for `.resume`, with `CodexLaunch.policy` for the mode and the trust, the spec's model and effort, and the `config` map; sent once more without the parallel cap when Codex refuses the cap (see [Launch and policy](#launch-and-policy)) | `handshakeFailed("unreadable thread")`, `("thread mismatch")`, `("unexpected sandbox")` |
 | 6 | `account/rateLimits/read`, `model/list`, `collaborationMode/list`, `skills/list` | nothing: each is optional |
 
 - A fork is not loaded at launch. The engine resumes the thread that `thread/fork` returns.

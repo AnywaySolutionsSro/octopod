@@ -59,7 +59,7 @@ A session can have a parallel limit (PAR1): the most subagents and background ta
 | | Told (advisory) | Capped by the agent itself |
 |---|---|---|
 | Claude Code | `--append-system-prompt <ParallelPrompt.guidance>`, appended to Claude's own system prompt; CLAUDE.md, settings and everything else load as before | `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=<limit>` in the child's environment (Claude Code 2.1.217 or newer; its Agent tool refuses another subagent past it). Background shells are not covered |
-| Codex | `developer_instructions` in the thread's `config`: the user's own (from `config/read`) first, then the guidance ([codex-app-server.md](codex-app-server.md#launch-and-policy)) | `agents.max_threads=<limit>` in the thread's `config`: Codex's cap on spawned agent threads besides the main one. Background terminals are not covered |
+| Codex | `developer_instructions` in the thread's `config`: the user's own (from `config/read`) first, then the guidance ([codex-app-server.md](codex-app-server.md#launch-and-policy)) | `agents.max_concurrent_threads_per_session=<limit>` in the thread's `config`: Codex's cap on spawned-agent threads besides the main one. Background terminals are not covered. A Codex that refuses the key gets the thread loaded again without it, and the session shows a notice that the cap isn't enforced ([codex-app-server.md](codex-app-server.md#launch-and-policy)) |
 
 `ParallelPrompt.guidance(limit:)` (`Sources/MCHost/Drive/ParallelPrompt.swift`) starts "Octopod parallel limit:", names the number, asks the agent to split independent work into up to that many subagents or background tasks in parallel, to keep dependent steps in order, and never to run more at once. For a limit of 1 it asks for one at a time.
 

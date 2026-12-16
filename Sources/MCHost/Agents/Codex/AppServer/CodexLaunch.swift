@@ -47,10 +47,12 @@ enum CodexLaunch {
         }
     }
 
-    /// Codex's cap on the agent threads a session has open at once, besides its main one
-    /// (`agents.max_threads`, the documented alias of `agents.max_concurrent_threads_per_session`
-    /// that older Codex releases read too).
-    static let maxThreadsKey = "agents.max_threads"
+    /// Codex's cap on the spawned-agent threads a session has open at once, besides its main
+    /// one (the current key of Codex's config reference; `agents.max_threads` is its legacy
+    /// alias, which Octopod never sends).
+    static let maxThreadsKey = "agents.max_concurrent_threads_per_session"
+    /// What an error naming the cap holds: the key, or its legacy alias.
+    static let capKeyWords = ["max_concurrent_threads_per_session", "max_threads"]
     /// Codex's developer instructions (`developer_instructions`). A `config` override replaces
     /// the user's own value, so the user's comes first and the parallel guidance after it.
     static let developerInstructionsKey = "developer_instructions"
@@ -62,14 +64,17 @@ enum CodexLaunch {
     /// limit (PAR1) it caps Codex's agent threads and, once the user's own developer
     /// instructions were read, adds the guidance after them. Unread, they are left alone:
     /// only the cap is sent, since an override would replace them.
+    /// `capsThreads: false` leaves the cap out and keeps the guidance: the thread is loaded
+    /// again so after Codex refused the cap (`CodexSession.openThread`).
     static func config(
-        effort: String?, hooksEnabled: Bool = true, parallelLimit: Int? = nil, instructions: CodexUserInstructions = .unread
+        effort: String?, hooksEnabled: Bool = true, parallelLimit: Int? = nil, instructions: CodexUserInstructions = .unread,
+        capsThreads: Bool = true
     ) -> JSONValue {
         var members: [String: JSONValue] = [:]
         if !hooksEnabled { members["features.hooks"] = .bool(false) }
         if let effort { members["model_reasoning_effort"] = .string(effort) }
         if let parallelLimit {
-            members[maxThreadsKey] = .number(Double(parallelLimit))
+            if capsThreads { members[maxThreadsKey] = .number(Double(parallelLimit)) }
             if case .read(let mine) = instructions {
                 let guidance = ParallelPrompt.guidance(limit: parallelLimit)
                 let joined = mine.map { $0 + "\n\n" + guidance } ?? guidance
@@ -77,6 +82,12 @@ enum CodexLaunch {
             }
         }
         return .object(members)
+    }
+
+    /// True for an error message that names the cap's key: Codex refused the thread's
+    /// `config` because of it. The message is only searched, never shown or logged.
+    static func refusesCap(_ message: String) -> Bool {
+        capKeyWords.contains { message.contains($0) }
     }
 
     /// The user's own developer instructions in a `config/read` reply (its merged `config`);

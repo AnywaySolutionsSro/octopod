@@ -39,7 +39,7 @@ import Testing
         let harness = try await H.started(parallelLimit: 4)
         #expect(harness.methods.filter { $0 == "config/read" }.count == 1)
         let config = try #require(Self.loadConfig(harness))
-        #expect(config["agents.max_threads"] == 4)
+        #expect(config["agents.max_concurrent_threads_per_session"] == 4)
         // The fixture's user config has no developer instructions: the guidance alone.
         #expect(config["developer_instructions"] == .string(ParallelPrompt.guidance(limit: 4)))
         #expect(harness.transport.inner.unmetExpectations.isEmpty)
@@ -51,14 +51,14 @@ import Testing
         #expect(harness.methods.prefix(5) == ["initialize", "initialized", "account/read", "config/read", "thread/start"])
         let config = try #require(Self.loadConfig(harness))
         #expect(config["developer_instructions"] == .string("Answer in French.\n\n" + ParallelPrompt.guidance(limit: 3)))
-        #expect(config["agents.max_threads"] == 3)
+        #expect(config["agents.max_concurrent_threads_per_session"] == 3)
         #expect(harness.transport.inner.unmetExpectations.isEmpty)
     }
 
     @Test func aRefusedReadSendsTheCapAlone() async throws {
         let harness = try await Self.startedUntrusted(answering: nil)
         let config = try #require(Self.loadConfig(harness))
-        #expect(config == ["agents.max_threads": 3])
+        #expect(config == ["agents.max_concurrent_threads_per_session": 3])
     }
 
     /// The process ends while the read is open: the start fails, as for any handshake read.
@@ -73,6 +73,41 @@ import Testing
         let harness = H.make([], then: script, folderTrusted: false, parallelLimit: 3)
         await #expect(throws: AgentFailure.self) { try await harness.session.start() }
         #expect(!harness.methods.contains("thread/start"))
+    }
+
+    /// Codex refuses the cap: the thread is loaded once more without it, with the guidance,
+    /// and the session says the cap is not enforced. It starts all the same.
+    @Test func aRefusedCapIsDroppedAndTheSessionStarts() async throws {
+        let harness = H.make(["codex/handshake-cap-refused", "codex/handshake-reads"], parallelLimit: 2)
+        try await harness.session.start()
+        let loads = harness.written.filter { $0["method"] == "thread/start" }
+        #expect(loads.count == 2)
+        #expect(loads[0]["params"]?["config"]?["agents.max_concurrent_threads_per_session"] == 2)
+        let retried = try #require(loads.last?["params"]?["config"])
+        #expect(retried["agents.max_concurrent_threads_per_session"] == nil)
+        #expect(retried["developer_instructions"] == .string(ParallelPrompt.guidance(limit: 2)))
+        #expect(harness.transport.inner.unmetExpectations.isEmpty)
+        await harness.events.wait { $0.contains { if case .item(let item) = $0 { item.id == CodexSession.parallelCapNoticeId } else { false } } }
+        let notice = harness.events.all.compactMap { event -> TimelineItem? in
+            if case .item(let item) = event, item.id == CodexSession.parallelCapNoticeId { item } else { nil }
+        }
+        #expect(notice.map(\.kind) == [.notice(text: CodexSession.parallelCapNotice)])
+        #expect(!harness.log.lines.joined().contains("unknown field"))
+    }
+
+    /// A refusal that does not name the cap is not retried: the start fails as before.
+    @Test func anotherRefusalStillFailsTheStart() async throws {
+        let harness = H.make(["codex/handshake-thread-refused"], parallelLimit: 2)
+        await #expect(throws: AgentFailure.self) { try await harness.session.start() }
+        #expect(harness.written.filter { $0["method"] == "thread/start" }.count == 1)
+    }
+
+    @Test func onlyAnErrorNamingTheCapCounts() {
+        #expect(CodexLaunch.refusesCap("unknown field `max_concurrent_threads_per_session`"))
+        #expect(CodexLaunch.refusesCap("agents.max_threads is not supported with multi_agent_v2"))
+        #expect(!CodexLaunch.refusesCap("invalid sandbox"))
+        #expect(CodexLaunch.config(effort: nil, parallelLimit: 2, instructions: .read(nil), capsThreads: false)
+            == ["developer_instructions": .string(ParallelPrompt.guidance(limit: 2))])
     }
 
     @Test func withoutALimitNothingMoreIsReadOrSent() async throws {

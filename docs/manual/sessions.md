@@ -182,7 +182,7 @@ A session keeps the limit it started with. Changing the default or a project's l
 What holds the limit:
 
 - **Claude** is told the number, and its own setting stops it from running more subagents at once. Background shells are only asked.
-- **Codex** is told the number in its developer instructions, after your own ones, and its own setting caps the agent threads it opens. Background terminals are only asked. When Codex doesn't let Octopod read your own instructions, it gets the cap alone, so yours are never replaced.
+- **Codex** is told the number in its developer instructions, after your own ones, and its own setting caps the agent threads it opens. Background terminals are only asked. If Codex refuses that setting, the session starts anyway, without the cap, and the conversation says "Codex refused the parallel cap, so it isn’t enforced. The agent was still told the limit; Octopod stops nothing." When Codex doesn't let Octopod read your own instructions, it gets the cap alone, so yours are never replaced.
 
 Octopod itself never stops anything because of the limit. While work runs, the header chip counts it against the limit ("2 of 4 agents"), and the inspector's **Agents** part says "2 of 4 running". When more run than the limit, the chip turns red and the inspector says, for example, "5 running, over this session's limit of 4. Octopod stops nothing; the agent was asked to stay within it." Stop work yourself from the **Agents** view if you want to.
 

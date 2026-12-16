@@ -60,7 +60,13 @@ extension CodexSession {
             sessionId: spec.sessionId, models: models ?? .null, modes: modes ?? .null, skills: skills ?? .null,
             mcp: mapper.servers, folderTrusted: trusted)
         self.catalog = catalog
-        publish([.catalog(catalog)] + read + warnings())
+        publish([.catalog(catalog)] + read + warnings() + capNotice(at: now))
+    }
+
+    /// The row that says Codex refused the parallel cap; none otherwise.
+    func capNotice(at now: Date) -> [AgentEvent] {
+        guard parallelCapRefused else { return [] }
+        return [.item(TimelineItem(id: Self.parallelCapNoticeId, at: now, kind: .notice(text: Self.parallelCapNotice)))]
     }
 
     /// What the session does differently from what its spec asked, as warning codes.
@@ -150,10 +156,32 @@ extension CodexSession {
 
     /// Loads the thread with the policy of the mode and the folder's trust. Its reply is
     /// judged by `threadLoaded` when the line is read; what that found is thrown here.
+    ///
+    /// A load with a parallel cap that Codex refuses with an error naming the cap is sent once
+    /// more without it (the guidance stays): the limit never stops a session from starting.
     private func openThread() async throws(AgentFailure) {
-        let params = threadParams
-        _ = try await request(resumedThread.map { .threadResume(id: $0, params) } ?? .threadStart(params))
+        let first = await call(threadLoad(threadParams))
+        if case .error(_, let message) = first, spec.parallelLimit != nil, CodexLaunch.refusesCap(message) {
+            parallelCapRefused = true
+            note("thread config: the parallel cap was refused; loading without it")
+            _ = try await request(threadLoad(threadParams))
+        } else {
+            _ = try Self.value(of: first)
+        }
         if let threadFailure { throw threadFailure }
+    }
+
+    private func threadLoad(_ params: CodexThreadParams) -> CodexMethod {
+        resumedThread.map { .threadResume(id: $0, params) } ?? .threadStart(params)
+    }
+
+    /// A reply's result, or what `request` would throw for it.
+    static func value(of reply: RPCCorrelator.Reply) throws(AgentFailure) -> JSONValue {
+        switch reply {
+        case .result(let value): return value
+        case .error(let code, _): throw refusal(code)
+        case .failed(let failure): throw failure
+        }
     }
 
     /// What a thread is loaded with now: the policy of the mode and of the folder's trust.
@@ -161,7 +189,8 @@ extension CodexSession {
         let policy = CodexLaunch.policy(mode: mode, folderTrusted: trusted)
         return CodexThreadParams(
             cwd: cwd, sandbox: policy.threadSandbox, approvalPolicy: policy.approval, model: model, effort: effort,
-            hooksEnabled: hooksEnabled, parallelLimit: spec.parallelLimit, instructions: userInstructions)
+            hooksEnabled: hooksEnabled, parallelLimit: spec.parallelLimit, instructions: userInstructions,
+            capsThreads: !parallelCapRefused)
     }
 
     /// The reply to `thread/start` or `thread/resume`, read in line order: `ready` and

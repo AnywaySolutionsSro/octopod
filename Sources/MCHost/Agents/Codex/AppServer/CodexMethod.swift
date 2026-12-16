@@ -14,11 +14,15 @@ struct CodexThreadParams: Sendable, Equatable {
     let parallelLimit: Int?
     /// The user's own developer instructions, as Codex read them; kept ahead of the guidance.
     let instructions: CodexUserInstructions
+    /// False after Codex refused the cap: the guidance is sent without it.
+    let capsThreads: Bool
 
     init(
         cwd: String, sandbox: CodexSandboxMode, approvalPolicy: CodexApprovalPolicy, model: String?, effort: String?,
-        hooksEnabled: Bool = true, parallelLimit: Int? = nil, instructions: CodexUserInstructions = .unread
+        hooksEnabled: Bool = true, parallelLimit: Int? = nil, instructions: CodexUserInstructions = .unread,
+        capsThreads: Bool = true
     ) {
+        self.capsThreads = capsThreads
         self.parallelLimit = parallelLimit
         self.instructions = instructions
         self.cwd = cwd
@@ -193,7 +197,7 @@ extension CodexMethod {
             "model": thread.model.map(JSONValue.string),
             "config": CodexLaunch.config(
                 effort: thread.effort, hooksEnabled: thread.hooksEnabled, parallelLimit: thread.parallelLimit,
-                instructions: thread.instructions),
+                instructions: thread.instructions, capsThreads: thread.capsThreads),
         ]
         precondition(Set(extra.keys).isDisjoint(with: policy.keys))
         var members = extra

@@ -71,7 +71,7 @@ struct ParallelLaunchTests {
     @Test func codexIsCappedAndToldThroughTheThreadConfig() {
         let config = CodexLaunch.config(effort: "high", parallelLimit: 5, instructions: .read(nil))
         #expect(config == [
-            "model_reasoning_effort": "high", "agents.max_threads": 5,
+            "model_reasoning_effort": "high", "agents.max_concurrent_threads_per_session": 5,
             "developer_instructions": .string(ParallelPrompt.guidance(limit: 5)),
         ])
     }
@@ -85,7 +85,7 @@ struct ParallelLaunchTests {
         let long = String(repeating: "x", count: CodexLaunch.maxDeveloperInstructionsBytes)
         let config = CodexLaunch.config(effort: nil, parallelLimit: 2, instructions: .read(long))
         // The cap still holds; the user's instructions are not replaced or cut.
-        #expect(config == ["agents.max_threads": 2])
+        #expect(config == ["agents.max_concurrent_threads_per_session": 2])
     }
 
     @Test func codexWithoutALimitGetsNeitherKey() {
@@ -94,7 +94,7 @@ struct ParallelLaunchTests {
 
     /// Unread, the user's instructions could be replaced: only the cap goes.
     @Test func codexInstructionsNotReadAreNeverReplaced() {
-        #expect(CodexLaunch.config(effort: nil, parallelLimit: 3) == ["agents.max_threads": 3])
+        #expect(CodexLaunch.config(effort: nil, parallelLimit: 3) == ["agents.max_concurrent_threads_per_session": 3])
     }
 
     @Test func theThreadLoadCarriesTheLimit() {
@@ -102,7 +102,7 @@ struct ParallelLaunchTests {
             cwd: "/ws", sandbox: .workspaceWrite, approvalPolicy: .onRequest, model: nil, effort: nil, parallelLimit: 4,
             instructions: .read("Mine"))
         let config = CodexMethod.threadStart(params).params()["config"]
-        #expect(config?["agents.max_threads"] == 4)
+        #expect(config?["agents.max_concurrent_threads_per_session"] == 4)
         #expect(config?["developer_instructions"] == .string("Mine\n\n" + ParallelPrompt.guidance(limit: 4)))
     }
 
