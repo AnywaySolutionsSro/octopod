@@ -28,10 +28,11 @@ This document covers:
 
 | Workflow | Trigger | What it does | Secrets |
 |---|---|---|---|
-| `ci.yml` | every push and pull request | Job `lint`: shellcheck, the release self-test and actionlint. Job `build-and-test`: `swift build`, then `swift test` without coverage. | none |
-| `merge-gate.yml` | a PR labelled `merge-gate`, then every push while the label is on | Runs `scripts/check.sh` (the 100% coverage gate), `scripts/build-app.sh` (ad hoc) and `scripts/e2e.sh`. The job to require is `merge-gate`. | none |
+| `ci.yml` | every push and pull request | Job `lint`: shellcheck, the release self-test and actionlint. Job `build-and-test`: `swift build`, then `swift test` of the fast test targets (all but `MCHostTests` and `MCUITests`), without coverage. | none |
 | `version-and-release.yml` | a push to `main` (a merge) | Looks up the merged PR, picks the next version from its branch name (see [Versions](#versions)), tags the merge commit, and dispatches `release.yml` on `main` with that tag. | none |
 | `release.yml` | `workflow_dispatch` on `main` only, with input `tag` | Runs four jobs, listed below. | `sign` job only, via the `release` environment |
+
+The full gate is not a workflow. `scripts/studio-gate.sh <PR number>` runs it on the maintainer's Studio: `scripts/check.sh` (the 100% coverage gate, all test targets), `scripts/build-app.sh` (ad hoc), `scripts/e2e.sh` and `scripts/release.sh pin-sparkle` on a copy of the bundle, in a fresh detached worktree at the PR's head commit. It reports the result as the commit status `studio-gate` on that commit. The hosted macOS VM is too slow for the full suite (see [testing.md, "Slow CI runner"](technical/testing.md#slow-ci-runner)).
 
 The four `release.yml` jobs:
 
@@ -69,11 +70,11 @@ Under **Settings → General → Releases**, enable **Immutable releases**. Afte
 
 Under **Settings → Code security**, enable **Private vulnerability reporting**. `SECURITY.md` points reporters to it.
 
-### 2. Code owners, review and the merge gate for `main`
+### 2. Code owners, review and the `studio-gate` status for `main`
 
 `.github/CODEOWNERS` assigns `.github/`, `scripts/`, the package manifests, `Resources/` and `SECURITY.md` to the maintainer, `@JakubZak1988`.
 
-These paths define the checks and the release pipeline. Without the code-owner rule below, a PR could change its own workflow and, for example, make `merge-gate` pass without running anything.
+These paths define the checks and the release pipeline. Without the code-owner rule below, a PR could change its own workflow and, for example, make `build-and-test` pass without running anything.
 
 Code owners only take effect when GitHub can resolve them:
 
@@ -91,13 +92,6 @@ GitHub never counts a PR author's own approval. While the maintainer is the only
 2. In a PR, replace `@JakubZak1988` with `@AnywaySolutionsSro/maintainers` on every line of `.github/CODEOWNERS`. The current owner reviews that PR.
 3. After the merge, run the `codeowners/errors` check above again.
 4. Add the team as a required reviewer of the `release` environment (section 4).
-
-Create the label:
-
-```sh
-gh label create merge-gate --repo AnywaySolutionsSro/octopod \
-  --color B60205 --description "Ready to merge: run the full check (coverage, bundle, e2e)"
-```
 
 Create two branch rulesets under **Settings → Rules → Rulesets → New branch ruleset**, both targeting the default branch with **Enforcement:** Active.
 
@@ -117,19 +111,20 @@ Create two branch rulesets under **Settings → Rules → Rulesets → New branc
 
 - **Bypass list:** empty.
 - **Rules:** Require status checks to pass, with "Require branches to be up to date before merging" ticked.
-  - Add the checks `merge-gate`, `build-and-test` and `lint`.
-  - A check appears in the picker only after it has run once, so open a PR first if one is missing.
+  - Add the checks `lint` and `build-and-test`, with GitHub Actions as their source.
+  - Add `studio-gate`, the commit status that `scripts/studio-gate.sh` sets. Leave its source as any source: a commit status has no app.
+  - A check appears in the picker only after it has run once, so open a PR and run the Studio gate on it first if one is missing.
 
-Because the checks can't be bypassed and the branch must be up to date, a merge lands exactly the code the checks tested. Nothing runs the tests again on `main`: CI skips `main`, and the release build only builds.
+Because the checks can't be bypassed and the branch must be up to date, a merge lands exactly the code the checks tested. A commit status belongs to one commit, so every new push to the PR, an update from `main` included, needs a new Studio gate run. Nothing runs the tests again on `main`: CI skips `main`, and the release build only builds.
 
 How a PR gets merged:
 
-1. Review the PR, including every change under `.github/` and `scripts/`. These run on the hosted runner with the PR's own definitions.
-2. When the PR is ready, a maintainer adds the `merge-gate` label. Only people with triage access or higher can add labels.
-3. The gate runs again on every push while the label is on. Removing the label turns it red.
-4. Merge when `merge-gate` is green and the review is approved.
+1. Review the PR, including every change under `.github/` and `scripts/`. The workflows run on GitHub-hosted runners with the PR's own definitions, and `scripts/studio-gate.sh` runs the PR's own scripts on the Studio. Review them before you run the gate.
+2. When the PR is ready and up to date with `main`, the maintainer runs `scripts/studio-gate.sh <PR number>` on the Studio. It sets `studio-gate` to pending, then to success or failure.
+3. After any new push, run it again.
+4. Merge when `lint`, `build-and-test` and `studio-gate` are green and the review is approved.
 
-Without the label, the `merge-gate` job fails with "Add the 'merge-gate' label". This is deliberate: GitHub counts a skipped job as passing for a required check, so the gate never skips.
+`studio-gate` is an attestation, not a hosted check: GitHub records that someone with write access set the status on that commit. Only people with write access can set a commit status. There is no self-hosted runner; every workflow runs on GitHub-hosted runners.
 
 ### 3. Release tags
 
@@ -352,7 +347,7 @@ Pushing a tag alone starts nothing. Don't tag by hand a version that the automat
 
    Until you approve, no secret is used.
 3. **`build`** (no secrets) checks out the tag's commit, then:
-   1. runs `scripts/build-app.sh` with an ad hoc signature, without running the tests again: `main` only receives commits whose PR passed `merge-gate` on an up-to-date branch, and nobody can bypass that check;
+   1. runs `scripts/build-app.sh` with an ad hoc signature, without running the tests again: `main` only receives commits whose PR head passed `studio-gate` on an up-to-date branch, and nobody can bypass that check;
    2. uploads the bundle, zipped with `ditto`, as a one-day artifact;
    3. records the zip's SHA-256.
 4. **`sign`** (secrets, no project code). The release tooling (`scripts/release.sh`, `scripts/sign-app.sh`) comes from `main`'s dispatched commit; only `Resources/` (the entitlements) comes from the tag's commit. Then:

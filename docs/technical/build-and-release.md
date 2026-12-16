@@ -34,6 +34,7 @@ A build without a Sparkle public key leaves updates off and logs why. See [updat
 | `scripts/install.sh` | Builds with the gate and installs, on this Mac or on another over ssh; `--notarized` also notarises and zips it |
 | `scripts/notarize-app.sh` | Re-signs a local build with the Developer ID, notarises, staples and zips it |
 | `scripts/notarized-install-selftest.sh` | Self-test of `install.sh --notarized` and `notarize-app.sh`, with fake Apple tools |
+| `scripts/studio-gate.sh` | The full merge gate for one pull request, run on the Studio: `check.sh`, `build-app.sh` (ad hoc), `e2e.sh` and `release.sh pin-sparkle` on a copy, at the PR's head in a fresh worktree. Sets the `studio-gate` commit status. See [RELEASING.md](../RELEASING.md) |
 | `scripts/e2e.sh` | End-to-end test of the built bundle, with fake agents. See [testing.md](testing.md#end-to-end-scriptse2esh) |
 | `scripts/live-smoke.sh` | One real Claude and one real Codex turn, by hand with `OCTOPOD_LIVE=1` only. See [testing.md](testing.md#live-smoke-test-scriptslive-smokesh) |
 | `scripts/supervisor-goldens.sh` | The Supervisor's live golden tasks: manual, opt-in (`OCTOPOD_LIVE=1`), spends API money, never in the gate. See [testing.md](testing.md#supervisor-goldens-scriptssupervisor-goldenssh) |
@@ -170,8 +171,7 @@ The base is the highest existing release tag. With none, the first release is `v
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| `.github/workflows/ci.yml` | Every pull request, and every push except to `main` | `lint` and `build-and-test` |
-| `.github/workflows/merge-gate.yml` | A pull request labelled `merge-gate` | `scripts/check.sh`, `scripts/build-app.sh`, `scripts/e2e.sh` |
+| `.github/workflows/ci.yml` | Every pull request, and every push except to `main` | `lint` and `build-and-test` (the fast test targets) |
 | `.github/workflows/version-and-release.yml` | A push to `main` | Tags the merge and dispatches the release |
 | `.github/workflows/release.yml` | `workflow_dispatch` on `main`, with a tag | Jobs `resolve`, `build`, `sign`, `publish` |
 
@@ -179,7 +179,8 @@ Shared properties, stated in the workflow files:
 
 - GitHub-hosted runners only. The macOS jobs use the `xcode-27` image through `.github/actions/xcode`.
 - Third-party actions are pinned by commit SHA.
-- `ci.yml` and `merge-gate.yml` run with a read-only token and no secrets, on `pull_request`, never `pull_request_target`.
+- `ci.yml` runs with a read-only token and no secrets, on `pull_request`, never `pull_request_target`.
+- The full gate runs outside GitHub Actions: `scripts/studio-gate.sh` on the maintainer's Studio sets the `studio-gate` commit status, which `main` requires with `lint` and `build-and-test`. The status is an attestation by someone with write access. There is no self-hosted runner.
 - In `release.yml`, all project code runs in the `build` job, which has no secrets. The `sign` job has the secrets and runs no project code.
 - `.github/CODEOWNERS` and `.github/actionlint.yaml` support review and linting.
 

@@ -7,7 +7,7 @@ The gate is `scripts/check.sh`. It must pass, with nothing missed by coverage, b
 `scripts/check.sh` runs six steps and stops at the first failure.
 
 1. `swift build`.
-2. `scripts/coverage.sh`: the whole test suite with coverage. When the only failures are snapshot mismatches, it runs those tests once more, alone (see [Snapshot drift under load](#snapshot-drift-under-load)). On the hosted CI runner it does the same for any failed test (see [Slow CI runner](#slow-ci-runner)).
+2. `scripts/coverage.sh`: the whole test suite with coverage. When the only failures are snapshot mismatches, it runs those tests once more, alone (see [Snapshot drift under load](#snapshot-drift-under-load)). Under `MC_SLOW_RUNNER=1` it does the same for any failed test (see [Slow CI runner](#slow-ci-runner)).
 3. `python3 -I scripts/fake-agent.py --self-test`: the fake agent replays every `.agentscript` fixture against itself, plus each way a process ends.
 4. `scripts/terminal-parity-selftest.sh`: `terminal-parity.sh`'s exit status on a failed and a clean run, with a stand-in app that exits at once, so no host, broker or agent starts. It needs `tmux`, `jq`, `python3`, `git`, `uuidgen` and `openssl` (`ph_require`).
 5. `scripts/notarized-install-selftest.sh`: `scripts/install.sh --notarized` and `scripts/notarize-app.sh` in a scratch copy of the scripts, with a stand-in `build-app.sh` and fake `security`, `codesign`, `xcrun`, `spctl` and `pgrep`. `HOME` and `MC_INSTALL_DIR` point into the scratch folder, so nothing reaches the keychain, the notary service, `/Applications` or the real Desktop. See [build-and-release.md](build-and-release.md#notarised-local-build).
@@ -20,7 +20,7 @@ The tests never outlive the check. `swift test` runs each test target in a `swif
 - runs `scripts/coverage.sh` in the background, in a process group of its own, and waits for it, so a stop from outside reaches its traps at once;
 - on every exit, passed, failed or stopped, ends that whole group, its watchdog, and its own helpers (`TERM`, then `KILL`). It finds the helpers by their bundle path in the coverage build (`swiftpm-testing-helper --test-bundle-path <worktree>/.build/coverage/`, with the real path of the worktree and its special characters escaped). A `swift test` of the same worktree in `.build` is left alone;
 - exits 143 on `TERM` and 130 on `INT`;
-- treats a check still running `MC_TEST_DEADLINE` seconds after it started (2 400 by default; the build counts; `merge-gate.yml` sets 3 600) as hung. It saves each helper's stacks to `.build/hung-helper-<pid>.txt` with `/usr/bin/sample`, names the tests the helper started and never ended (`check: helper <pid> never ended test <id>`, see below), then ends the test step's whole group, so a build or a lock that hangs before any helper starts fails too. `check-slot.sh`, which stops a check after 1 500 s, passes 1 380, so the stacks are saved first;
+- treats a check still running `MC_TEST_DEADLINE` seconds after it started (2 400 by default; the build counts) as hung. It saves each helper's stacks to `.build/hung-helper-<pid>.txt` with `/usr/bin/sample`, names the tests the helper started and never ended (`check: helper <pid> never ended test <id>`, see below), then ends the test step's whole group, so a build or a lock that hangs before any helper starts fails too. `check-slot.sh`, which stops a check after 1 500 s, passes 1 380, so the stacks are saved first;
 - when the script itself is killed (`KILL`, no trap runs), the watchdog sees it gone within two seconds, ends the test step's group and the helpers, and exits;
 - fails with `check: FAILED, test helpers of this worktree still run after the tests` when a helper is still running after the tests ended, and lists and ends it.
 
@@ -284,7 +284,7 @@ Text and blur rasterise differently between macOS releases and between machines.
 
 - `Tests/MCUITests/__Snapshots__/RECORDED_ON` holds that version as "major.minor".
 - Elsewhere, for example on the CI runner, every view is still rendered, so it cannot crash and stays measured by coverage. It is not compared.
-- With `MC_SNAPSHOT_OUT` set, the renders are written there. CI uploads them as the `snapshots` artifact, so a reviewer can look at them.
+- With `MC_SNAPSHOT_OUT` set, the renders are written there, so a reviewer can look at them. CI does not run `MCUITests`, so it uploads no renders.
 - `MC_SNAPSHOT_RENDER_ONLY=1` forces render-only mode locally.
 
 To change a view on purpose, delete its reference images, run the tests to record new ones, and review the images in the diff.
@@ -295,9 +295,10 @@ To change a view on purpose, delete its reference images, run the tests to recor
 
 The hosted runner (`runs-on: xcode-27`) is a macOS VM, slower than the Studio, that draws through a paravirtual GPU. Its first merge gate (FLK26) failed on timing alone: a cold build of about 18 minutes, a whole `MCUITests` run of about 15, and the `MCHostTests` helper still running when the 2 400 s watchdog fired, so every test it had started was reported as `never ended`. Later runs showed that helper stalled rather than slow (see [A helper that stops](#a-helper-that-stops)). Every test that failed there passed on the Studio, alone and filtered under 12 and 36 busy loops.
 
-`MC_SLOW_RUNNER=1` names that machine. `.github/workflows/merge-gate.yml` sets it for the whole `gate` job and `.github/workflows/ci.yml` for its `swift test` step. The Studio gate never sets it. Under it:
+A later hosted full gate (`merge-gate.yml`) stalled or ran out of time on the same VM, so it was removed. The hosted `build-and-test` job now runs only the fast test targets: `swift test --parallel --skip '^MCHostTests\.' --skip '^MCUITests\.'`, stopped after 30 minutes, inside the job's 60. `MCHostTests` and `MCUITests` run in the full gate on the Studio (`scripts/studio-gate.sh`, see [What CI runs](#what-ci-runs)).
 
-- **The watchdog has room.** The merge gate's check step sets `MC_TEST_DEADLINE=3600`. A whole check there takes about 45 minutes (an 18-minute cold build, about 16 minutes of `MCUITests`, 5 of `MCHostTests`), so a helper that stops is caught within the hour, with the 150-minute job's time left for `build-app.sh` and `e2e.sh`. `ci.yml`'s `swift test` step has no watchdog of its own; it stops after 50 minutes (`timeout-minutes`), inside the job's 90.
+`MC_SLOW_RUNNER=1` names that machine. `.github/workflows/ci.yml` sets it for its `swift test` step. The Studio gate never sets it. Most of what it changes is in `MCUITests` and `coverage.sh`, which that step does not run; it applies when the full suite runs on a slow machine. Under it:
+
 - **Motion tests skip their frame-exact parts** (`Tests/MCUITests/Feel/SlowRunner.swift`). `PanelMotionTests.expectSmooth` and `InspectorMotionTests.expectGlide` (and `PanelReflowTests.expectNoReflow`, which skips the per-frame row and sizing counts too) still check the travel, one way only, the frames in between, the edges and the cut rows, but not that every moving frame has one content height and one scroll place; the panel tests skip the final `heldPlace` (see FEEL1 in `docs/superpowers/backlog.md`, the known drift of the reading place). `StreamingViewTests.theProbeSeesTextThatAnimates` is disabled: there the picture did not change after the text grew.
 - **One focus test is skipped.** `SessionIsolationTests.rapidSwitchesBackAndForthLeaveTheLastComposerTheKeyboard` is disabled there: on the runner the switch back never takes the keyboard within the wait, on every CI run of 5 December 2026. The Studio gate runs it.
 - **A failed test is run again alone.** `coverage.sh` calls `snapshot-drift.py --failed`, which names every test that recorded an issue, not only snapshot mismatches. A crash, or a test process that never said how its run ended, still fails the gate. The named tests run once more in a fresh `swift test --no-parallel --filter`. One that fails there too fails the gate. Each one that passes is named in `coverage: WARNING, test <name> failed in the full run, passed alone in a fresh process` and in `.build/rerun-alone.txt`, and `check.sh` repeats the warning before `check: OK`. Coverage still comes from the whole run.
@@ -539,12 +540,12 @@ Both scripts share `scripts/parity-lib.sh`:
 
 | Workflow | When | What |
 |---|---|---|
-| `.github/workflows/ci.yml` | Every pull request, and every push except to `main` | `lint`: shellcheck, `scripts/release-selftest.sh`, actionlint. `build-and-test`: `swift build`, `swift test --parallel` with `MC_SLOW_RUNNER=1`, without coverage, stopped after 50 minutes |
-| `.github/workflows/merge-gate.yml` | A pull request with the `merge-gate` label, and each push while it is labelled | `scripts/check.sh` (with `MC_SLOW_RUNNER=1` and `MC_TEST_DEADLINE=3600`), `scripts/build-app.sh`, `scripts/e2e.sh` |
+| `.github/workflows/ci.yml` | Every pull request, and every push except to `main` | `lint`: shellcheck, `scripts/release-selftest.sh`, actionlint. `build-and-test`: `swift build`, then `swift test --parallel --skip '^MCHostTests\.' --skip '^MCUITests\.'` with `MC_SLOW_RUNNER=1`, without coverage, stopped after 30 minutes |
+| `scripts/studio-gate.sh <PR number>` (not a workflow) | Run by the maintainer on the Studio, once per PR head commit | `scripts/check.sh` (100% coverage, every target, no `MC_SLOW_RUNNER`), `scripts/build-app.sh` (ad hoc), `scripts/e2e.sh`, `scripts/release.sh pin-sparkle` on a copy of the bundle, in a fresh detached worktree at the PR's head. Sets the commit status `studio-gate` on that commit: pending, then success or failure |
 
-Both run on a slower macOS VM; see [Slow CI runner](#slow-ci-runner).
+`ci.yml` runs on a slower macOS VM; see [Slow CI runner](#slow-ci-runner).
 
-The `merge-gate` job always runs and fails unless the full `gate` job ran and passed. A skipped job would count as passing for a required check.
+`main` requires `lint`, `build-and-test` and `studio-gate`, on a branch that is up to date with `main`. A new push needs a new `studio-gate` run. The status is an attestation by someone with write access, not a hosted check. See [RELEASING.md](../RELEASING.md).
 
 See [build-and-release.md](build-and-release.md) for the release workflows.
 

@@ -19,8 +19,8 @@
 #            rollback to an older commit), and writes tag, commit, previous release and
 #            commits since to the job summary BEFORE anyone approves the environment.
 #   build    (no secrets, read-only) checks out the tag's commit and builds the ad hoc
-#            bundle. The tests are not run again: main only receives commits whose PR
-#            passed merge-gate on an up-to-date branch, and nobody can bypass that check.
+#            bundle. The tests are not run again: main only receives commits whose PR head
+#            passed studio-gate on an up-to-date branch, and nobody can bypass that check.
 #            All project and dependency code runs here.
 #   sign     (`release` environment, secrets, read-only) runs NO project code: no swift, no
 #            check.sh, no build-app.sh. Only main's scripts/release.sh and scripts/sign-app.sh
@@ -160,7 +160,7 @@ jobs:
         env:
           MC_SIGN_IDENTITY: "-"
           MC_SPARKLE_PUBLIC_KEY: ${{ vars.MC_SPARKLE_PUBLIC_KEY }}
-          # merge-gate already ran check.sh on exactly this code (see the header).
+          # studio-gate already ran check.sh on exactly this code (see the header).
           MC_SKIP_CHECK: "1"
         run: scripts/build-app.sh
 
