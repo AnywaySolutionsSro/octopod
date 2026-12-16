@@ -113,7 +113,7 @@ The inspector is a column on the right of the conversation. Show or hide it with
 
 Its parts fold away with their headers:
 
-- **Agents:** each subagent and background task with its state; for an idle session with work in the background, that the agent continues when it ends, with **Stop** on each task. **Agents view (⌘⇧A)** opens the Agents view.
+- **Agents:** each subagent and background task still at work, with its state; for an idle session with work in the background, that the agent continues when it ends, with **Stop** on each task. A subagent or task leaves the list as soon as it has finished (done, failed or stopped); it fades out, or simply goes with Reduce Motion on. The header counts only those still running (**2 running**). When none is, the part says **None running now.** (or **No subagents or background tasks.** if the session never started one). **N finished** and **Agents view (⌘⇧A)** open the Agents view, which still lists the finished ones.
 - **Plan:** while the agent has a plan, how many steps are done and each step.
 - **Changes:** the branch and how many files changed, with **Review changes**.
 - **Artifacts:** the session's files, with **Preview**, **Open** and **Download** (**Show in Finder** on the Studio). **All artifacts…** opens the Artifacts sheet.
@@ -171,7 +171,7 @@ When an idle session still runs something in the background, its status says so 
 
 ## Agents
 
-The **Agents** view lists everything a session runs: the main agent, each subagent it started, and each background task (a shell or an agent). Open it with ⇧⌘A, with **Agents** in the command palette (⌘K), or from **Session › Agents…**. While a subagent or background task runs, the session header says so (**2 agents**); click it to open the view. The inspector's **Agents** part lists them too.
+The **Agents** view lists everything a session runs: the main agent, each subagent it started, and each background task (a shell or an agent). Open it with ⇧⌘A, with **Agents** in the command palette (⌘K), or from **Session › Agents…**. While a subagent or background task runs, the session header says so (**2 agents**); click it to open the view. The inspector's **Agents** part lists them too, while they run; the Agents view keeps them after they finish.
 
 Each row shows the title (the subagent's task, or the command), what it is (**Main agent**, **Subagent**, **Background shell**, **Background agent**), when it started, how long it ran, a subagent's steps, the tokens it used when the agent reports them ("6.0k tokens"), and its state: **Running**, **Waiting on 2 shells**, **Waiting for you**, **Idle**, **Done**, **Failed** or **Stopped**. Times are the Studio's: a background task started when the Studio first heard of it. A Claude subagent run in the background is one row, a **Background agent** with the subagent's steps. Codex calls that only wait for or message a subagent are not listed as subagents. The view lists the last 64 subagents and 64 background tasks of the session.
 

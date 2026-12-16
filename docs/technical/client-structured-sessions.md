@@ -1958,7 +1958,16 @@ on the command backdrop. Nothing here asks the host anything until a row is open
 - **Header chip.** `RunningAgentsChip` ("N agents") shows in the session header while
   `runningAgents(in:)` (running subagent calls, counted without building rows, plus live
   tasks) is above 0; its help is `RunningAgentsChip.help`. Below the `chips` fit the chip is
-  left off the line and its help is listed in the "…" menu. The inspector's Agents part lists the rows.
+  left off the line and its help is listed in the "…" menu.
+- **Inspector's Agents part (AGT1).** `InspectorAgentsSection` lists only the rows still at
+  work: `InspectorAgents` (`Sources/MCUI/Model/Session/InspectorAgents.swift`) takes
+  `agentRows(for:)`, leaves out the main agent and every row whose `AgentRow.isFinished`
+  (`done`, `failed`, `stopped`), and counts those as `finished`. Its `countText` is the
+  header's "N running" (nil when none runs), `finishedText` the "N finished" link that opens
+  the Agents view, and `note` the part's text when nothing runs ("None running now.", or
+  "No subagents or background tasks." when nothing finished either). The rows fade in and out
+  with `InspectorMotion.rows`/`rowTransition`, keyed by the live rows' ids; nothing animates
+  under Reduce Motion. The Agents view itself still lists every row.
 - **Older hosts.** Without `startedAt`, `toolUseId` and `tokens`, the view is as before:
   a task's start is when this client first saw it listed, a Claude agent run in the
   background can appear twice (its launching call, done once launched, and its task), no
