@@ -95,7 +95,9 @@ struct HomeNeedsYou: View {
     }
 }
 
-/// The sessions by project: status, name, the latest line and how long ago. A click opens one.
+/// The sessions, project by project: each line names its project (badge and name) before the
+/// session, so two "Main Dev"s never look alike (HOME1); a hairline sits between projects.
+/// Then its status, the latest line and how long ago. A click opens one.
 struct HomeSessionsCard: View {
     let model: AppModel
     let groups: [HomeSessionGroup]
@@ -109,11 +111,9 @@ struct HomeSessionsCard: View {
             }
             ForEach(groups) { group in
                 VStack(alignment: .leading, spacing: Metrics.xxs) {
-                    HStack(spacing: Metrics.sm) {
-                        ProjectBadge(logos: model.logos, projectPath: group.id, name: group.name, size: 18)
-                        Text(verbatim: group.name)
-                            .font(Typography.bodyEmphasis)
-                            .foregroundStyle(Palette.textPrimary)
+                    if group.id != groups.first?.id {
+                        Rectangle().fill(Palette.stroke).frame(height: 1)
+                            .padding(.bottom, Metrics.xxs)
                     }
                     ForEach(group.sessions) { line in
                         HomeSessionLineView(model: model, line: line)
@@ -124,26 +124,34 @@ struct HomeSessionsCard: View {
     }
 }
 
+/// One session on Home: its project and name, how long ago, then its status and latest line.
 struct HomeSessionLineView: View {
     let model: AppModel
     let line: HomeSessionLine
 
     var body: some View {
+        let row = line.row
         Button(action: open) {
-            HStack(alignment: .firstTextBaseline, spacing: Metrics.sm) {
-                StatusChip(row: line.row)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(verbatim: line.row.shortName)
-                        .font(SessionNameStyle.font(line.row, mono: Typography.monoSmall, text: Typography.small).weight(.semibold))
-                        .foregroundStyle(Palette.textPrimary)
+            VStack(alignment: .leading, spacing: Metrics.xxs + 1) {
+                HStack(alignment: .firstTextBaseline, spacing: Metrics.sm) {
+                    SessionProjectLabel(
+                        logos: model.logos, projectPath: row.projectPath, projectName: row.projectName,
+                        sessionName: row.shortName,
+                        sessionFont: SessionNameStyle.font(row, mono: Typography.monoSmall, text: Typography.small).weight(.semibold),
+                        sessionTruncation: SessionNameStyle.truncation(row))
+                    Spacer(minLength: Metrics.sm)
+                    AgeText(model: model, since: row.lastActivity)
+                        .font(Typography.numeric)
+                        .foregroundStyle(Palette.textTertiary)
+                        .fixedSize()
+                }
+                HStack(alignment: .firstTextBaseline, spacing: Metrics.sm) {
+                    StatusChip(row: row)
                     Text(verbatim: line.activity)
                         .font(Typography.secondary)
                         .foregroundStyle(Palette.textSecondary)
                 }
-                Spacer(minLength: Metrics.sm)
-                AgeText(model: model, since: line.row.lastActivity)
-                    .font(Typography.numeric)
-                    .foregroundStyle(Palette.textTertiary)
+                .padding(.leading, SessionProjectLabel.Size.regular.badge + Metrics.sm)
             }
             .lineLimit(1)
             .padding(.vertical, Metrics.xs)
