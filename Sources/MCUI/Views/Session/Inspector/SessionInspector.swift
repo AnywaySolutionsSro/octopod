@@ -181,4 +181,14 @@ enum InspectorMotion {
     static func overlayTransition(reduceMotion: Bool) -> AnyTransition {
         reduceMotion ? .identity : .move(edge: .trailing).combined(with: .opacity)
     }
+
+    /// A row of the Agents part arriving or, once finished, leaving (AGT1): a short fade;
+    /// nothing under Reduce Motion, where it simply appears or goes.
+    static func rows(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .easeInOut(duration: 0.2)
+    }
+
+    static func rowTransition(reduceMotion: Bool) -> AnyTransition {
+        reduceMotion ? .identity : .opacity
+    }
 }

@@ -47,9 +47,15 @@ struct SessionInspectorViewTests {
         // Idle with its shell in the background: the Agents part lists it with Stop.
         let idle = try makeModel(status: .idle)
         render(SessionInspector(model: idle, session: try self.row(idle), isLocal: false), width: 320)
-        #expect(InspectorAgentsSection.count(rows: 3, running: 2) == "2 running")
-        #expect(InspectorAgentsSection.count(rows: 3, running: 0) == "3")
-        #expect(InspectorAgentsSection.count(rows: 0, running: 0) == nil)
+        // AGT1: the finished subagent leaves the part; "1 finished" leads to the Agents view.
+        let agents = InspectorAgents(model.agentRows(for: F.claudeId))
+        #expect(agents.live.map(\.kind) == [.subagent, .task(.shell)])
+        #expect(agents.finishedText == "1 finished")
+        // Every subagent finished: "None running now." with the link.
+        let finished = F.model(
+            sessions: [F.session(status: .idle)], items: [F.task("t1", "Done", status: .succeeded, durationMs: 1_000)], sent: sent)
+        #expect(InspectorAgents(finished.agentRows(for: F.claudeId)).note == InspectorAgents.noneRunning)
+        render(SessionInspector(model: finished, session: try self.row(finished), isLocal: false), width: 320)
     }
 
     @Test func emptyPartsSaySo() throws {
@@ -262,6 +268,10 @@ struct SessionInspectorViewTests {
         _ = InspectorMotion.overlayTransition(reduceMotion: true)
         #expect(InspectorMotion.overlay(reduceMotion: true) == nil)
         #expect(InspectorMotion.overlay(reduceMotion: false) != nil)
+        _ = InspectorMotion.rowTransition(reduceMotion: false)
+        _ = InspectorMotion.rowTransition(reduceMotion: true)
+        #expect(InspectorMotion.rows(reduceMotion: true) == nil)
+        #expect(InspectorMotion.rows(reduceMotion: false) != nil)
     }
 }
 
