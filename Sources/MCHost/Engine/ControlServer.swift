@@ -197,9 +197,7 @@ public final class ControlServer: Sendable {
                     // acknowledgements arrive, and the lane's replies may need them to leave.
                     // The request is refused; the client and its link are fine. A terminal's
                     // input after a refused piece is refused too, so a paste never has a hole.
-                    if case .terminalInput(let terminalId, _, _) = message {
-                        await engine.haltTerminalInput(terminalId, client: outbox.id)
-                    }
+                    await engine.requestRefused(message, client: outbox.id)
                     await writer.offer(ServerMessage.error(ControlServer.tooManyRequests).answering(message), lane: .interactive)
                 }
             }
@@ -225,14 +223,17 @@ public final class ControlServer: Sendable {
     /// stream is drained as it fills, and a client whose lane overflows is cut off at once
     /// (`ClientWriter.push`), so it reconnects and starts again from a snapshot. The
     /// connection also ends when the stream does.
+    /// One message of a forwarded stream into the push lane; false once the client is cut off.
+    private static func push(_ message: ServerMessage, to writer: ClientWriter, taken: (@Sendable () -> Void)?) async -> Bool {
+        taken?()
+        return await writer.push(message, lane: message.pushLane(.push))
+    }
+
     private static func forward(
-        _ stream: AsyncStream<ServerMessage>, to writer: ClientWriter, taken: @Sendable () -> Void = {}
+        _ stream: AsyncStream<ServerMessage>, to writer: ClientWriter, taken: (@Sendable () -> Void)? = nil
     ) async {
         var messages = stream.makeAsyncIterator()
-        while let message = await messages.next() {
-            taken()
-            guard await writer.push(message, lane: message.pushLane(.push)) else { break }
-        }
+        while let message = await messages.next(), await push(message, to: writer, taken: taken) {}
         await writer.close()
     }
 

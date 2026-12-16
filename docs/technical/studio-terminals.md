@@ -137,7 +137,7 @@ live is shown again instead of opening a second one. All of them need
 - A refusal of `openTerminal` or `readTerminalDirectory` ends the terminal with the host's words
   (`StudioTerminals.failed`); a refused resize leaves it as it is.
 - Input never arrives with a hole. When the host refuses a piece (too long, not taken by the
-  PTY, or its request lane full: `ControlServer` then calls `HostEngine.haltTerminalInput`), it
+  PTY, or its request lane full: `ControlServer` then calls `HostEngine.requestRefused`), it
   marks the terminal's input halted (`OpenTerminal.inputHalted`) and refuses every later piece.
   The client shows "Part of what you typed or pasted was not sent, nor anything after it." over
   the terminal (`Terminal.notice`), and the first piece of its next input carries `resume: true`,

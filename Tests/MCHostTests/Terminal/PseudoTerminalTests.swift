@@ -80,12 +80,16 @@ import Testing
     @Test func theForegroundProgramIsNamedWhileItRuns() async throws {
         let folder = try HookTestFolder()
         defer { folder.cleanup() }
-        // Job control on: `sleep` gets the terminal for as long as it runs.
-        let terminal = try PseudoTerminal.spawn(call("set -m; /bin/sleep 0.8; echo back; /bin/sleep 0.4", in: folder.base))
+        // Job control on: `sleep` gets the terminal for as long as it runs. Then the shell
+        // becomes `sleep` in its own group (`exec`), which is the shell's again: nil, for good,
+        // however late a loaded machine looks.
+        let terminal = try PseudoTerminal.spawn(call("set -m; /bin/sleep 4; exec /bin/sleep 60", in: folder.base))
         let seen = Seen()
-        #expect(await terminal.run(seen.sink) == 0)
-        #expect(seen.foreground.contains("sleep"))
-        #expect(seen.foreground.contains(nil))
+        let running = Task { await terminal.run(seen.sink) }
+        #expect(await eventually { seen.foreground.contains("sleep") })
+        #expect(await eventually { seen.foreground.last == .some(nil) })
+        terminal.terminate()
+        #expect(await running.value == 128 + SIGHUP)
     }
 
     @Test func outputWaitsForTheLink() async throws {

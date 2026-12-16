@@ -21,6 +21,8 @@ public final class StudioTerminalWindows: NSObject, NSWindowDelegate {
     /// Makes a window of the given frame. Tests make ones that never show.
     let makeWindowFrame: @MainActor (CGRect) -> NSWindow
     private(set) var windows: [UUID: NSWindow] = [:]
+    /// Each window's terminal's name, for its title.
+    private var names: [UUID: String] = [:]
     /// The terminal views, kept while the lock takes them out of their windows.
     let cache = RemoteTerminalCache()
     /// Windows the user agreed to close although a program ran: they close without asking again.
@@ -55,13 +57,13 @@ public final class StudioTerminalWindows: NSObject, NSWindowDelegate {
     }
 
     func lockChanged() {
-        for (id, window) in windows {
-            window.title = title(of: id)
+        for (id, name) in names {
+            windows[id]?.title = title(for: name)
         }
     }
 
-    private func title(of id: UUID) -> String {
-        terminals.isLocked() ? Self.lockedTitle : Self.title(terminals.terminal(id)?.title ?? "")
+    private func title(for name: String) -> String {
+        terminals.isLocked() ? Self.lockedTitle : Self.title(name)
     }
 
     static let lockedTitle = "Studio Terminal"
@@ -76,7 +78,8 @@ public final class StudioTerminalWindows: NSObject, NSWindowDelegate {
 
     private func makeWindow(for terminal: StudioTerminals.Terminal) -> NSWindow {
         let window = makeWindowFrame(CGRect(origin: .zero, size: Self.defaultSize))
-        window.title = title(of: terminal.id)
+        names[terminal.id] = terminal.title
+        window.title = title(for: terminal.title)
         window.tabbingMode = .preferred
         window.contentView = NSHostingView(rootView: StudioTerminalWindowContent(
             terminals: terminals, id: terminal.id, lock: lock, settings: settings, cache: cache))
@@ -114,6 +117,7 @@ public final class StudioTerminalWindows: NSObject, NSWindowDelegate {
     public func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, let id = id(of: window) else { return }
         windows[id] = nil
+        names[id] = nil
         agreed.remove(ObjectIdentifier(window))
         cache.remove(id)
         terminals.close(id)

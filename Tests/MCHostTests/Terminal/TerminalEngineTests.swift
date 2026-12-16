@@ -243,10 +243,12 @@ final class FakeTerminalLauncher: TerminalLaunching {
         let id = UUID()
         _ = await open(t, .home, id: id, client: client)
         // Another connection's refusal, or an unknown terminal, halts nothing.
-        await t.h.engine.haltTerminalInput(id, client: UUID())
-        await t.h.engine.haltTerminalInput(UUID(), client: client.id)
+        let piece = { (terminal: UUID) in ClientMessage.terminalInput(terminalId: terminal, data: Data("x".utf8)) }
+        await t.h.engine.requestRefused(piece(id), client: UUID())
+        await t.h.engine.requestRefused(piece(UUID()), client: client.id)
+        await t.h.engine.requestRefused(.listProjects, client: client.id)
         #expect(await t.h.engine.handle(.terminalInput(terminalId: id, data: Data("a".utf8)), client: client) == [])
-        await t.h.engine.haltTerminalInput(id, client: client.id)
+        await t.h.engine.requestRefused(piece(id), client: client.id)
         #expect(await t.h.engine.handle(.terminalInput(terminalId: id, data: Data("b".utf8)), client: client)
             == [.error(HostEngine.terminalInputHalted)])
         // Too long a piece halts it too.

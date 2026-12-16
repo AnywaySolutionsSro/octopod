@@ -78,7 +78,7 @@ extension HostEngine {
     }
 
     /// Input in order, never with a hole: once a piece is refused (too long, not taken, or not
-    /// queued at all, `haltTerminalInput`), every later piece is refused too until the client
+    /// queued at all, `requestRefused`), every later piece is refused too until the client
     /// says it saw the refusal (`resume`). A paste is cut short, never delivered with a gap.
     func terminalInput(_ terminalId: UUID, data: Data, resume: Bool, client: ClientOutbox?) -> [ServerMessage] {
         guard let open = owned(terminalId, by: client) else { return [.error(Self.terminalUnknown)] }
@@ -90,9 +90,14 @@ extension HostEngine {
         return []
     }
 
-    /// A piece of input for `terminalId` was refused before it reached the engine (its lane was
-    /// full): what follows it is refused until the client resumes.
-    public func haltTerminalInput(_ terminalId: UUID, client: UUID) {
+    /// `message` was refused before it reached the engine (its lane was full). For a piece of a
+    /// terminal's input, what follows it is refused until the client resumes.
+    public func requestRefused(_ message: ClientMessage, client: UUID) {
+        guard case .terminalInput(let terminalId, _, _) = message else { return }
+        haltTerminalInput(terminalId, client: client)
+    }
+
+    func haltTerminalInput(_ terminalId: UUID, client: UUID) {
         guard terminals.open[terminalId]?.clientId == client else { return }
         terminals.open[terminalId]?.inputHalted = true
     }
