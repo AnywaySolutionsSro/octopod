@@ -325,13 +325,6 @@ struct SessionView: View {
                     .accessibilityLabel(Text(verbatim: Self.commandOutputLabel))
                     .region(.approval)
             }
-            if !model.shellCards(for: session.id).isEmpty {
-                ShellRunCards(runs: model.shellCards(for: session.id), actions: ShellRunActions(model: model, sessionId: session.id))
-                    .column()
-                    .accessibilityElement(children: .contain)
-                    .accessibilityLabel(Text(verbatim: ShellRunCards.label))
-                    .region(.approval)
-            }
             // Typed while the Studio was out of reach (R26): they go, in order, once it is back.
             if !isEnded, !model.held(for: session.id).isEmpty {
                 HeldSendsView(sends: model.held(for: session.id), onCancel: cancelHeld)
@@ -562,7 +555,9 @@ struct ConversationBody: View {
 
     var body: some View {
         let _ = probe?.note(.conversationBody)
-        switch ConversationPhase.of(store, hasQueued: !model.pendingInputs(for: session.id).isEmpty) {
+        // A `!` run is drawn in the list too, so a conversation with only runs shows the list.
+        let hasQueued = !model.pendingInputs(for: session.id).isEmpty || !model.shellCards(for: session.id).isEmpty
+        switch ConversationPhase.of(store, hasQueued: hasQueued) {
         case .rows:
             if let store {
                 list(store)
@@ -602,6 +597,8 @@ struct ConversationBody: View {
             userRowActions: userRowActions,
             authors: model.messageAuthors(in: store),
             rewind: rewindBar,
+            shellRuns: model.shellCards(for: session.id),
+            shellActions: ShellRunActions(model: model, sessionId: session.id),
             onShowEarlier: store.showEarlier
         )
     }

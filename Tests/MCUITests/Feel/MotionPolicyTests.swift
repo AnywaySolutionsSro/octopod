@@ -32,8 +32,8 @@ struct MotionPolicyTests {
 
     // MARK: Rows
 
-    static func rows(_ ids: [String]) -> [TimelineRow] {
-        ids.map { .user(id: $0, at: Fixtures.now, text: "Message \($0)") }
+    static func rows(_ ids: [String]) -> [ConversationEntry] {
+        ids.map { .row(.user(id: $0, at: Fixtures.now, text: "Message \($0)")) }
     }
 
     func change(_ old: [String]?, _ new: [String]) -> MotionPolicy.Change? {

@@ -16,8 +16,20 @@ types are in [wire-protocol.md](wire-protocol.md). Spec: §8 and §8a of
 - A draft that starts with `!` is not a message (`ShellInput.parse`, CMD1): `sendComposer` hands it
   to `runShellCommand` (`Sources/MCUI/Model/AppModel+Shell.swift`), which asks the host for the
   session's folder (`readShellDirectory`), then signs (on a laptop) and sends `runShell`. Each run is
-  a `ShellRunView` card above the composer (`ShellRunCard`), fed by `shellRun` updates; a refusal
-  lands on its card (`shellRequestFailed`). `composerRunsShell` gives the composer its
+  a `ShellRunView` card in the conversation list (`ShellRunRow`, `ShellRunCard`), fed by `shellRun`
+  updates; a refusal lands on its card (`shellRequestFailed`). The runs are client state only
+  (`AppModel.shellRuns`, the last `maxShellCards` (8) per session, for as long as the app runs);
+  the host's timeline never holds them. A run records the id of the conversation's newest drawn
+  row when it was run (`ShellRunView.after`, from `TimelineStore.visibleRows`), and
+  `ConversationEntry.merge` (`Sources/MCUI/Views/Session/ConversationEntry.swift`, CMD2) draws it
+  after that row, runs of one row in the order they ran; rows that arrive later sit below it. A
+  run that came before any row, or whose row is not drawn (above the window, set aside, gone), is
+  drawn first. A run's entry id is `shell:<run id>`, so it never meets a row id; the list
+  scrolls to, follows and counts runs as shown rows like any row (`entries`, `bottomTarget`,
+  `TailFollowLogic.tailKey`, `Seen.shownRows`). Rows that join a strip already drawn above a run
+  (more calls of the same tool strip, more text of the same reply) stay in that row, above the
+  run. `ConversationBody` shows the list, not the empty state, while a session has runs and no
+  rows. `composerRunsShell` gives the composer its
   **Run on the Studio** label (not with an attachment: the draft is then a message). × on a card
   sends `stopShell` for a running run and `discardShellOutput`. A leading `\!` is sent as a message
   with one `!`. The host sends user messages without the output it added, so the client strips
@@ -1306,7 +1318,7 @@ The rules are `TailFollower`'s (`Sources/MCUI/Model/Timeline/TailFollower.swift`
   inspector or the sessions list moved, and on opening a long conversation.
 - `scrollToBottom` (a row at the tail, a pending message, a send, End, the pill, the
   cursor cleared, a side panel settled) goes to the newest row (`ConversationList.bottomTarget`:
-  the last pending message without an echo, else the last row) when the list is a viewport
+  the last pending message without an echo, else the last entry, a row or a `!` run) when the list is a viewport
   or more away, and to the edge otherwise (`firstMove`). Then up to `settlePasses` (3) more
   moves follow, `settleDelay` (32 ms) apart (`settlingMove`): to the row while still a
   viewport away, to the edge while short of it or after the content's height changed, and
@@ -1330,7 +1342,7 @@ The rules are `TailFollower`'s (`Sources/MCUI/Model/Timeline/TailFollower.swift`
   built, while its geometry says the list is at its bottom (BUG3): on opening a
   conversation whose rows differ wildly in height, and after the inspector's column hides.
   No geometry change shows it, so the list watches which rows are in view instead
-  (`onScrollTargetVisibilityChange` for row ids and pending-message ids, threshold
+  (`onScrollTargetVisibilityChange` for row ids, `!` run entry ids and pending-message ids, threshold
   `shownThreshold`, into `Seen.shownRows` and `Seen.shownPending`). `Seen.misses` finds the
   newest row (`bottomTarget`) out of view when the list's geometry is within the follow
   line and SwiftUI either reported nothing yet (an open) or reported other rows. An empty

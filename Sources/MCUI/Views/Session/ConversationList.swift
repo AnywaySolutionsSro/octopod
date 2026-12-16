@@ -3,7 +3,9 @@ import SwiftUI
 
 /// The conversation: a lazily built column of rows, anchored at the bottom, that follows
 /// new rows while the user is at the bottom and offers "↓ N new" while they read history.
-/// The rows are the store's tail window; "Show earlier" asks it to grow.
+/// The rows are the store's tail window; "Show earlier" asks it to grow. The session's `!`
+/// commands run on the Studio sit among the rows, each after the row that was newest when it
+/// was run (CMD2, `ConversationEntry.merge`); everything below about rows holds for them too.
 ///
 /// Built for text that streams (spec §8a.2, §8a.5):
 /// - Rows keep their ids, and each row view is compared before it is drawn again
@@ -63,6 +65,10 @@ struct ConversationList: View {
     var authors: [String: MessageAuthor] = [:]
     /// A rewind's question, drawn under the message it goes back to.
     var rewind: RewindBar?
+    /// The session's `!` commands, oldest first, and what their cards' buttons do; nil
+    /// actions leave the runs out.
+    var shellRuns: [ShellRunView] = []
+    var shellActions: ShellRunActions?
     let onShowEarlier: () -> Void
 
     @State private var position = ScrollPosition(idType: String.self, edge: .bottom)
@@ -167,13 +173,19 @@ struct ConversationList: View {
         SizingProbe(probe: probe) { list }
     }
 
+    /// The rows with the `!` runs among them: what the list draws, scrolls to and follows.
+    var entries: [ConversationEntry] {
+        ConversationEntry.merge(rows, shellActions == nil ? [] : shellRuns)
+    }
+
     private var list: some View {
-        ScrollView(.vertical) {
+        let entries = entries
+        return ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: Self.rowSpacing) {
                 if hasEarlier {
                     showEarlier
                 }
-                ForEach(rows, content: markedRow)
+                ForEach(entries, content: entry)
                 ForEach(Self.unechoed(pending, localIds: localIds)) { chip in
                     PendingInputBubble(chip: chip, agentName: agentName, actions: pendingActions)
                 }
@@ -181,7 +193,7 @@ struct ConversationList: View {
             .scrollTargetLayout()
             // Only rows arriving at the tail move; a reset or rows loaded above do not.
             .animation(
-                TailFollowLogic.rowAnimation(from: seen.ends, to: rows, reduceMotion: reduceMotion), value: rows.last?.id)
+                TailFollowLogic.rowAnimation(from: seen.ends, to: entries, reduceMotion: reduceMotion), value: entries.last?.id)
             // Room above for a hovered bubble's copy button, and beside for the cursor.
             .padding(.vertical, Metrics.sm)
             .padding(.horizontal, Self.gutter)
@@ -197,8 +209,8 @@ struct ConversationList: View {
         .onScrollTargetVisibilityChange(idType: String.self, threshold: Self.shownThreshold, rowsShown)
         .onScrollTargetVisibilityChange(idType: UUID.self, threshold: Self.shownThreshold, pendingShown)
         .onScrollGeometryChange(for: ListMetrics.self, of: ListMetrics.init, action: geometryChanged)
-        .onChange(of: TailFollowLogic.Ends(rows), initial: true, rowsChanged)
-        .onChange(of: TailFollowLogic.tailKey(rows), followTail)
+        .onChange(of: TailFollowLogic.Ends(entries), initial: true, rowsChanged)
+        .onChange(of: TailFollowLogic.tailKey(entries), followTail)
         .onChange(of: pending.map(\.id), followTail)
         .onChange(of: cursorId, cursorMoved)
         .onChange(of: follow.isFollowing, followingChanged)
@@ -215,7 +227,7 @@ struct ConversationList: View {
         }
     }
 
-    /// The newest row, or the message pending under it: where the bottom is.
+    /// The newest row (or `!` run), or the message pending under it: where the bottom is.
     enum BottomTarget: Equatable {
         case row(String)
         case pending(UUID)
@@ -229,11 +241,11 @@ struct ConversationList: View {
         }
     }
 
-    static func bottomTarget(rows: [TimelineRow], pending: [PendingChip], localIds: Set<String>) -> BottomTarget? {
+    static func bottomTarget(entries: [ConversationEntry], pending: [PendingChip], localIds: Set<String>) -> BottomTarget? {
         if let chip = unechoed(pending, localIds: localIds).last {
             return .pending(chip.id)
         }
-        return rows.last.map { .row($0.id) }
+        return entries.last.map { .row($0.id) }
     }
 
     /// Down to the newest row, for something that asks for it (a row at the tail, a send,
@@ -282,7 +294,7 @@ struct ConversationList: View {
     /// built lands where its estimate puts it; building the rows there corrects the
     /// estimate, and the next move lands nearer.
     private func moveToBottom(first: BottomMove? = nil) {
-        seen.bottomTarget = Self.bottomTarget(rows: rows, pending: pending, localIds: localIds)
+        seen.bottomTarget = Self.bottomTarget(entries: entries, pending: pending, localIds: localIds)
         Self.move(first ?? Self.firstMove(from: seen.metrics), seen: seen, position: $position)
         guard !seen.settling else { return }
         seen.settling = true
@@ -327,7 +339,7 @@ struct ConversationList: View {
     /// what is in view changes, and after each move to the bottom settles; never while a
     /// panel moves or the turn cursor holds a row.
     func checkShown() {
-        let target = Self.bottomTarget(rows: rows, pending: pending, localIds: localIds)
+        let target = Self.bottomTarget(entries: entries, pending: pending, localIds: localIds)
         guard seen.misses(target) else {
             seen.recoveries = Seen.recoveryBudget
             return
@@ -410,6 +422,20 @@ struct ConversationList: View {
     /// The chips with no echo (their conversation is not held, or the echo went).
     static func unechoed(_ pending: [PendingChip], localIds: Set<String>) -> [PendingChip] {
         pending.filter { !localIds.contains($0.input.itemId) }
+    }
+
+    /// One entry as drawn: a row, or a `!` run's card.
+    @ViewBuilder func entry(_ entry: ConversationEntry) -> some View {
+        switch entry {
+        case .row(let row):
+            markedRow(row)
+        case .shell(let run):
+            if let shellActions {
+                ShellRunRow(run: run, actions: shellActions)
+                    .equatable()
+                    .transition(Interaction.rowTransition(reduceMotion: reduceMotion))
+            }
+        }
     }
 
     /// The row, with the turn cursor's accent hairline on its leading edge.

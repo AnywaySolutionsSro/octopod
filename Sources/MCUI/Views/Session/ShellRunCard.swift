@@ -33,18 +33,19 @@ struct ShellRunActions {
     }
 }
 
-/// The session's `!` commands, oldest first, above the composer.
-struct ShellRunCards: View {
-    static let label = "Commands run on the Studio"
-    let runs: [ShellRunView]
+/// A `!` command in the conversation (CMD2): its card, drawn again only when the run changed,
+/// so a reply streaming below it never redraws it. The actions are the same for every run
+/// of a session, so they are not compared.
+struct ShellRunRow: View, Equatable {
+    let run: ShellRunView
     let actions: ShellRunActions
 
+    nonisolated static func == (lhs: ShellRunRow, rhs: ShellRunRow) -> Bool {
+        lhs.run == rhs.run
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.sm) {
-            ForEach(runs) { run in
-                ShellRunCard(run: run, actions: actions)
-            }
-        }
+        ShellRunCard(run: run, actions: actions)
     }
 }
 
