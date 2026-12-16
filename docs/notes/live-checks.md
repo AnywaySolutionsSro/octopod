@@ -182,6 +182,24 @@ In a session of the scratch repo, from the Studio and then from the MacBook. Run
 | 6.6 | `!npm login` (or any command that prompts) | The card | It ends at once with the terminal hint; nothing waits |
 | 6.7 | From the MacBook, `!echo` with about 1,000 characters, and a two-line command (`!echo a` Shift-Return `echo b`) | The Touch ID prompt | The prompt shows the command on one line, cut with "(N characters; the card shows it whole)", and the folder. Record what macOS itself cuts, if anything |
 
+## 7. Studio terminals (TERM1)
+
+From the Studio's window, then from the MacBook. Use the scratch repo's session for the session terminal.
+
+| # | Do | Look at | Pass, or what to record |
+|---|---|---|---|
+| 7.1 | ⇧⌘T on the MacBook | The Touch ID prompt, then the window | The prompt names the Studio's home folder; the shell shows your prompt there. `echo $TERM $SHELL; pwd` prints `xterm-256color`, your shell and home. Record anything your profile prints |
+| 7.2 | ⌥⌘T in the session | The window | It starts in the session's folder (its worktree when it has one). ⌥⌘T again brings the same window forward |
+| 7.3 | `env \| grep -c -E '^(ANTHROPIC\|OPENAI)'` | The terminal | `0`, unless your own profile sets them |
+| 7.4 | `vim`, `top`, then resize the window by dragging | The terminal | Full-screen programs draw right and redraw to the new size; arrows, Escape and Control-keys work; typing feels as quick as Terminal over the same link |
+| 7.5 | Select text, ⌘C, ⌘V into the terminal; paste a 50 KB file | The terminal | Copy and paste work; the large paste arrives whole |
+| 7.6 | `yes` (or `cat` a big file) on the MacBook's link, then Control-C | The terminal and the main window | Control-C stops it within about a second; approvals and the conversation still update meanwhile |
+| 7.7 | `sleep 300`, then ⌘W | The question, then `ps` on the Studio | "sleep is still running…" asks; **Close** ends the shell and `sleep` within 2 s; with only the prompt showing, ⌘W closes without asking |
+| 7.8 | `sleep 300` from the MacBook, then turn its Wi-Fi off | The window, `ps` on the Studio | The window says the connection dropped; the shell and `sleep` are gone on the Studio once the Studio sees the link closed (within about 30 s) |
+| 7.9 | Lock Octopod (⌃⌘L) with a terminal open | The terminal window | It shows **Octopod is locked**; after unlocking, the terminal and its output are back |
+| 7.10 | Quit Octopod on the Studio with a terminal open from the MacBook | The window, `ps` on the Studio | The window says Octopod on the Studio quit; no shell of the terminal is left |
+| 7.11 | `exit` | The window | **The shell exited.** stays until you close the window |
+
 ## Not live checks
 
 - Widen the F3 personal-data scan to `*.jsonl` and `*.json` when F3 merges (a code task).

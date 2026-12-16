@@ -141,7 +141,7 @@ extension AppModel {
         let own = sessionId.map { paletteIndex(for: $0).rows } ?? []
         return PaletteIndex(rows: own + SupervisorPaletteRows.rows(hostServesAssistant: hostServesAssistant, grantsLive: hasLiveGrants)
             + CommandPalette.placeRows(sessions: sessionRows, projects: projects, except: sessionId ?? "")
-            + (canLockApp ? [AppLockPaletteRow.row] : []))
+            + (canLockApp ? [AppLockPaletteRow.row] : []) + terminalPaletteRows(for: sessionId))
     }
 
     // MARK: Palette

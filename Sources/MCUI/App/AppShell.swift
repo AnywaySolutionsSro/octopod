@@ -251,6 +251,8 @@ public final class AppShell {
     /// The previous role's stop, which the next role waits for (it frees the sockets).
     @ObservationIgnored private var pendingStop: Task<Void, Never>?
     @ObservationIgnored private var terminationObserver: (any NSObjectProtocol)?
+    /// The Studio terminals' windows (TERM1).
+    @ObservationIgnored public private(set) var terminalWindows: StudioTerminalWindows?
     /// The Undo toast's ⌘Z (`UndoKeyMonitor`), removed when the app quits.
     @ObservationIgnored private(set) var undoKeyMonitor: Any?
     /// Set by a scene view that can open the main window.
@@ -325,6 +327,7 @@ public final class AppShell {
             fontFamilies: environment.fontFamilies
         )
         model.toolSteps = settings.toolSteps
+        terminalWindows = StudioTerminalWindows(terminals: model.terminals, lock: lock, settings: settings)
         settings.onToolStepsChange = { [model] in model.toolSteps = $0 }
         startDiagnostics()
         model.attention.use(store: store.preferences.attentionMarks)

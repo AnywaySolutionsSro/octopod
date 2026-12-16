@@ -19,7 +19,8 @@ extension HostEngine {
     /// server change (bound to its commands), a start whose prompt needs a proof as a laptop's
     /// message would (`TextPresence`, bound to the prompt, the agent and the mode), turning MCP
     /// servers off in Octopod or back on (bound to the names), asking Codex to trust a folder
-    /// (bound to the agent and the folder), attaching to a Studio terminal window (bound to the
+    /// (bound to the agent and the folder), opening a Studio terminal (bound to the terminal,
+    /// its place and its folder), attaching to a Studio terminal window (bound to the
     /// window), and saving, editing, confirming or deleting a note (bound to the note and its
     /// text). A doctor's
     /// hook test is checked in its handler (`hookTestRefusal`): its statement is the stored
@@ -133,6 +134,13 @@ extension HostEngine {
             // is refused after the check.
             let folder = try session(sessionId).map(shellDirectory(of:)) ?? directory
             return (.shell(sessionId: sessionId, directory: folder, command: command), proof)
+        case .openTerminal(let terminalId, let place, let directory, _, let proof):
+            // A login shell the user types into, as the user, on the Studio (TERM1): a laptop
+            // proves it for exactly this terminal, the place and the folder the host starts it
+            // in. A place the host cannot resolve binds the folder asked for; it is refused after
+            // the check.
+            let folder = (try? terminalFolder(place).get()) ?? directory
+            return (.studioTerminal(terminalId: terminalId, place: place, directory: folder), proof)
         case .actOnProposal(let id, _, let proof):
             // A saved or retired note (durable memory) and a saved plan (what a goal's grant
             // covers): a laptop proves it for the record's stored action (Z3 M3).

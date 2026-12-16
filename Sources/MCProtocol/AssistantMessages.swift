@@ -31,6 +31,8 @@ extension ClientMessage {
             .folderTrust
         case .readShellDirectory, .runShell, .stopShell, .discardShellOutput:
             .shellCommands
+        case .readTerminalDirectory, .openTerminal, .terminalInput, .resizeTerminal, .closeTerminal:
+            .studioTerminals
         default:
             nil
         }

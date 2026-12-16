@@ -456,6 +456,22 @@ public enum ClientMessage: Codable, Sendable, Hashable {
     case stopShell(sessionId: String, runId: UUID)
     /// × on a run's card: what run `runId` printed does not go to the agent.
     case discardShellOutput(sessionId: String, runId: UUID)
+
+    // Studio terminals (`HostFeature.studioTerminals`, TERM1). A client sends none to a host without it.
+    /// The folder a terminal of `place` would start in: answered with `terminalDirectory`.
+    case readTerminalDirectory(place: TerminalPlace)
+    /// Starts the user's login shell on the Studio in a PTY of `size`, in `directory` (the
+    /// folder `terminalDirectory` named for `place`). Answered through the client's outbox with
+    /// `terminalOpened`, then `terminalOutput`, `terminalBusy` and one `terminalEnded`. From a
+    /// laptop it needs a proof for exactly this terminal, place and folder
+    /// (`PresenceStatement.studioTerminal`).
+    case openTerminal(terminalId: UUID, place: TerminalPlace, directory: String, size: TerminalSize, proof: PresenceProof? = nil)
+    /// Bytes typed or pasted into terminal `terminalId`, at most `TerminalLimits.maxInputBytes`.
+    case terminalInput(terminalId: UUID, data: Data)
+    /// The terminal's view has a new size: the PTY gets it, and its foreground program SIGWINCH.
+    case resizeTerminal(terminalId: UUID, size: TerminalSize)
+    /// Ends the terminal's shell and every process on its PTY.
+    case closeTerminal(terminalId: UUID)
 }
 
 public enum ServerMessage: Codable, Sendable, Hashable {
@@ -647,6 +663,16 @@ public enum ServerMessage: Codable, Sendable, Hashable {
     case shellDirectory(sessionId: String, directory: String)
     /// A shell run's state and its new output (`runShell`), to the client that asked.
     case shellRun(ShellRunUpdate)
+    /// The answer to `readTerminalDirectory` (`HostFeature.studioTerminals`).
+    case terminalDirectory(place: TerminalPlace, directory: String)
+    /// Terminal `terminalId` runs its shell in `directory`, to the client that opened it.
+    case terminalOpened(terminalId: UUID, directory: String)
+    /// Bytes the terminal's PTY wrote, at most `TerminalLimits.outputChunkBytes`.
+    case terminalOutput(terminalId: UUID, data: Data)
+    /// The terminal's foreground program changed: its name, or nil while only the shell runs.
+    case terminalBusy(terminalId: UUID, program: String?)
+    /// The terminal ended and its processes were ended; nothing more comes for it.
+    case terminalEnded(terminalId: UUID, end: TerminalEnd)
 }
 
 /// One "Don't suggest this again": a subject of `kind`, or (nil) the whole kind.

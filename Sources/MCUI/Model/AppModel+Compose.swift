@@ -241,6 +241,7 @@ extension AppModel {
     /// confirms messages is learnt anew.
     func linkReset() {
         dropModeChanges()
+        terminals.linkLost()
         hostConfirmsInputs = false
         let next = sentInputs.withoutTakeBacks()
         if next != sentInputs {

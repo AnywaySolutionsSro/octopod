@@ -181,6 +181,7 @@ extension HostEngine {
 
     func remove(_ session: SessionInfo) async throws(StoreFailure) {
         endShellRuns(of: session.id)
+        endTerminals(of: session.id)
         forgetDrive(of: session.id)
         forgetLifecycle(of: session.id)
         do {

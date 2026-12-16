@@ -21,6 +21,9 @@ public struct PaletteRow: Equatable, Identifiable, Sendable {
         case startStep(UUID)
         /// ⌘K only: locks the app now, as ⌃⌘L does (`AppModel.lockApp`).
         case lockApp
+        /// ⌘K only: opens a terminal on the Studio, in the session's folder or the home folder
+        /// (TERM1, `AppModel.openStudioTerminal`).
+        case studioTerminal(TerminalPlace)
     }
 
     public enum RewindKind: Equatable, Sendable {

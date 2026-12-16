@@ -197,7 +197,7 @@ For each line:
 - `ping` is answered at once through `ClientWriter.answerPing`, which also takes the
   acknowledgement.
 - `hello`, `relayHello`, `watchHealth` and `unwatchHealth` are handled in the loop.
-- Every other request goes to `RequestLanes`: four serial queues, each bounded by 256
+- Every other request goes to `RequestLanes`: five serial queues, each bounded by 256
   requests and 4 MiB of queued lines (`ControlServer.Limits`), chosen by
   `ClientMessage.requestLane`.
   - `slow` takes the requests that can take long or answer with a large chunk (git, review,
@@ -205,6 +205,9 @@ For each line:
     `ClientMessage.isSlowRequest`).
   - `decisions` takes `decide` and `answerQuestion`.
   - `watches` takes `watchTimeline` and `unwatchTimeline`.
+  - `terminals` takes a Studio terminal's requests (`readTerminalDirectory`, `openTerminal`,
+    `terminalInput`, `resizeTerminal`, `closeTerminal`): typing never waits behind a send that
+    starts a cold agent, and a terminal's open, input and close keep their order.
   - `interactive` takes the rest, among them `sendText`, `startSession`, `resumeSession` and
     `restartSession`, which may wait for a cold agent to start.
 

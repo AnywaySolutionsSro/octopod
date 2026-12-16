@@ -72,6 +72,7 @@ extension AppModel {
         if folderTrustFailed(subject, error.message) { return }
         // A refused `!` command: its card says why; no toast as well.
         if shellRequestFailed(subject, error.message) { return }
+        if terminals.failed(subject, error.message) { return }
         if subject.answers(RequestName.setMcpServersOff) {
             // The switches show the host's set again; an open sheet says why, else a toast.
             mcpOff.refused()

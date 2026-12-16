@@ -458,6 +458,10 @@ public final class AppModel {
     @ObservationIgnored public private(set) lazy var signIn = SignInModel(ports: ports, opener: ports.opener)
     /// Pages the sessions' agents asked to open, offered with Open on this Mac (OPEN1).
     @ObservationIgnored public private(set) lazy var openPages = OpenPagesModel(opener: ports.opener)
+    /// Terminals on the Studio, each in a window of its own (TERM1, `AppModel+Terminals`).
+    @ObservationIgnored public private(set) lazy var terminals = StudioTerminals(send: { [weak self] in self?.onSend($0) }) {
+        [weak self] statement, reason, declined, body in self?.prove(statement, reason: reason, declined: declined, body)
+    }
     /// The composer's attachments and their uploads (`AppModel+Attachments`).
     @ObservationIgnored public internal(set) lazy var attachments = ComposerAttachmentsModel { [weak self] in self?.onSend($0) }
     /// Where the New session panel's choices are remembered; nil remembers nothing.
@@ -652,6 +656,8 @@ public final class AppModel {
             applyShellDirectory(sessionId, directory: directory)
         case .shellRun(let update):
             applyShellRun(update)
+        case .terminalDirectory, .terminalOpened, .terminalOutput, .terminalBusy, .terminalEnded:
+            terminals.apply(message)
         }
     }
 
