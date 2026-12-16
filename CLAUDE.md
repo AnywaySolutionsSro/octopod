@@ -43,3 +43,14 @@ The repository keeps two sets of Markdown documentation. They must always descri
   - When the app runs an agent's CLI for the user (a session, a sign-in, a usage Refresh), the CLI may update its own state files, as it does when run by hand. That is the agent's own behaviour, not Octopod editing its configs.
   - Development, tests and agents never touch any of these files and never run the real `claude` or `codex`, not even with `--help`. Learn CLI shapes from fixtures and docs; anything that needs a live run goes to `docs/notes/live-checks.md` for the owner.
 - **Commits:** local only. Commits are `<type>: <description>`. Nothing is pushed without the owner's go-ahead.
+
+## Branch names
+
+Every branch for a ticket carries the ticket's number: the card's `#N` on the Octopod Trello board.
+
+- **Shape:** `<type>/<number>-<short-name>`, lowercase words joined by hyphens.
+  - Example: `feature/14-example-branch-name`.
+  - Types: `feature`, `fix`, `docs`, `chore`.
+  - Work that covers several cards names each of them: `feature/4-5-studio-terminal`.
+- **Worktrees:** an agent's worktree is named after its branch.
+- **Release branches keep their own names.** These are `features/<MAJOR.MINOR>` (for example `features/1.02`), `hotfix/*`, `bug/*` and `major/*`. Merging one of them into `main` picks the next version (see [docs/RELEASING.md](docs/RELEASING.md#versions)). Ticket branches merge into a release branch, never straight into `main`.
