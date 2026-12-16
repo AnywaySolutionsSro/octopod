@@ -20,6 +20,8 @@ public final class ClientOutbox: Sendable {
     private let connection = Mutex(ConnectionPresence.local)
     /// Lines waiting in the writer's push lane, as the writer last reported.
     private let pushBacklog = Atomic<Int>(0)
+    /// Messages sent here that the writer has not taken yet (`noteTaken`).
+    private let waiting = Atomic<Int>(0)
 
     /// Who is on the other end: local until `mc-relay` announced a laptop (`ControlServer`).
     public var presence: ConnectionPresence { connection.withLock { $0 } }
@@ -54,7 +56,9 @@ public final class ClientOutbox: Sendable {
     /// False once the client is gone or too far behind: the sender then forgets it.
     @discardableResult
     public func send(_ message: ServerMessage) -> Bool {
+        waiting.add(1, ordering: .relaxed)
         if case .enqueued = continuation.yield(message) { return true }
+        waiting.subtract(1, ordering: .relaxed)
         continuation.finish()
         return false
     }
@@ -62,6 +66,15 @@ public final class ClientOutbox: Sendable {
     public func finish() {
         continuation.finish()
     }
+
+    /// The writer took a message sent here (`ControlServer.forward`).
+    func noteTaken() {
+        waiting.subtract(1, ordering: .relaxed)
+    }
+
+    /// Messages sent here and not yet in the writer's push lane: with `backlog`, everything of
+    /// this client's still on its way (`HostEngine+Terminals` paces a terminal's output by it).
+    public var unsent: Int { max(waiting.load(ordering: .relaxed), 0) }
 
     /// The writer says how many lines wait in its push lane (`ClientWriter`).
     func notePushBacklog(_ lines: Int) {

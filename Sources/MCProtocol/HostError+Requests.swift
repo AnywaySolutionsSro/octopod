@@ -29,7 +29,8 @@ extension ClientMessage {
              .runCommand(let id, _, _, _), .setSessionMode(let id, _, _), .searchFiles(let id, _, _),
              .openInTerminal(let id, _, _), .returnFromTerminal(let id, _), .cancelInput(let id, _),
              .gitStatus(.session(let id)), .previewGitAction(.session(let id), _), .readShellDirectory(let id),
-             .runShell(let id, _, _, _, _), .stopShell(let id, _), .discardShellOutput(let id, _):
+             .runShell(let id, _, _, _, _), .stopShell(let id, _), .discardShellOutput(let id, _),
+             .readTerminalDirectory(.session(let id)), .openTerminal(_, .session(let id), _, _, _):
             id
         default:
             nil
@@ -69,6 +70,8 @@ extension ClientMessage {
              .reviseBrief(let id, _, _), .confirmMcpChange(let id, _), .discardMcpChange(let id):
             id.uuidString
         case .runShell(_, let id, _, _, _), .stopShell(_, let id), .discardShellOutput(_, let id):
+            id.uuidString
+        case .openTerminal(let id, _, _, _, _), .terminalInput(let id, _, _), .resizeTerminal(let id, _), .closeTerminal(let id):
             id.uuidString
         case .orderGoals(let ids):
             ids.first?.uuidString
@@ -139,4 +142,9 @@ public enum RequestName {
     public static let readShellDirectory = "readShellDirectory"
     public static let runShell = "runShell"
     public static let stopShell = "stopShell"
+    public static let readTerminalDirectory = "readTerminalDirectory"
+    public static let openTerminal = "openTerminal"
+    public static let terminalInput = "terminalInput"
+    public static let resizeTerminal = "resizeTerminal"
+    public static let closeTerminal = "closeTerminal"
 }

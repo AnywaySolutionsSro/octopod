@@ -199,6 +199,26 @@ In Settings › Agents set **Parallel work** to 2, then start each session in th
 | 7.5 | Resume (Resume list) a Claude conversation that started with no limit, choosing **Parallel** 3 under Options | The answer to the question of 7.1 | Record whether the old prompt (no limit text) is kept until `/compact`, as Claude's docs say; the environment cap is 3 |
 | 7.6 | Connect the MacBook to a Studio running an older build | New session › Options, the project header | No **Parallel** row and no **Parallel ·** menu; sessions start as before |
 
+## 8. Studio terminals (TERM1)
+
+From the Studio's window, then from the MacBook. Use the scratch repo's session for the session terminal.
+
+| # | Do | Look at | Pass, or what to record |
+|---|---|---|---|
+| 8.1 | ⇧⌘T on the MacBook | The Touch ID prompt, then the window | The prompt names the Studio's home folder; the shell shows your prompt there. `echo $TERM $SHELL; pwd` prints `xterm-256color`, your shell and home. Record anything your profile prints |
+| 8.2 | ⌥⌘T in the session | The window | It starts in the session's folder (its worktree when it has one). ⌥⌘T again brings the same window forward |
+| 8.3 | `env \| grep -c -E '^(ANTHROPIC\|OPENAI)'` | The terminal | `0`, unless your own profile sets them |
+| 8.4 | `vim`, `top`, then resize the window by dragging | The terminal | Full-screen programs draw right and redraw to the new size; arrows, Escape and Control-keys work; typing feels as quick as Terminal over the same link |
+| 8.5 | Select text, ⌘C, ⌘V into the terminal; paste a 50 KB file | The terminal | Copy and paste work; the large paste arrives whole |
+| 8.6 | `yes` (or `cat` a big file) on the MacBook's link, then Control-C | The terminal and the main window | Control-C stops it within about a second; approvals and the conversation still update meanwhile |
+| 8.7 | `sleep 300`, then ⌘W | The question, then `ps` on the Studio | "sleep is still running…" asks; **Close** ends the shell and `sleep` within 2 s; with only the prompt showing, ⌘W closes without asking |
+| 8.8 | `sleep 300` from the MacBook, then turn its Wi-Fi off | The window, `ps` on the Studio | The window says the connection dropped; the shell and `sleep` are gone on the Studio once the Studio sees the link closed (within about 30 s) |
+| 8.9 | Lock Octopod (⌃⌘L) with a terminal open, then type, ⌘A and ⌘C in its window | The terminal window, then `history` after unlocking | It shows **Octopod is locked** and its title is just **Studio Terminal**; nothing typed while locked reached the shell and nothing was copied; after unlocking, the terminal and its output are back |
+| 8.10 | Quit Octopod on the Studio with a terminal open from the MacBook | The window, `ps` on the Studio | The window says Octopod on the Studio quit; no shell of the terminal is left |
+| 8.11 | `exit` | The window | **The shell exited.** stays until you close the window |
+| 8.12 | `printf '\e]8;;file:///etc/passwd\e\\click\e]8;;\e\\\n'`, then click and ⌘-click `click` and a printed `https://` address | The laptop | Nothing opens on the laptop |
+| 8.13 | `cat` (reading), then paste 1 MB of text; then `sleep 30` and paste 1 MB | The terminal | The first paste arrives whole; for the second the window says part was not sent, nothing after the cut runs, and the next typing works |
+
 ## Not live checks
 
 - Widen the F3 personal-data scan to `*.jsonl` and `*.json` when F3 merges (a code task).

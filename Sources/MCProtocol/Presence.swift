@@ -157,6 +157,10 @@ public enum PresenceStatement: Equatable, Sendable {
     /// typed after `!`, run as the user on the Studio. A proof for one command, folder or
     /// session never fits another.
     case shell(sessionId: String, directory: String, commandHash: String)
+    /// Opening Studio terminal `terminalId` (`ClientMessage.openTerminal`, TERM1) at `place`, in
+    /// `directory` as the host resolves it: a login shell the user types into, as the user, on
+    /// the Studio. A proof for one terminal, place or folder never opens another.
+    case studioTerminal(terminalId: UUID, place: TerminalPlace, directory: String)
 
     static let version = "mc-presence-1"
 
@@ -253,6 +257,8 @@ public enum PresenceStatement: Equatable, Sendable {
             ["start-prompt", mode?.rawValue ?? "default", agent.rawValue, Self.hash(projectPath), promptHash, runHash]
         case .shell(let sessionId, let directory, let commandHash):
             ["shell", Self.hash(sessionId), Self.hash(directory), commandHash]
+        case .studioTerminal(let terminalId, let place, let directory):
+            ["studio-terminal", terminalId.uuidString.lowercased(), place.kind, Self.hash(place.sessionId ?? ""), Self.hash(directory)]
         }
         return Data(([Self.version] + fields + [seconds]).joined(separator: "|").utf8)
     }

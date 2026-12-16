@@ -27,7 +27,7 @@ See [Connecting the laptop](connecting-the-laptop.md) and [Touch ID before appro
 
 ## Terminal
 
-The typeface of the live terminal view: **Font** (the fixed-width fonts installed on this Mac; Monaco unless you pick another) and **Size** (9 to 24 points), with a **Preview**. A font that isn't installed falls back to SF Mono.
+The typeface of the live terminal view and of [terminals on the Studio](studio-terminal.md): **Font** (the fixed-width fonts installed on this Mac; Monaco unless you pick another) and **Size** (9 to 24 points), with a **Preview**. A font that isn't installed falls back to SF Mono.
 
 ## Notifications
 
