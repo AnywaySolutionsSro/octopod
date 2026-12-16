@@ -31,6 +31,7 @@ extension HostEngine {
     static let terminalUnknown = "That terminal is not open."
     static let terminalInputTooLong = "Not sent: too much input at once."
     static let terminalNotReading = "Not sent: the terminal is not reading its input."
+    static let terminalInputHalted = "Not sent: input after a piece that was not sent is dropped."
 
     func readTerminalDirectory(_ place: TerminalPlace) -> [ServerMessage] {
         switch terminalFolder(place) {
@@ -42,6 +43,9 @@ extension HostEngine {
     func openTerminal(_ request: TerminalRequest, client: ClientOutbox?) async -> [ServerMessage] {
         guard let client, client.features.contains(.studioTerminals) else { return [.error(Self.terminalOldClient)] }
         guard request.size.isValid else { return [.error(Self.terminalBadSize)] }
+        // The only wait comes first: from here on nothing is awaited until the terminal is in the
+        // table, so the session and the counts checked below are the ones it opens with.
+        let environment = await terminalEnvironment(request.place)
         let folder: String
         switch terminalFolder(request.place) {
         case .failure(let refusal): return [refusal.message]
@@ -53,8 +57,7 @@ extension HostEngine {
         guard FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder), isFolder.boolValue else {
             return [.error(Self.terminalNoFolder)]
         }
-        let call = await terminalCall(request, folder: folder)
-        // Counted after the wait above, with nothing awaited until the terminal is in the table.
+        let call = terminalCall(request, folder: folder, environment: environment)
         let mine = terminals.open.values.filter { $0.clientId == client.id }.count
         guard terminals.open.count < TerminalLimits.maxOnHost, mine < TerminalLimits.maxPerClient,
               terminals.open[request.terminalId] == nil
@@ -70,15 +73,28 @@ extension HostEngine {
         log("host: opened terminal \(request.terminalId.uuidString.lowercased()) (\(request.place.kind))")
         // Through the outbox, ahead of the first output: the client hears of it in order.
         client.send(.terminalOpened(terminalId: request.terminalId, directory: folder))
-        Task { await carryOut(request.terminalId, process, client) }
+        terminals.running[request.terminalId] = Task { await carryOut(request.terminalId, process, client) }
         return []
     }
 
-    func terminalInput(_ terminalId: UUID, data: Data, client: ClientOutbox?) -> [ServerMessage] {
+    /// Input in order, never with a hole: once a piece is refused (too long, not taken, or not
+    /// queued at all, `haltTerminalInput`), every later piece is refused too until the client
+    /// says it saw the refusal (`resume`). A paste is cut short, never delivered with a gap.
+    func terminalInput(_ terminalId: UUID, data: Data, resume: Bool, client: ClientOutbox?) -> [ServerMessage] {
         guard let open = owned(terminalId, by: client) else { return [.error(Self.terminalUnknown)] }
+        guard resume || !open.inputHalted else { return [.error(Self.terminalInputHalted)] }
+        terminals.open[terminalId]?.inputHalted = true
         guard data.count <= TerminalLimits.maxInputBytes else { return [.error(Self.terminalInputTooLong)] }
         guard open.process.write(data) else { return [.error(Self.terminalNotReading)] }
+        terminals.open[terminalId]?.inputHalted = false
         return []
+    }
+
+    /// A piece of input for `terminalId` was refused before it reached the engine (its lane was
+    /// full): what follows it is refused until the client resumes.
+    public func haltTerminalInput(_ terminalId: UUID, client: UUID) {
+        guard terminals.open[terminalId]?.clientId == client else { return }
+        terminals.open[terminalId]?.inputHalted = true
     }
 
     func resizeTerminal(_ terminalId: UUID, size: TerminalSize, client: ClientOutbox?) -> [ServerMessage] {
@@ -139,12 +155,16 @@ extension HostEngine {
         }
     }
 
-    private func terminalCall(_ request: TerminalRequest, folder: String) async -> TerminalCall {
+    private func terminalEnvironment(_ place: TerminalPlace) async -> [String: String] {
         var environment = AgentEnvironment.scrubbed(agentEnvironment(), path: await cleanedSessionPath())
-        if let sessionId = request.place.sessionId { environment = withOpener(environment, for: sessionId) }
+        if let sessionId = place.sessionId { environment = withOpener(environment, for: sessionId) }
         for (name, value) in Self.terminalVariables { environment[name] = value }
         if environment["LANG"] == nil { environment["LANG"] = Self.defaultLanguage }
-        return TerminalCall(
+        return environment
+    }
+
+    private func terminalCall(_ request: TerminalRequest, folder: String, environment: [String: String]) -> TerminalCall {
+        TerminalCall(
             executable: URL(fileURLWithPath: terminals.program ?? LoginShellPath.userShell()), args: ["-l"],
             environment: environment, cwd: URL(fileURLWithPath: folder), size: request.size)
     }
@@ -159,7 +179,8 @@ extension HostEngine {
             canSend: {
                 // A terminal ends with the connection that opened it: nobody could see or close it.
                 if client.isClosed { process.terminate() }
-                return !client.isClosed && client.backlog < TerminalLimits.outputBacklog
+                // Lines in the push lane and lines still on their way to it.
+                return !client.isClosed && client.backlog + client.unsent < TerminalLimits.outputBacklog
             },
             output: { client.send(.terminalOutput(terminalId: terminalId, data: $0)) },
             foreground: { client.send(.terminalBusy(terminalId: terminalId, program: $0)) })
@@ -167,7 +188,27 @@ extension HostEngine {
         let end = terminals.open.removeValue(forKey: terminalId)?.end
             ?? status.map(TerminalEnd.exited) ?? .failed(Self.terminalNotCollected)
         client.send(.terminalEnded(terminalId: terminalId, end: end))
+        terminals.running[terminalId] = nil
         log("host: terminal \(terminalId.uuidString.lowercased()) ended: \(end.reason.rawValue)")
+    }
+
+    /// Waits until every terminal has ended (its processes killed after their grace), or
+    /// `limit` passed. For the quit, after `endAllTerminals`.
+    func awaitTerminalsEnded(within limit: Duration = .milliseconds(TerminalLimits.killGraceMilliseconds + 1_000)) async {
+        let running = Array(terminals.running.values)
+        // Not a task group: it would wait for a terminal that outlives the limit.
+        let (ended, signal) = AsyncStream<Void>.makeStream()
+        let all = Task {
+            for task in running { await task.value }
+            signal.yield()
+        }
+        let timer = Task {
+            try? await Task.sleep(for: limit)
+            signal.yield()
+        }
+        for await _ in ended { break }
+        all.cancel()
+        timer.cancel()
     }
 }
 
@@ -185,6 +226,8 @@ struct OpenTerminal {
     let place: TerminalPlace
     let process: any TerminalProcess
     var end: TerminalEnd?
+    /// A piece of input was refused: later pieces are refused until the client resumes.
+    var inputHalted = false
 }
 
 /// The engine's terminals (`HostEngine+Terminals`).
@@ -194,4 +237,6 @@ struct TerminalState {
     /// The shell; nil is the user's login shell (`LoginShellPath.userShell`).
     var program: String?
     var open: [UUID: OpenTerminal] = [:]
+    /// Each open terminal's task, until it has ended and said so.
+    var running: [UUID: Task<Void, Never>] = [:]
 }

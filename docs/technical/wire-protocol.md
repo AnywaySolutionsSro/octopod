@@ -599,7 +599,8 @@ The protocol target also holds the checks both sides share:
    (the foreground program's name, nil for the shell), then one `terminalEnded(terminalId:end:)`.
    `TerminalEnd` has a `reason` (`exited` with `status`, `closed`, `sessionEnded`,
    `hostStopping`, `failed` with `message`); a reason a client does not know reads as `unknown`.
-4. `terminalInput(terminalId:data:)` (at most 16 KiB), `resizeTerminal(terminalId:size:)` and
+4. `terminalInput(terminalId:data:resume:)` (at most 16 KiB; after one piece is refused the host
+   refuses every later one until a piece carries `resume: true`, so input never has a hole), `resizeTerminal(terminalId:size:)` and
    `closeTerminal(terminalId:)`, only from the connection that opened it.
 
 `data` is JSON's `Data` coding: base64. `TerminalSize` is 2…1000 columns and 1…500 rows. A

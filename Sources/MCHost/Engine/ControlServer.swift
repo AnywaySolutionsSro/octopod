@@ -81,7 +81,7 @@ public final class ControlServer: Sendable {
             // A failed write, or the end: the client reconnects and starts from a snapshot.
             await connection.close()
         }
-        let pushing = Task { await forward(outbox.messages, to: writer) }
+        let pushing = Task { await forward(outbox.messages, to: writer, taken: outbox.noteTaken) }
         let laneLimits = RequestLane.Limits(requests: limits.requestsPerLane, bytes: limits.requestBytesPerLane)
         let lanes = RequestLanes(limits: laneLimits) { message, isInteractive in
             if let ports, await ports.intercept(message, client: outbox.id, writer: writer) { return }
@@ -195,7 +195,11 @@ public final class ControlServer: Sendable {
                 } else if await lanes.submit(message, bytes: bytes) == .full {
                     // Never wait here: this loop is the only way the client's
                     // acknowledgements arrive, and the lane's replies may need them to leave.
-                    // The request is refused; the client and its link are fine.
+                    // The request is refused; the client and its link are fine. A terminal's
+                    // input after a refused piece is refused too, so a paste never has a hole.
+                    if case .terminalInput(let terminalId, _, _) = message {
+                        await engine.haltTerminalInput(terminalId, client: outbox.id)
+                    }
                     await writer.offer(ServerMessage.error(ControlServer.tooManyRequests).answering(message), lane: .interactive)
                 }
             }
@@ -221,9 +225,14 @@ public final class ControlServer: Sendable {
     /// stream is drained as it fills, and a client whose lane overflows is cut off at once
     /// (`ClientWriter.push`), so it reconnects and starts again from a snapshot. The
     /// connection also ends when the stream does.
-    private static func forward(_ stream: AsyncStream<ServerMessage>, to writer: ClientWriter) async {
+    private static func forward(
+        _ stream: AsyncStream<ServerMessage>, to writer: ClientWriter, taken: @Sendable () -> Void = {}
+    ) async {
         var messages = stream.makeAsyncIterator()
-        while let message = await messages.next(), await writer.push(message, lane: message.pushLane(.push)) {}
+        while let message = await messages.next() {
+            taken()
+            guard await writer.push(message, lane: message.pushLane(.push)) else { break }
+        }
         await writer.close()
     }
 

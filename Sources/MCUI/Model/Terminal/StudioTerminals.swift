@@ -37,6 +37,9 @@ public final class StudioTerminals {
         public internal(set) var phase: Phase = .locating
         /// The foreground program other than the shell, if one runs.
         public internal(set) var program: String?
+        /// The host refused a piece of input: what was typed or pasted after it was not sent
+        /// either. Shown until the next input.
+        public internal(set) var notice: String?
     }
 
     /// The open terminals, oldest first.
@@ -49,6 +52,11 @@ public final class StudioTerminals {
     /// Each terminal's size as its view laid it out, and as last sent.
     @ObservationIgnored private var sizes: [UUID: TerminalSize] = [:]
     @ObservationIgnored private var sentSizes: [UUID: TerminalSize] = [:]
+    /// Terminals whose input the host refused: the next input says it resumes.
+    @ObservationIgnored private var halted: Set<UUID> = []
+    /// The app lock is on: nothing is typed into or resized in any terminal
+    /// (`StudioTerminalWindows` sets it from the lock).
+    @ObservationIgnored public var isLocked: () -> Bool = { false }
     /// Shows terminal `id`'s window, making it if needed (`StudioTerminalWindows`).
     @ObservationIgnored public var present: (UUID) -> Void = { _ in }
     @ObservationIgnored let send: (ClientMessage) -> Void
@@ -68,6 +76,7 @@ public final class StudioTerminals {
     nonisolated static let sessionEndedText = "The session ended, and its terminal with it."
     nonisolated static let hostStoppingText = "Octopod on the Studio quit, and the shell with it."
     nonisolated static let otherEndText = "The shell ended."
+    nonisolated static let inputCutText = "Part of what you typed or pasted was not sent, nor anything after it. Type or paste it again."
 
     public init(send: @escaping (ClientMessage) -> Void, prove: @escaping Proving) {
         self.send = send
@@ -148,8 +157,13 @@ public final class StudioTerminals {
         guard subject.answers(RequestName.openTerminal, RequestName.terminalInput, RequestName.resizeTerminal),
               let id = subject.itemId.flatMap(UUID.init(uuidString:)), terminal(id)?.phase.isLive == true
         else { return false }
-        // Input or a size the host did not take leaves the terminal as it is; a refused open ends it.
+        // A refused open ends it. Refused input: the host refuses everything after it too, until
+        // the next input resumes; the window says so. A refused size leaves it as it is.
         if subject.answers(RequestName.openTerminal) { finish(id, reason) }
+        if subject.answers(RequestName.terminalInput) {
+            halted.insert(id)
+            update(id) { $0.notice = Self.inputCutText }
+        }
         return true
     }
 
@@ -170,19 +184,23 @@ public final class StudioTerminals {
     }
 
     /// Bytes typed or pasted: sent in pieces the host takes, only while the shell runs.
+    /// Nothing while the app is locked. The first piece after a refusal resumes the host's input.
     public func input(_ id: UUID, _ bytes: Data) {
-        guard terminal(id)?.phase == .running else { return }
+        guard !isLocked(), terminal(id)?.phase == .running else { return }
+        var resume = halted.remove(id) != nil
+        update(id) { $0.notice = nil }
         var offset = bytes.startIndex
         while offset < bytes.endIndex {
             let end = bytes.index(offset, offsetBy: TerminalLimits.maxInputBytes, limitedBy: bytes.endIndex) ?? bytes.endIndex
-            send(.terminalInput(terminalId: id, data: Data(bytes[offset..<end])))
+            send(.terminalInput(terminalId: id, data: Data(bytes[offset..<end]), resume: resume ? true : nil))
+            resume = false
             offset = end
         }
     }
 
     /// The view laid out at `size`: the host hears of it once the shell runs, and of each change.
     public func resized(_ id: UUID, to size: TerminalSize) {
-        guard size.isValid else { return }
+        guard !isLocked(), size.isValid else { return }
         sizes[id] = size
         sendSize(id)
     }
@@ -196,6 +214,7 @@ public final class StudioTerminals {
         held[id] = nil
         sizes[id] = nil
         sentSizes[id] = nil
+        halted.remove(id)
     }
 
     // MARK: Steps

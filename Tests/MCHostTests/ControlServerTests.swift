@@ -289,6 +289,20 @@ private func limits(_ change: (inout ControlServer.Limits) -> Void) -> ControlSe
         }
     }
 
+    /// TERM1 security review M2: a terminal's input that finds its lane full is refused, and the
+    /// engine hears of it (`haltTerminalInput`), so nothing after it is written.
+    @Test func terminalInputThatFindsItsLaneFullIsRefused() async throws {
+        try await withServers(limits: limits { $0.requestsPerLane = 1 }) { h in
+            let client = try await connectControl(h)
+            let id = UUID()
+            for _ in 1...200 {
+                try await send(ClientMessage.terminalInput(terminalId: id, data: Data("x".utf8)), on: client)
+            }
+            _ = try await readUntil(client) { $0 == .error(ControlServer.tooManyRequests) }
+            await client.close()
+        }
+    }
+
     /// Audit finding 10: a laptop that slept without closing left its connection on the
     /// host for good. A laptop that pings and then goes silent is dropped.
     @Test func aLaptopThatPingsAndGoesSilentIsDropped() async throws {

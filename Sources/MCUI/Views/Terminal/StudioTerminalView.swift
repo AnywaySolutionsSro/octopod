@@ -5,12 +5,15 @@ import SwiftUI
 
 /// TERM1: one Studio terminal's window content. SwiftTerm draws the shell that runs on the
 /// Studio (`StudioTerminals`); while it is not running, a line over it says why. While the app
-/// is locked, nothing of it shows.
+/// is locked the terminal view is not in the window at all (so it has no keyboard, selection or
+/// menu commands), only the lock cover is; the view waits in `cache`.
 struct StudioTerminalView: View {
     let terminals: StudioTerminals
     let id: UUID
     /// The app lock is on: the terminal is covered.
     var isLocked: Bool = false
+    /// Where the terminal view is kept while it is out of the window.
+    var cache = RemoteTerminalCache()
     @Environment(\.terminalSurface) private var surface
     @Environment(\.terminalFont) private var font
     @Environment(\.colorScheme) private var colorScheme
@@ -23,13 +26,25 @@ struct StudioTerminalView: View {
     var body: some View {
         let theme = TerminalTheme.forScheme(colorScheme)
         ZStack(alignment: .bottom) {
-            switch surface {
-            case .live:
-                RemoteTerminalHost(terminals: terminals, id: id, theme: theme, font: font)
-            case .preview:
-                Color(nsColor: theme.background)
+            if isLocked {
+                EmptyStateView(symbol: "lock.fill", title: Self.lockedTitle, message: Self.lockedMessage)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(nsColor: .windowBackgroundColor))
+            } else {
+                unlocked(theme)
             }
-            if let status = Self.status(of: terminals.terminal(id)) {
+        }
+        .frame(minWidth: 320, minHeight: 180)
+    }
+
+    @ViewBuilder private func unlocked(_ theme: TerminalTheme) -> some View {
+        switch surface {
+        case .live:
+            RemoteTerminalHost(terminals: terminals, id: id, theme: theme, font: font, cache: cache)
+        case .preview:
+            Color(nsColor: theme.background)
+        }
+        if let status = Self.status(of: terminals.terminal(id)) {
                 Text(verbatim: status)
                     .font(Typography.secondary)
                     .foregroundStyle(Palette.textSecondary)
@@ -38,14 +53,7 @@ struct StudioTerminalView: View {
                     .background(.regularMaterial, in: Capsule())
                     .padding(Metrics.md)
                     .accessibilityAddTraits(.updatesFrequently)
-            }
-            if isLocked {
-                EmptyStateView(symbol: "lock.fill", title: Self.lockedTitle, message: Self.lockedMessage)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(nsColor: .windowBackgroundColor))
-            }
         }
-        .frame(minWidth: 320, minHeight: 180)
     }
 
     /// The line over the terminal, or nil while the shell runs.
@@ -53,7 +61,7 @@ struct StudioTerminalView: View {
         switch terminal?.phase {
         case .locating?: locatingText
         case .opening?: openingText
-        case .running?: nil
+        case .running?: terminal?.notice
         case .ended(let text)?: text
         case nil: StudioTerminals.closedText
         }
@@ -82,9 +90,10 @@ final class RemoteTerminalView: TerminalView {
     }
 }
 
-/// What the terminal view tells the model: what was typed and its size in cells. The rest of
-/// SwiftTerm's delegate is left at its defaults; a program on the Studio cannot write this
-/// Mac's clipboard (`clipboardCopy` does nothing).
+/// What the terminal view tells the model: what was typed and its size in cells. A program on
+/// the Studio cannot write this Mac's clipboard (`clipboardCopy` keeps its default, nothing) and
+/// opens nothing here: links are not tracked (`linkReporting = .none`), and a request to open
+/// one does nothing.
 @MainActor
 final class RemoteTerminalBridge: TerminalViewDelegate {
     let terminals: StudioTerminals
@@ -107,6 +116,27 @@ final class RemoteTerminalBridge: TerminalViewDelegate {
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
     func scrolled(source: TerminalView, position: Double) {}
     func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+    func requestOpenLink(source: TerminalView, request: TerminalLinkRequest) {}
+}
+
+/// The terminal views of a window, kept while the app lock takes them out of it: their screen
+/// and scrollback survive, and they go on being fed.
+@MainActor
+final class RemoteTerminalCache {
+    private var views: [UUID: RemoteTerminalView] = [:]
+
+    func view(_ id: UUID, make: () -> RemoteTerminalView) -> RemoteTerminalView {
+        if let kept = views[id] { return kept }
+        let made = make()
+        views[id] = made
+        return made
+    }
+
+    func remove(_ id: UUID) {
+        views[id] = nil
+    }
+
+    var count: Int { views.count }
 }
 
 /// Hosts `RemoteTerminalView` and feeds it the terminal's output.
@@ -115,13 +145,17 @@ struct RemoteTerminalHost: NSViewRepresentable {
     let id: UUID
     let theme: TerminalTheme
     var font: TerminalFont = .standard
+    var cache = RemoteTerminalCache()
 
     func makeCoordinator() -> RemoteTerminalBridge {
         RemoteTerminalBridge(terminals: terminals, id: id)
     }
 
     func makeNSView(context: Context) -> RemoteTerminalView {
-        makeTerminal(bridge: context.coordinator)
+        let view = cache.view(id) { makeTerminal(bridge: context.coordinator) }
+        // A view back from the cache answers to this host's bridge (the delegate is weak).
+        view.terminalDelegate = context.coordinator
+        return view
     }
 
     func makeTerminal(bridge: RemoteTerminalBridge) -> RemoteTerminalView {
@@ -129,6 +163,7 @@ struct RemoteTerminalHost: NSViewRepresentable {
         view.font = font.resolve()
         view.wantsLayer = true
         theme.apply(to: view)
+        view.linkReporting = .none
         view.terminalDelegate = bridge
         terminals.attach(id) { [weak view] data in view?.feed(byteArray: ArraySlice(data)) }
         return view

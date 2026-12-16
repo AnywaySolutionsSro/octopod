@@ -132,6 +132,55 @@ struct StudioTerminalWindowTests {
         window.close()
     }
 
+    /// Security review H1: while the app is locked the window holds no terminal view (no
+    /// keyboard, selection or copy) and its title names no session; the view comes back, with
+    /// what it showed, on unlock.
+    @Test func theLockTakesTheTerminalOutOfTheWindow() async throws {
+        let terminals = terminals()
+        let id = try running(terminals)
+        let scratch = ScratchDefaults()
+        let lock = AppLock(preferences: LockPreferences(defaults: scratch.defaults), authenticator: FakeAuthenticator())
+        lock.activate()
+        await lock.unlock()
+        let windows = StudioTerminalWindows(terminals: terminals, lock: lock, settings: nil, makeWindow: Self.window) { _, _, a in a(true) }
+        windows.present(id)
+        let window = try #require(windows.windows[id])
+        #expect(window.title == "Studio Terminal — atelier")
+        func terminalViews() -> [RemoteTerminalView] {
+            window.contentView?.layoutSubtreeIfNeeded()
+            return Self.subviews(of: window.contentView).compactMap { $0 as? RemoteTerminalView }
+        }
+        #expect(await eventually { terminalViews().count == 1 })
+        let shown = try #require(terminalViews().first)
+        lock.lockNow()
+        #expect(lock.isLocked && terminals.isLocked())
+        #expect(await eventually { window.title == StudioTerminalWindows.lockedTitle })
+        #expect(await eventually { terminalViews().isEmpty })
+        #expect(window.firstResponder !== shown)
+        // Fed while out of the window; back on unlock, the same view.
+        terminals.apply(.terminalOutput(terminalId: id, data: Data("while locked".utf8)))
+        await lock.unlock()
+        #expect(await eventually { window.title == "Studio Terminal — atelier" })
+        #expect(await eventually { terminalViews().first === shown })
+        #expect(windows.cache.count == 1)
+        window.performClose(nil)
+        #expect(windows.cache.count == 0)
+    }
+
+    static func subviews(of view: NSView?) -> [NSView] {
+        guard let view else { return [] }
+        return [view] + view.subviews.flatMap { subviews(of: $0) }
+    }
+
+    @Test func linksFromTheStudioOpenNothing() throws {
+        let terminals = terminals()
+        let id = try running(terminals)
+        let bridge = RemoteTerminalBridge(terminals: terminals, id: id)
+        let view = RemoteTerminalHost(terminals: terminals, id: id, theme: .forScheme(.dark)).makeTerminal(bridge: bridge)
+        #expect(view.linkReporting == .none)
+        bridge.requestOpenLink(source: view, request: TerminalLinkRequest(link: "file:///etc/passwd", params: [:], isExplicit: true))
+    }
+
     @Test func theCloseQuestionIsASheetOnTheWindow() async throws {
         let window = TestWindow(contentRect: CGRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
         var answers: [Bool] = []

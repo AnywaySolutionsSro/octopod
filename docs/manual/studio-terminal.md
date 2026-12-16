@@ -41,18 +41,21 @@ asks.
 
 - Type as in any terminal. The terminal has the keyboard when its window opens and whenever you
   click it.
-- ⌘C copies the selection and ⌘V pastes. A long paste is sent in pieces.
+- ⌘C copies the selection and ⌘V pastes. A long paste is sent in pieces. If the Studio can't take
+  part of it (the program isn't reading its input), the rest isn't sent either, so nothing runs
+  with a gap in it, and the window says **Part of what you typed or pasted was not sent, nor
+  anything after it.** Type or paste it again.
 - The font is the one in **Settings › Terminal**. The colours follow the app's light or dark look.
 - Resizing the window resizes the terminal; full-screen programs redraw to fit.
-- Programs on the Studio can't put anything on your Mac's clipboard. A link a program prints opens
-  only when you click it.
+- Programs on the Studio can't put anything on your Mac's clipboard, and can't open anything on
+  your Mac: links and paths in a terminal aren't clickable. Copy an address and open it yourself.
 - What you type and what the terminal prints stays between you and the Studio: Octopod doesn't
   keep it, and no agent or the Supervisor sees it.
 
 ## Closing and when it ends
 
-- Close the window (⌘W or its close button) to end the terminal: the shell and everything it
-  started end on the Studio. If a program other than the shell is running, for example `sleep` or
+- Close the window (⌘W or its close button) to end the terminal: the shell and the programs it
+  started end on the Studio, except the ones that detach themselves (below). If a program other than the shell is running, for example `sleep` or
   `vim`, Octopod asks first: "sleep is still running. Close the terminal and end it?" Choose
   **Close** or **Cancel**.
 - When the shell exits (`exit`, or Control-D), the window stays and says **The shell exited.**
@@ -64,9 +67,12 @@ asks.
   - Octopod on the Studio quits.
 - Programs that detach themselves on purpose, such as a `tmux` server, `nohup` with `setsid`, or a
   daemon, keep running after the terminal ends, as they would after you close a Terminal window.
-  Everything else the terminal started is ended: first asked to quit, and after 2 seconds stopped.
+  The other programs the terminal started are ended: first asked to quit, and after 2 seconds
+  stopped.
 
 ## While Octopod is locked
 
 When the app lock is on, every terminal window shows **Octopod is locked** instead of the
-terminal. The shell keeps running. Unlock Octopod in its main window to see it again.
+terminal, and its title is just **Studio Terminal**. Nothing can be typed into the terminal,
+selected or copied while it is locked. The shell keeps running, and what it prints meanwhile is
+there when you unlock Octopod in its main window.

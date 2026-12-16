@@ -196,7 +196,9 @@ From the Studio's window, then from the MacBook. Use the scratch repo's session 
 | 7.6 | `yes` (or `cat` a big file) on the MacBook's link, then Control-C | The terminal and the main window | Control-C stops it within about a second; approvals and the conversation still update meanwhile |
 | 7.7 | `sleep 300`, then ⌘W | The question, then `ps` on the Studio | "sleep is still running…" asks; **Close** ends the shell and `sleep` within 2 s; with only the prompt showing, ⌘W closes without asking |
 | 7.8 | `sleep 300` from the MacBook, then turn its Wi-Fi off | The window, `ps` on the Studio | The window says the connection dropped; the shell and `sleep` are gone on the Studio once the Studio sees the link closed (within about 30 s) |
-| 7.9 | Lock Octopod (⌃⌘L) with a terminal open | The terminal window | It shows **Octopod is locked**; after unlocking, the terminal and its output are back |
+| 7.9 | Lock Octopod (⌃⌘L) with a terminal open, then type, ⌘A and ⌘C in its window | The terminal window, then `history` after unlocking | It shows **Octopod is locked** and its title is just **Studio Terminal**; nothing typed while locked reached the shell and nothing was copied; after unlocking, the terminal and its output are back |
+| 7.12 | `printf '\e]8;;file:///etc/passwd\e\\click\e]8;;\e\\\n'`, then click and ⌘-click `click` and a printed `https://` address | The laptop | Nothing opens on the laptop |
+| 7.13 | `cat` (reading), then paste 1 MB of text; then `sleep 30` and paste 1 MB | The terminal | The first paste arrives whole; for the second the window says part was not sent, nothing after the cut runs, and the next typing works |
 | 7.10 | Quit Octopod on the Studio with a terminal open from the MacBook | The window, `ps` on the Studio | The window says Octopod on the Studio quit; no shell of the terminal is left |
 | 7.11 | `exit` | The window | **The shell exited.** stays until you close the window |
 

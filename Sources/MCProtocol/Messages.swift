@@ -467,7 +467,9 @@ public enum ClientMessage: Codable, Sendable, Hashable {
     /// (`PresenceStatement.studioTerminal`).
     case openTerminal(terminalId: UUID, place: TerminalPlace, directory: String, size: TerminalSize, proof: PresenceProof? = nil)
     /// Bytes typed or pasted into terminal `terminalId`, at most `TerminalLimits.maxInputBytes`.
-    case terminalInput(terminalId: UUID, data: Data)
+    /// After a piece is refused the host refuses every later one, so a paste never arrives with
+    /// a hole; `resume` (on the first piece the client sends after it saw the refusal) ends that.
+    case terminalInput(terminalId: UUID, data: Data, resume: Bool? = nil)
     /// The terminal's view has a new size: the PTY gets it, and its foreground program SIGWINCH.
     case resizeTerminal(terminalId: UUID, size: TerminalSize)
     /// Ends the terminal's shell and every process on its PTY.

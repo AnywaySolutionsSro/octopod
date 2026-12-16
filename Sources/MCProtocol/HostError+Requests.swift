@@ -71,7 +71,7 @@ extension ClientMessage {
             id.uuidString
         case .runShell(_, let id, _, _, _), .stopShell(_, let id), .discardShellOutput(_, let id):
             id.uuidString
-        case .openTerminal(let id, _, _, _, _), .terminalInput(let id, _), .resizeTerminal(let id, _), .closeTerminal(let id):
+        case .openTerminal(let id, _, _, _, _), .terminalInput(let id, _, _), .resizeTerminal(let id, _), .closeTerminal(let id):
             id.uuidString
         case .orderGoals(let ids):
             ids.first?.uuidString

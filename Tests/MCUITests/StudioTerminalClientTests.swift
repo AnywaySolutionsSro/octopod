@@ -73,7 +73,7 @@ struct StudioTerminalClientTests {
         #expect(presented == [terminal.id, terminal.id] && model.terminals.terminals.count == 1)
         // Typing goes out in pieces the host takes; a resize once per change.
         model.terminals.input(terminal.id, Data(count: TerminalLimits.maxInputBytes + 1))
-        let inputs = sent.all.compactMap { if case .terminalInput(_, let data) = $0 { data.count } else { nil } }
+        let inputs = sent.all.compactMap { if case .terminalInput(_, let data, _) = $0 { data.count } else { nil } }
         #expect(inputs == [TerminalLimits.maxInputBytes, 1])
         model.terminals.resized(terminal.id, to: TerminalSize(columns: 120, rows: 40))
         model.terminals.resized(terminal.id, to: TerminalSize(columns: 90, rows: 20))
@@ -160,6 +160,43 @@ struct StudioTerminalClientTests {
         #expect(!model.terminals.failed(subject(RequestName.openTerminal), "again"))
         #expect(!model.terminals.failed(HostErrorSubject(request: RequestName.readTerminalDirectory, sessionId: "other"), "x"))
         #expect(!model.terminals.failed(HostErrorSubject(request: RequestName.runShell), "x"))
+    }
+
+    /// Security review H1: while the app is locked nothing is typed into or resized in a terminal.
+    @Test func whileLockedNothingIsTypedOrResized() throws {
+        let model = model()
+        let id = try running(model)
+        var locked = true
+        model.terminals.isLocked = { locked }
+        let before = sent.all.count
+        model.terminals.input(id, Data("rm -rf ~\r".utf8))
+        model.terminals.resized(id, to: TerminalSize(columns: 99, rows: 33))
+        #expect(sent.all.count == before)
+        locked = false
+        model.terminals.input(id, Data("ls\r".utf8))
+        #expect(sent.all.last == .terminalInput(terminalId: id, data: Data("ls\r".utf8)))
+    }
+
+    /// Security review M2: after a refused piece the window says the rest was not sent, and the
+    /// next input resumes the host's input; a refused size changes nothing.
+    @Test func aRefusedPieceStopsThePasteAndTheNextInputResumes() throws {
+        let model = model()
+        let id = try running(model)
+        let subject = { (request: String) in HostErrorSubject(request: request, itemId: id.uuidString) }
+        #expect(model.terminals.failed(subject(RequestName.resizeTerminal), "Not done"))
+        #expect(model.terminals.terminal(id)?.notice == nil)
+        #expect(model.terminals.failed(subject(RequestName.terminalInput), "Not sent"))
+        #expect(model.terminals.failed(subject(RequestName.terminalInput), "Not sent"))
+        #expect(model.terminals.terminal(id)?.notice == StudioTerminals.inputCutText)
+        #expect(StudioTerminalView.status(of: model.terminals.terminal(id)) == StudioTerminals.inputCutText)
+        model.terminals.input(id, Data(count: TerminalLimits.maxInputBytes + 1))
+        let pieces = sent.all.compactMap { message -> Bool? in
+            if case .terminalInput(_, _, let resume) = message { resume == true } else { nil }
+        }
+        #expect(pieces == [true, false])
+        #expect(model.terminals.terminal(id)?.notice == nil)
+        model.terminals.input(id, Data("a".utf8))
+        #expect(sent.all.last == .terminalInput(terminalId: id, data: Data("a".utf8)))
     }
 
     @Test func eachEndingSaysWhatHappened() {

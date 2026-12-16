@@ -101,16 +101,21 @@ import Testing
         #expect(seen.text == "hello")
     }
 
-    @Test func whatWaitsOnThePtyStillGoesWhenItEnds() async throws {
+    /// What waits on the PTY when it ends still goes while the link takes it, and is dropped
+    /// while the link is behind: an ending terminal never floods the connection.
+    @Test(arguments: [true, false])
+    func whatWaitsOnThePtyGoesWhenItEndsOnlyWhileTheLinkTakesIt(linkTakesIt: Bool) async throws {
         let folder = try HookTestFolder()
         defer { folder.cleanup() }
         let terminal = try PseudoTerminal.spawn(call("printf hello; exec /bin/sleep 30", in: folder.base))
         let seen = Seen(sending: false)
         let running = Task { await terminal.run(seen.sink) }
         try await Task.sleep(for: .milliseconds(300))
+        // The ending is under way (the I/O thread stopped reading) before the link takes more.
         terminal.terminate()
+        seen.sending.withLock { $0 = linkTakesIt }
         #expect(await running.value == 128 + SIGHUP)
-        #expect(seen.text == "hello")
+        #expect(seen.text == (linkTakesIt ? "hello" : ""))
     }
 
     @Test func inputBeyondTheBoundIsRefused() async throws {

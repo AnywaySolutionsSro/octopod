@@ -5,6 +5,10 @@ import SwiftUI
 /// TERM1: each Studio terminal in a window of its own. Presenting a terminal makes its window
 /// (or brings it to the front); closing the window closes the terminal, after asking when a
 /// program other than the shell still runs in it.
+///
+/// While the app lock is on, no window holds a terminal view: each shows the lock cover, its
+/// title names no session, and the model takes no input or size (`StudioTerminals.isLocked`).
+/// The terminal views wait off screen (`RemoteTerminalCache`), still fed, and come back on unlock.
 @MainActor
 public final class StudioTerminalWindows: NSObject, NSWindowDelegate {
     /// Asks whether to close a window whose terminal runs `program`; answers true to close.
@@ -17,6 +21,8 @@ public final class StudioTerminalWindows: NSObject, NSWindowDelegate {
     /// Makes a window of the given frame. Tests make ones that never show.
     let makeWindowFrame: @MainActor (CGRect) -> NSWindow
     private(set) var windows: [UUID: NSWindow] = [:]
+    /// The terminal views, kept while the lock takes them out of their windows.
+    let cache = RemoteTerminalCache()
     /// Windows the user agreed to close although a program ran: they close without asking again.
     private var agreed: Set<ObjectIdentifier> = []
 
@@ -34,7 +40,31 @@ public final class StudioTerminalWindows: NSObject, NSWindowDelegate {
         self.confirm = confirm
         super.init()
         terminals.present = { [weak self] in self?.present($0) }
+        terminals.isLocked = { [weak lock] in lock?.isLocked ?? false }
+        observeLock()
     }
+
+    /// The window titles follow the lock: while it is on they name no session.
+    private func observeLock() {
+        withObservationTracking { _ = lock?.isLocked } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.lockChanged()
+                self?.observeLock()
+            }
+        }
+    }
+
+    func lockChanged() {
+        for (id, window) in windows {
+            window.title = title(of: id)
+        }
+    }
+
+    private func title(of id: UUID) -> String {
+        terminals.isLocked() ? Self.lockedTitle : Self.title(terminals.terminal(id)?.title ?? "")
+    }
+
+    static let lockedTitle = "Studio Terminal"
 
     /// Shows terminal `id`'s window, making it the first time.
     public func present(_ id: UUID) {
@@ -46,10 +76,10 @@ public final class StudioTerminalWindows: NSObject, NSWindowDelegate {
 
     private func makeWindow(for terminal: StudioTerminals.Terminal) -> NSWindow {
         let window = makeWindowFrame(CGRect(origin: .zero, size: Self.defaultSize))
-        window.title = Self.title(terminal.title)
+        window.title = title(of: terminal.id)
         window.tabbingMode = .preferred
         window.contentView = NSHostingView(rootView: StudioTerminalWindowContent(
-            terminals: terminals, id: terminal.id, lock: lock, settings: settings))
+            terminals: terminals, id: terminal.id, lock: lock, settings: settings, cache: cache))
         window.center()
         window.delegate = self
         return window
@@ -85,6 +115,7 @@ public final class StudioTerminalWindows: NSObject, NSWindowDelegate {
         guard let window = notification.object as? NSWindow, let id = id(of: window) else { return }
         windows[id] = nil
         agreed.remove(ObjectIdentifier(window))
+        cache.remove(id)
         terminals.close(id)
     }
 
@@ -100,7 +131,7 @@ public final class StudioTerminalWindows: NSObject, NSWindowDelegate {
     public static let alert: ConfirmClose = { window, program, answer in
         let alert = NSAlert()
         alert.messageText = question(program)
-        alert.informativeText = "Closing the terminal ends its shell and everything it started on the Studio."
+        alert.informativeText = "Closing the terminal ends its shell and what it started on the Studio."
         alert.addButton(withTitle: "Close")
         alert.addButton(withTitle: "Cancel")
         alert.beginSheetModal(for: window) { answer($0 == .alertFirstButtonReturn) }
@@ -113,9 +144,10 @@ struct StudioTerminalWindowContent: View {
     let id: UUID
     let lock: AppLock?
     let settings: AppSettings?
+    var cache = RemoteTerminalCache()
 
     var body: some View {
-        StudioTerminalView(terminals: terminals, id: id, isLocked: lock?.isLocked ?? false)
+        StudioTerminalView(terminals: terminals, id: id, isLocked: lock?.isLocked ?? false, cache: cache)
             .environment(\.terminalFont, settings?.terminalFont ?? .standard)
     }
 }

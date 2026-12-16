@@ -120,8 +120,8 @@ extension HostEngine {
         case .openTerminal(let terminalId, let place, let directory, let size, _):
             let request = TerminalRequest(terminalId: terminalId, place: place, directory: directory, size: size)
             return await openTerminal(request, client: client)
-        case .terminalInput(let terminalId, let data):
-            return terminalInput(terminalId, data: data, client: client)
+        case .terminalInput(let terminalId, let data, let resume):
+            return terminalInput(terminalId, data: data, resume: resume == true, client: client)
         case .resizeTerminal(let terminalId, let size):
             return resizeTerminal(terminalId, size: size, client: client)
         case .closeTerminal(let terminalId):

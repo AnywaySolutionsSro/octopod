@@ -259,13 +259,15 @@ final class PseudoTerminal: TerminalProcess {
         return count != 0
     }
 
-    /// While the terminal ends: what is waiting on the PTY still goes, up to `drainBytes` a call.
+    /// While the terminal ends: what is waiting on the PTY is read, up to `drainBytes` a call, and
+    /// goes only while the sink takes it (the client's link is not behind); the rest is dropped,
+    /// so an ending terminal never floods the connection.
     private func drain(_ sink: TerminalSink) {
         var buffer = [UInt8](repeating: 0, count: TerminalLimits.outputChunkBytes)
         var left = Self.drainBytes
         var count = read(master, &buffer, buffer.count)
         while count > 0, left > 0 {
-            sink.output(Data(buffer[..<count]))
+            if sink.canSend() { sink.output(Data(buffer[..<count])) }
             left -= count
             count = read(master, &buffer, buffer.count)
         }

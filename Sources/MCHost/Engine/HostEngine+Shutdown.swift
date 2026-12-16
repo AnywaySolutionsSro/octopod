@@ -110,6 +110,13 @@ extension HostEngine {
         drive.stopping = true
         endAllShellRuns()
         endAllTerminals()
+        // The terminals' processes are killed after their grace, beside the agents' release.
+        let terminalsEnded = Task { await self.awaitTerminalsEnded() }
+        await releaseAgents(within: limit)
+        await terminalsEnded.value
+    }
+
+    private func releaseAgents(within limit: Duration) async {
         let drivers = registry.liveIds.sorted().compactMap { registry.remove($0)?.0 }
         guard !drivers.isEmpty else { return log("host: let go of 0 agents for the quit") }
         let releases = drivers.map { driver in Task { await self.release(driver) } }

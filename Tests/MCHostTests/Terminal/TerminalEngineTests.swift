@@ -199,7 +199,7 @@ final class FakeTerminalLauncher: TerminalLaunching {
         // The owner: too much at once, and a terminal that does not read, are refused.
         let tooLong = Data(count: TerminalLimits.maxInputBytes + 1)
         #expect(await t.h.engine.handle(.terminalInput(terminalId: id, data: tooLong), client: client) == [.error(HostEngine.terminalInputTooLong)])
-        #expect(await t.h.engine.handle(.terminalInput(terminalId: id, data: Data("ls\r".utf8)), client: client)
+        #expect(await t.h.engine.handle(.terminalInput(terminalId: id, data: Data("ls\r".utf8), resume: true), client: client)
             == [.error(HostEngine.terminalNotReading)])
         #expect(terminal.written == [Data("ls\r".utf8)])
         let wide = TerminalSize(columns: 200, rows: 60)
@@ -213,6 +213,65 @@ final class FakeTerminalLauncher: TerminalLaunching {
         #expect(await received(other).isEmpty)
     }
 
+    /// Security review M2: a paste never arrives with a hole. After a refused piece every later
+    /// one is refused, until the client resumes; a piece refused before the engine (a full lane)
+    /// halts it the same way.
+    @Test func afterARefusedPieceNothingIsWrittenUntilTheClientResumes() async throws {
+        let launcher = FakeTerminalLauncher { FakeTerminal(accepts: false, FakeTerminal.untilEnded) }
+        let t = try await harness(launcher)
+        defer { t.cleanup() }
+        let client = local()
+        let id = UUID()
+        _ = await open(t, .home, id: id, client: client)
+        let terminal = try #require(launcher.made.first)
+        func input(_ text: String, resume: Bool? = nil) async -> [ServerMessage] {
+            await t.h.engine.handle(.terminalInput(terminalId: id, data: Data(text.utf8), resume: resume), client: client)
+        }
+        #expect(await input("a") == [.error(HostEngine.terminalNotReading)])
+        #expect(await input("b") == [.error(HostEngine.terminalInputHalted)])
+        #expect(terminal.written == [Data("a".utf8)])
+        #expect(await input("c", resume: true) == [.error(HostEngine.terminalNotReading)])
+        #expect(terminal.written == [Data("a".utf8), Data("c".utf8)])
+        await t.h.engine.clientGone(client.id)
+        #expect(await settled(t))
+    }
+
+    @Test func aPieceRefusedBeforeTheEngineHaltsTheInput() async throws {
+        let t = try await harness()
+        defer { t.cleanup() }
+        let client = local()
+        let id = UUID()
+        _ = await open(t, .home, id: id, client: client)
+        // Another connection's refusal, or an unknown terminal, halts nothing.
+        await t.h.engine.haltTerminalInput(id, client: UUID())
+        await t.h.engine.haltTerminalInput(UUID(), client: client.id)
+        #expect(await t.h.engine.handle(.terminalInput(terminalId: id, data: Data("a".utf8)), client: client) == [])
+        await t.h.engine.haltTerminalInput(id, client: client.id)
+        #expect(await t.h.engine.handle(.terminalInput(terminalId: id, data: Data("b".utf8)), client: client)
+            == [.error(HostEngine.terminalInputHalted)])
+        // Too long a piece halts it too.
+        #expect(await t.h.engine.handle(.terminalInput(terminalId: id, data: Data("c".utf8), resume: true), client: client) == [])
+        let tooLong = Data(count: TerminalLimits.maxInputBytes + 1)
+        _ = await t.h.engine.handle(.terminalInput(terminalId: id, data: tooLong), client: client)
+        #expect(await t.h.engine.handle(.terminalInput(terminalId: id, data: Data("d".utf8)), client: client)
+            == [.error(HostEngine.terminalInputHalted)])
+        #expect(t.launcher.made.first?.written == [Data("a".utf8), Data("c".utf8)])
+        await t.h.engine.clientGone(client.id)
+        #expect(await settled(t))
+    }
+
+    /// Security review L1: the quit waits for the terminals' ends, within a bound.
+    @Test func theQuitWaitsForTheTerminalsWithinABound() async throws {
+        let stuck = FakeTerminalLauncher { FakeTerminal { _, _ in try? await Task.sleep(for: .seconds(30)); return 0 } }
+        let t = try await harness(stuck)
+        defer { t.cleanup() }
+        _ = await open(t, .home, client: local())
+        let started = ContinuousClock.now
+        await t.h.engine.awaitTerminalsEnded(within: .milliseconds(100))
+        #expect(ContinuousClock.now - started < .seconds(10))
+        #expect(await t.h.engine.terminals.running.count == 1)
+    }
+
     @Test func anAcceptedInputIsWritten() async throws {
         let t = try await harness()
         defer { t.cleanup() }
@@ -222,7 +281,9 @@ final class FakeTerminalLauncher: TerminalLaunching {
         #expect(await t.h.engine.handle(.terminalInput(terminalId: id, data: Data([3])), client: client) == [])
         #expect(t.launcher.made.first?.written == [Data([3])])
         await t.h.engine.shutdownSessions(within: .seconds(5))
-        #expect(await settled(t))
+        // Returned only once the terminal ended.
+        let left = await t.h.engine.terminals
+        #expect(left.running.isEmpty && left.open.isEmpty)
         #expect(await received(client).last == .terminalEnded(terminalId: id, end: .hostStopping))
     }
 
@@ -327,6 +388,10 @@ final class FakeTerminalLauncher: TerminalLaunching {
         #expect(await eventually { seen.withLock { $0.last } == false })
         client.notePushBacklog(0)
         #expect(await eventually { seen.withLock { $0.last } == true })
+        // Messages still on their way to the push lane count too (security review M1).
+        for _ in 0..<TerminalLimits.outputBacklog { client.send(.pong(nonce: 0)) }
+        #expect(client.unsent >= TerminalLimits.outputBacklog)
+        #expect(await eventually { seen.withLock { $0.last } == false })
         client.finish()
         #expect(await settled(t))
         #expect(launcher.made.first?.terminations ?? 0 >= 1)
