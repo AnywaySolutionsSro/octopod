@@ -370,7 +370,7 @@ final class MasterLauncher: ProcessLauncher, Sendable {
         #expect(launcher.launches.count == 4)
     }
 
-    @Test func exitBlockingWaitsAtMostTheTimeout() throws {
+    @Test func exitBlockingWaitsAtMostTheTimeout() async throws {
         let scratch = ScratchDirectory()
         defer { scratch.cleanUp() }
         let options = SSHOptions(controlDirectory: try SSHControlDirectory.prepare(candidates: [scratch.path + "/cm"]))
@@ -378,7 +378,9 @@ final class MasterLauncher: ProcessLauncher, Sendable {
         let start = ContinuousClock.now
         SSHMaster(host: host, options: options, launcher: launcher, timeout: .milliseconds(50)).exitBlocking()
         #expect(ContinuousClock.now - start < .seconds(2))
-        #expect(launcher.controlLaunches.count == 2)
+        // exitBlocking returns after the timeout even when exit() is still running, so on a
+        // slow machine the second `ssh -O` may start just after it returns.
+        #expect(await eventuallyTrue { launcher.controlLaunches.count == 2 })
         #expect(SSHMaster.defaultTimeout == .seconds(3))
     }
 }
