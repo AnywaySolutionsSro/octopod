@@ -60,6 +60,7 @@ The app was called *AI Mission Control*. `DataFolderMigration` (`Sources/MCHost/
 |---|---|---|
 | `sessions` | One per session | `id`, `name`, `project_path`, `status`, `last_activity`, `task`, `permission_mode`, `model`, `context_used_percent`, `cost_usd`, `agent`, `drive`; host-only: `conversation_id`, `working_directory`, `effort`, `launch_model`, `launched_version`, `pid`, `pgid`, `process_started_at`, `process_executable` (see below) |
 | `session_titles` | One per named session | The name the user gave it (`Store+Titles.swift`) |
+| `session_parallel_limits` | One per session with a parallel limit | `parallel_limit`, 1 to 16 (`Store+Parallel.swift`); see [agents-and-lifecycle.md](agents-and-lifecycle.md#parallel-limit) |
 | `decisions` | One per permission request | `request_id` is unique |
 | `decision_cards` | One per decision that has any | What an approval card shows beyond the detail: `plan`, `form` (JSON), `offers_session_scope`, `notes` (JSON) (`Store+Drive.swift`) |
 | `decision_questions` | One per question decision | The parsed `QuestionPrompt` as JSON (`Store+Questions.swift`) |
@@ -218,6 +219,7 @@ A launch belongs to a stored session: `saveLaunch` for an unknown session stores
 | 20 | `decision_requests`, `session_policies` (`Store.durableMigration`, `Store+Durable.swift`). A database that ran its first form, without the agent columns, gets them at every open (`Store.addAgentColumns`, guarded by `pragma_table_info`); its old links name no process and match nothing |
 | 21 | `terminal_processes`, `spent_presence`, `set_aside_folders` (`Store.restartsMigration`, `Store+Restarts.swift`): what a host must know after a restart. It creates its tables only if missing |
 | 22 | `sent_inputs` (`Store.inputsMigration`, `Store+Inputs.swift`): the messages handed to agents, by client id. It creates its table only if missing |
+| 23 | `session_parallel_limits` (`Store.parallelMigration`, `Store+Parallel.swift`): each session's parallel limit. It creates its table only if missing |
 
 ### What version 18 does
 

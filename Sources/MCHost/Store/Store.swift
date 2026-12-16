@@ -195,6 +195,7 @@ public final class Store: @unchecked Sendable {
     private func deleteSessionRows(_ id: String) throws {
         try database.execute("DELETE FROM sessions WHERE id = ?", [.text(id)])
         try database.execute("DELETE FROM session_titles WHERE session_id = ?", [.text(id)])
+        try database.execute("DELETE FROM session_parallel_limits WHERE session_id = ?", [.text(id)])
         // What durable sessions keep (`Store+Durable`): its links and its policy.
         try database.execute("DELETE FROM decision_requests WHERE session_id = ?", [.text(id)])
         try database.execute("DELETE FROM session_policies WHERE session_id = ?", [.text(id)])

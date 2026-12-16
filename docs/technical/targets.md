@@ -33,7 +33,7 @@ All three are pinned to an exact version.
 
 | Package | Version | Used by |
 |---|---|---|
-| SwiftTerm | 1.99.4 | `MCUI`, for the live terminal pane |
+| SwiftTerm | 1.99.4 | `MCUI`: `LocalProcessTerminalView` for the tmux terminal pane (`TerminalPane`), `TerminalView` for Studio terminals (`RemoteTerminalView`) |
 | Sparkle | 2.10.1 | `MCUpdate` |
 | swift-snapshot-testing | 1.19.7 | `MCUITests` only |
 
@@ -117,6 +117,7 @@ See [rules-and-decisions.md](rules-and-decisions.md).
 | `Logos/` | `LogoFinder`, `LogoRasterizer`, `ProjectLogoStore` |
 | `Logging/` | `RotatingLogFile`, `LogRedaction` |
 | `Process/` | `ProcessRunning`, `SystemProcessRunner`, `BlockingReads`, `PathGuard`, `LoginShellPath`, `SessionPath` |
+| `Terminal/` | `PseudoTerminal`, `PseudoTerminalLauncher`, `TerminalProcess`, `TerminalCall`, `TerminalSink` (Studio terminals, [studio-terminals.md](studio-terminals.md)) |
 
 See [host-engine.md](host-engine.md) for the engine's extensions.
 

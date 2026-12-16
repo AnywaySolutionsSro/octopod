@@ -163,7 +163,7 @@ struct TerminalTheme: Equatable {
             )
     }
 
-    @MainActor func apply(to view: LocalProcessTerminalView) {
+    @MainActor func apply(to view: TerminalView) {
         view.nativeBackgroundColor = background
         view.nativeForegroundColor = foreground
         view.caretColor = caret

@@ -131,11 +131,11 @@ enum GrantExecutor {
 extension ClientMessage {
     /// A brief's start in the project `path` (`request(for:)` leaves the path empty).
     func started(in path: String) -> ClientMessage {
-        guard case .startSession(_, let prompt, let mode, let agent, let model, let effort, let isolation, let proof, let origin, let title) = self
+        guard case .startSession(_, let prompt, let mode, let agent, let model, let effort, let isolation, let proof, let origin, let title, let parallel) = self
         else { return self }
         return .startSession(
             projectPath: path, prompt: prompt, permissionMode: mode, agent: agent, model: model, effort: effort, isolation: isolation,
-            proof: proof, origin: origin, title: title)
+            proof: proof, origin: origin, title: title, parallelLimit: parallel)
     }
 }
 

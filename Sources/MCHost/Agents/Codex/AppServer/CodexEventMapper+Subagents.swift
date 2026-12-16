@@ -2,10 +2,13 @@ import Foundation
 import MCProtocol
 
 /// A subagent Codex spawned: its `spawnAgent` call as last shown, and when that call started.
+/// A newer subagent has no such call: its row is its `started` activity's (`isActivity`).
 struct CodexSpawn: Sendable {
     let callId: String
     let at: Date
     var call: ToolCall
+    /// Shown from `subAgentActivity` items (`CodexEventMapper+Activity`).
+    var isActivity = false
 }
 
 /// Codex's collab calls (U12). Only `spawnAgent` starts a subagent; once its call names the

@@ -30,13 +30,15 @@ extension HostEngine {
         case .answerQuestion(let id, let answers):
             return await answerQuestion(id: id, answers: answers)
         case .startSession(
-            let projectPath, let prompt, let mode, let agent, let model, let effort, let isolation, _, let origin, let title):
+            let projectPath, let prompt, let mode, let agent, let model, let effort, let isolation, _, let origin, let title,
+            let parallel):
             // An older client sends no mode (its sessions ask through the rules) and no
             // agent (it starts Claude Code).
             return await startSession(
                 NewSession(
                     projectPath: projectPath, prompt: prompt, mode: mode ?? .rules, agent: agent ?? .claude,
-                    model: model, effort: effort, isolation: isolation ?? .sameCheckout, origin: origin, title: title))
+                    model: model, effort: effort, isolation: isolation ?? .sameCheckout, origin: origin, title: title,
+                    parallelLimit: parallel))
         case .renameSession(let sessionId, let title):
             return renameSession(sessionId, title: title)
         case .sendText(let sessionId, let text, let clientId, let mentions, let queue, let proof):
@@ -115,6 +117,17 @@ extension HostEngine {
             return stopShell(runId, sessionId: sessionId)
         case .discardShellOutput(let sessionId, let runId):
             return discardShellOutput(runId, sessionId: sessionId)
+        case .readTerminalDirectory(let place):
+            return readTerminalDirectory(place)
+        case .openTerminal(let terminalId, let place, let directory, let size, _):
+            let request = TerminalRequest(terminalId: terminalId, place: place, directory: directory, size: size)
+            return await openTerminal(request, client: client)
+        case .terminalInput(let terminalId, let data, let resume):
+            return terminalInput(terminalId, data: data, resume: resume == true, client: client)
+        case .resizeTerminal(let terminalId, let size):
+            return resizeTerminal(terminalId, size: size, client: client)
+        case .closeTerminal(let terminalId):
+            return closeTerminal(terminalId, client: client)
         case .previewMcpChange(let agent, let projectPath, let change):
             return await previewMcpChange(agent, projectPath, change)
         case .confirmMcpChange(let token, _):

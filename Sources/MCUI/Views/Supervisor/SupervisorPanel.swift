@@ -5,8 +5,15 @@ import SwiftUI
 /// below re-lays out). Closed, a slim tab on the edge opens it; ⌘J toggles it anywhere. On a
 /// trackpad a two-finger swipe left brings it out and a swipe right puts it away
 /// (`PanelSwipe`): the panel, or the closed tab, follows the fingers until they lift.
+/// It is `width` wide (SUP2), less on a narrow window (`width(available:)`).
 struct SupervisorPanelOverlay: View {
-    static let width: CGFloat = 380
+    /// The panel's width where the window has room.
+    static let width: CGFloat = 760
+    /// What a narrow window keeps showing beside the panel (its insets aside).
+    static let minUncoveredWidth: CGFloat = 400
+    /// The distance the swipe measures its threshold against: fixed, not the panel's width,
+    /// so the swipe does not grow with the panel.
+    static let swipeWidth: CGFloat = 380
 
     let model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -18,11 +25,27 @@ struct SupervisorPanelOverlay: View {
     }
 
     var body: some View {
+        // Reads the width the overlay is offered without taking any room or hits of its own;
+        // the panel keeps a fixed width while it slides, so nothing in it re-lays out.
+        GeometryReader { proxy in
+            content(panelWidth: Self.width(available: proxy.size.width))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+        }
+    }
+
+    /// The panel's width in `available` points: `width`, less on a narrow window so
+    /// `minUncoveredWidth` still shows, never under the narrowest card's (`minPanelWidth`).
+    static func width(available: CGFloat) -> CGFloat {
+        let room = available - 2 * Metrics.windowInset - minUncoveredWidth
+        return min(width, max(CardTextLayout.minPanelWidth, room))
+    }
+
+    func content(panelWidth: CGFloat) -> some View {
         let panel = model.supervisorPanel
-        ZStack(alignment: .trailing) {
+        return ZStack(alignment: .trailing) {
             if panel.isOpen {
                 SupervisorPanel(model: model, panel: panel)
-                    .frame(width: Self.width)
+                    .frame(width: panelWidth)
                     .frame(maxHeight: .infinity)
                     .padding(Metrics.windowInset)
                     .offset(x: PanelSwipe.panelOffset(swipe.offset, reduceMotion: reduceMotion))
@@ -44,7 +67,7 @@ struct SupervisorPanelOverlay: View {
     /// One trackpad scroll event of a gesture that is the panel's: true when the swipe took it.
     func receive(_ event: SwipeEvent) -> Bool {
         swipe.receive(
-            event, width: Self.width, offers: PanelSwipe.offers(isOpen: model.supervisorPanel.isOpen),
+            event, width: Self.swipeWidth, offers: PanelSwipe.offers(isOpen: model.supervisorPanel.isOpen),
             reduceMotion: reduceMotion, commit: model.swipeSupervisorPanel)
     }
 

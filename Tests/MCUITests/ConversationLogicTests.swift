@@ -71,12 +71,12 @@ struct TailFollowLogicTests {
     @Test func tailKeyChangesWhenARowArrivesOrTheLastStripGrows() {
         #expect(TailFollowLogic.tailKey([]) == TailFollowLogic.TailKey(count: 0, lastId: nil, lastCalls: 0))
         let rows = TimelineFixtures.rows(TimelineFixtures.toolHeavy)
-        let key = TailFollowLogic.tailKey(rows)
+        let key = TailFollowLogic.tailKey(rows.entries)
         #expect(key == TailFollowLogic.TailKey(count: rows.count, lastId: "a-2", lastCalls: 0))
         let strip = TimelineRow.tools(id: "t-1", calls: Array(TimelineFixtures.toolHeavyCalls.prefix(2)))
         let grown = TimelineRow.tools(id: "t-1", calls: TimelineFixtures.toolHeavyCalls)
-        #expect(TailFollowLogic.tailKey([strip]).lastCalls == 2)
-        #expect(TailFollowLogic.tailKey([strip]) != TailFollowLogic.tailKey([grown]))
+        #expect(TailFollowLogic.tailKey([strip].entries).lastCalls == 2)
+        #expect(TailFollowLogic.tailKey([strip].entries) != TailFollowLogic.tailKey([grown].entries))
         #expect(TailFollowLogic.callCount(.user(id: "u", at: TimelineFixtures.base, text: "x")) == 0)
     }
 
@@ -170,10 +170,10 @@ struct ConversationListActionTests {
         let rows = TimelineFixtures.rows(TimelineFixtures.short)
         let chip = PendingChip(input: SentInput(id: Fixtures.id(1), text: "x", sentAt: Fixtures.now), phase: .fresh, offersSendAgain: false)
         let last = ConversationList.BottomTarget.row(rows[rows.count - 1].id)
-        #expect(ConversationList.bottomTarget(rows: rows, pending: [], localIds: []) == last)
-        #expect(ConversationList.bottomTarget(rows: rows, pending: [chip], localIds: []) == .pending(chip.id))
-        #expect(ConversationList.bottomTarget(rows: rows, pending: [chip], localIds: [chip.input.itemId]) == last)
-        #expect(ConversationList.bottomTarget(rows: [], pending: [], localIds: []) == nil)
+        #expect(ConversationList.bottomTarget(entries: rows.entries, pending: [], localIds: []) == last)
+        #expect(ConversationList.bottomTarget(entries: rows.entries, pending: [chip], localIds: []) == .pending(chip.id))
+        #expect(ConversationList.bottomTarget(entries: rows.entries, pending: [chip], localIds: [chip.input.itemId]) == last)
+        #expect(ConversationList.bottomTarget(entries: [], pending: [], localIds: []) == nil)
     }
 
     /// The first move goes to the row from a viewport away, else to the edge; while settling,

@@ -55,11 +55,13 @@ public enum ClientMessage: Codable, Sendable, Hashable {
     /// proposal it starts, if any: the host records the start and refuses a second one.
     /// `title` is the name the user gave it (`SessionInfo.title`), nil for none; the host
     /// refuses one it would not accept in `renameSession`, and a host that predates it
-    /// ignores it.
+    /// ignores it. `parallelLimit` is the most subagents and background tasks the session
+    /// may run at once (`ParallelLimit`), nil for no limit; sent only to a host that
+    /// announces `HostFeature.parallelLimit`, which refuses one outside the range.
     case startSession(
         projectPath: String, prompt: String?, permissionMode: PermissionMode? = nil, agent: AgentKind? = nil,
         model: String? = nil, effort: String? = nil, isolation: SessionIsolation? = nil,
-        proof: PresenceProof? = nil, origin: StartOrigin? = nil, title: String? = nil)
+        proof: PresenceProof? = nil, origin: StartOrigin? = nil, title: String? = nil, parallelLimit: Int? = nil)
     /// Names the session (`SessionInfo.title`, W4-NAME); nil or blank clears the name. The
     /// host answers an unknown session with "unknown session" and a name it refuses with an
     /// error, and otherwise with the session's `sessionUpdated`. A host that predates it
@@ -165,11 +167,12 @@ public enum ClientMessage: Codable, Sendable, Hashable {
     case setSessionModel(sessionId: String, model: String?, effort: String?)
     /// Restarts an idle session, keeping its conversation.
     case restartSession(sessionId: String)
-    /// Starts a session that continues a saved conversation of this project.
+    /// Starts a session that continues a saved conversation of this project. `parallelLimit`
+    /// as in `startSession`.
     case resumeConversation(
         projectPath: String, agent: AgentKind, conversationId: String,
         permissionMode: PermissionMode? = nil, model: String? = nil, effort: String? = nil,
-        proof: PresenceProof? = nil)
+        proof: PresenceProof? = nil, parallelLimit: Int? = nil)
     /// Signs the host's agent in again; the host answers with `loginPrompt`.
     /// From a laptop it needs a presence proof (`PresenceStatement.signIn`), for either agent.
     case beginLogin(agent: AgentKind, proof: PresenceProof? = nil)
@@ -456,6 +459,24 @@ public enum ClientMessage: Codable, Sendable, Hashable {
     case stopShell(sessionId: String, runId: UUID)
     /// × on a run's card: what run `runId` printed does not go to the agent.
     case discardShellOutput(sessionId: String, runId: UUID)
+
+    // Studio terminals (`HostFeature.studioTerminals`, TERM1). A client sends none to a host without it.
+    /// The folder a terminal of `place` would start in: answered with `terminalDirectory`.
+    case readTerminalDirectory(place: TerminalPlace)
+    /// Starts the user's login shell on the Studio in a PTY of `size`, in `directory` (the
+    /// folder `terminalDirectory` named for `place`). Answered through the client's outbox with
+    /// `terminalOpened`, then `terminalOutput`, `terminalBusy` and one `terminalEnded`. From a
+    /// laptop it needs a proof for exactly this terminal, place and folder
+    /// (`PresenceStatement.studioTerminal`).
+    case openTerminal(terminalId: UUID, place: TerminalPlace, directory: String, size: TerminalSize, proof: PresenceProof? = nil)
+    /// Bytes typed or pasted into terminal `terminalId`, at most `TerminalLimits.maxInputBytes`.
+    /// After a piece is refused the host refuses every later one, so a paste never arrives with
+    /// a hole; `resume` (on the first piece the client sends after it saw the refusal) ends that.
+    case terminalInput(terminalId: UUID, data: Data, resume: Bool? = nil)
+    /// The terminal's view has a new size: the PTY gets it, and its foreground program SIGWINCH.
+    case resizeTerminal(terminalId: UUID, size: TerminalSize)
+    /// Ends the terminal's shell and every process on its PTY.
+    case closeTerminal(terminalId: UUID)
 }
 
 public enum ServerMessage: Codable, Sendable, Hashable {
@@ -647,6 +668,16 @@ public enum ServerMessage: Codable, Sendable, Hashable {
     case shellDirectory(sessionId: String, directory: String)
     /// A shell run's state and its new output (`runShell`), to the client that asked.
     case shellRun(ShellRunUpdate)
+    /// The answer to `readTerminalDirectory` (`HostFeature.studioTerminals`).
+    case terminalDirectory(place: TerminalPlace, directory: String)
+    /// Terminal `terminalId` runs its shell in `directory`, to the client that opened it.
+    case terminalOpened(terminalId: UUID, directory: String)
+    /// Bytes the terminal's PTY wrote, at most `TerminalLimits.outputChunkBytes`.
+    case terminalOutput(terminalId: UUID, data: Data)
+    /// The terminal's foreground program changed: its name, or nil while only the shell runs.
+    case terminalBusy(terminalId: UUID, program: String?)
+    /// The terminal ended and its processes were ended; nothing more comes for it.
+    case terminalEnded(terminalId: UUID, end: TerminalEnd)
 }
 
 /// One "Don't suggest this again": a subject of `kind`, or (nil) the whole kind.

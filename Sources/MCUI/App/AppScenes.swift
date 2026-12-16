@@ -85,7 +85,7 @@ struct WindowOpenerRegistration: ViewModifier {
     }
 }
 
-/// App menu commands, so ⌘N, ⌘1–⌘3, ⌘T, ⌘L, ⌘., ⌘E, ⌘K, ⌃⇥ / ⌃⇧⇥, ⌘↩, ⌘/ and ⌃⌘S work even while the terminal has focus.
+/// App menu commands, so ⌘N, ⇧⌘T, ⌥⌘T, ⌘1–⌘3, ⌘T, ⌘L, ⌘., ⌘E, ⌘K, ⌃⇥ / ⌃⇧⇥, ⌘↩, ⌘/ and ⌃⌘S work even while the terminal has focus.
 public struct AppCommands: Commands {
     let actions: CommandActions
 
@@ -105,6 +105,9 @@ public struct AppCommands: Commands {
             Button("New Session", action: actions.newSession)
                 .keyboardShortcut("n")
                 .disabled(!actions.isRunning)
+            Button("New Terminal", action: actions.openHomeTerminal)
+                .keyboardShortcut("t", modifiers: [.shift, .command])
+                .disabled(!actions.canOpenStudioTerminal)
         }
         CommandMenu("Go") {
             Button("Home", action: actions.showHome)
@@ -130,6 +133,9 @@ public struct AppCommands: Commands {
         CommandMenu("Session") {
             Button("Open in Terminal or Return", action: actions.toggleTerminal)
                 .keyboardShortcut("t")
+            Button("Open Terminal in Session Folder", action: actions.openSessionTerminal)
+                .keyboardShortcut("t", modifiers: [.option, .command])
+                .disabled(!actions.canOpenSessionTerminal)
             Button("Message Session", action: actions.focusComposer)
                 .keyboardShortcut("l")
             Button("Go to Conversation", action: actions.focusConversation)
@@ -244,6 +250,21 @@ struct CommandActions {
     }
 
     func focusComposer() { perform(.focusComposer) }
+
+    /// File › New Terminal (TERM1): a shell in the Studio's home folder, in a window of its own.
+    var canOpenStudioTerminal: Bool { isRunning && !shell.lock.isLocked && shell.model.canOpenStudioTerminal }
+    var canOpenSessionTerminal: Bool { isRunning && !shell.lock.isLocked && shell.model.canOpenSessionTerminal }
+
+    func openHomeTerminal() {
+        guard canOpenStudioTerminal else { return }
+        shell.model.openHomeTerminal()
+    }
+
+    /// Session › Open Terminal in Session Folder.
+    func openSessionTerminal() {
+        guard canOpenSessionTerminal else { return }
+        shell.model.openSessionTerminal()
+    }
     func interrupt() { perform(.interrupt) }
     func renameSession() { perform(.renameSession) }
     func openPalette() { perform(.openPalette) }

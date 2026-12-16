@@ -8,6 +8,8 @@ struct ResumeRequest: Sendable, Equatable {
     let mode: PermissionMode
     let model: String?
     let effort: String?
+    /// The session's parallel limit (`ParallelLimit`), unchecked; nil for none.
+    var parallelLimit: Int?
 }
 
 /// Restart, model and effort changes, and resuming a saved conversation (spec §6, §8).
@@ -96,6 +98,7 @@ extension HostEngine {
         guard let conversation = ConversationIndex.conversationId(request.conversationId) else {
             return [.error("invalid conversation")]
         }
+        if let refusal = Self.parallelRefusal(request.parallelLimit) { return [refusal] }
         guard let project = scanProjects().first(where: { $0.path == request.projectPath }) else {
             return [.error(HostErrorText.unknownProject)]
         }
@@ -123,7 +126,7 @@ extension HostEngine {
         let session = SessionInfo(
             id: id, name: SessionNaming.name(project: project.name, id: id), projectPath: project.path, status: .idle,
             lastActivity: clock(), task: nil, agent: request.agent, permissionMode: request.mode, drive: .structured)
-        let replies = await launchResumed(session, conversation: conversation, choice: choice)
+        let replies = await launchResumed(session, conversation: conversation, choice: choice, parallelLimit: request.parallelLimit)
         return replies.isEmpty ? [.sessionStarted(sessionId: id, projectPath: project.path)] : replies
     }
 
@@ -132,7 +135,9 @@ extension HostEngine {
     /// Stores the session bound to its conversation and starts its agent on it
     /// (`ensureRunning`, which resumes a stored conversation and checks again that nobody
     /// else holds it). Any failure rolls the session back, as a failed start does.
-    func launchResumed(_ session: SessionInfo, conversation: String, choice: LaunchChoice) async -> [ServerMessage] {
+    func launchResumed(
+        _ session: SessionInfo, conversation: String, choice: LaunchChoice, parallelLimit: Int?
+    ) async -> [ServerMessage] {
         do {
             try store.upsert(session)
         } catch {
@@ -144,6 +149,7 @@ extension HostEngine {
             try store.saveLaunch(LaunchRecord(
                 sessionId: session.id, agent: session.agent, conversationId: conversation, model: choice.model,
                 effort: choice.effort, workingDirectory: session.projectPath))
+            try store.setParallelLimit(parallelLimit, sessionId: session.id)
             _ = try await ensureRunning(session)
             await announceLifecycle(of: session)
             await recordReviewStart(of: session)

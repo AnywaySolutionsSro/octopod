@@ -157,13 +157,17 @@ extension AppModel {
         resume(projectPath: session.projectPath, agent: session.agent, conversationId: conversationId, mode: session.permissionMode)
     }
 
-    func resume(projectPath: String, agent: AgentKind, conversationId: String, mode: PermissionMode) {
+    func resume(
+        projectPath: String, agent: AgentKind, conversationId: String, mode: PermissionMode, parallelChoice: ParallelChoice? = nil
+    ) {
         awaitingStart = (projectPath, clock())
+        let parallelLimit = parallel.limit(forProject: projectPath, override: parallelChoice)
         sendStart(
             projectPath: projectPath, mode: mode, agent: agent, prompt: nil, conversationId: conversationId, declined: startDeclined
         ) { proof in
             .resumeConversation(
-                projectPath: projectPath, agent: agent, conversationId: conversationId, permissionMode: mode, proof: proof)
+                projectPath: projectPath, agent: agent, conversationId: conversationId, permissionMode: mode, proof: proof,
+                parallelLimit: parallelLimit)
         }
     }
 

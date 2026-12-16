@@ -683,10 +683,17 @@ extension TimelineStore {
 
     /// How many of `agentCalls` run now, without building their rows.
     public var runningAgentCalls: Int {
+        runningAgentCalls(excluding: [])
+    }
+
+    /// How many of `agentCalls` run now, leaving out those whose tool-use id is in `launched`
+    /// (a running background task already counts them).
+    public func runningAgentCalls(excluding launched: Set<String>) -> Int {
         access(keyPath: \.rows)
         return agentStarts.reduce(0) { count, entry in
             guard case .call(let slot, let index)? = locations[entry.id],
-                  case .tools(_, let calls) = slots[slot], calls[index].call.status == .running else { return count }
+                  case .tools(_, let calls) = slots[slot], calls[index].call.status == .running,
+                  !launched.contains(calls[index].call.toolUseId) else { return count }
             return count + 1
         }
     }

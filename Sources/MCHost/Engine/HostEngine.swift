@@ -137,6 +137,8 @@ public actor HostEngine {
     var mcpLists = McpListCache()
     /// Shell commands typed after `!`: running ones and their output for the agent (`HostEngine+Shell`).
     var shell = ShellState()
+    /// Studio terminals: the open ones and what starts them (`HostEngine+Terminals`).
+    var terminals = TerminalState()
     /// Project logos (`HostEngine+Logos`).
     lazy var logos = ProjectLogoStore(directory: paths.logosDir)
 
@@ -227,6 +229,10 @@ public actor HostEngine {
     /// (`HostEngine+McpOff`).
     func useShell(_ state: ShellState) {
         shell = state
+    }
+
+    func useTerminals(_ state: TerminalState) {
+        terminals = state
     }
 
     func useMcpOff(_ names: Set<String>, for agent: AgentKind) {

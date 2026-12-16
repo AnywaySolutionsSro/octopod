@@ -10,6 +10,7 @@ Single-letter keys work when no text field has the keyboard. Escape leaves a tex
 | Keys | Does |
 |---|---|
 | ⌘N | New session (in the project on screen, at its first prompt) |
+| ⇧⌘T | New Terminal: a terminal on the Studio in your home folder, in its own window ([Terminals on the Studio](studio-terminal.md)) |
 | ⌘0 | Home |
 | ⌘1 | Inbox |
 | ⌘2 | Sessions |
@@ -84,6 +85,7 @@ After a decision moves the keyboard to the next waiting card, and when the windo
 | ⌘L | Move the keyboard to the composer |
 | ⌘⇧L | Move the keyboard to the conversation |
 | ⌘T | Open the session in a terminal; again, return to Octopod. While "Interrupt and open in a terminal?" asks, ⌘T (after a moment) is the yes. Nothing while a sheet is open (a panel, the review, New session, a sign-in, MCP servers, a Git panel or confirmation, the full table view) |
+| ⌥⌘T | Open a terminal on the Studio in the session's folder, in its own window; again, bring that window to the front ([Terminals on the Studio](studio-terminal.md)) |
 | ⌘. | Interrupt the agent's current turn. Nothing while a sheet is open |
 | ⌘E, then ⌘E again | End the session. Nothing while a sheet is open |
 | ⌘⇧R | Rename the session. Nothing while a sheet is open |
@@ -125,6 +127,14 @@ On the conversation, `j` and `k` move through the turns, `o` or Return opens or 
 | Escape, or a click outside | Close the palette; the keyboard goes back where it was |
 
 In a command's details sheet, Return runs it and Escape cancels. In **Review**, ← → (with the field empty) or ⌘1–⌘4 choose **Uncommitted**, **Branch**, **Commit** or **Instructions**.
+
+## Studio Terminal window
+
+| Keys | Does |
+|---|---|
+| Typing | Goes to the shell on the Studio |
+| ⌘C, ⌘V | Copy the selection, paste |
+| ⌘W | Close the terminal and end its shell; asks first while a program other than the shell runs |
 
 On a command's answer card: Escape closes it, ⌘⇧C copies a link, ⌘⇧O opens it.
 

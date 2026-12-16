@@ -191,7 +191,7 @@ struct KeystrokeLoopTests {
         let r = loop(.startSession, h, chords: [Self.commandN, .return], typing: ["add a README"])
         #expect(r.chords == 2)
         #expect(r.outbox.last?.isStartSession == true, "\(r.outbox) step=\(h.model.newSessionStep)")
-        guard case .startSession(let project, let prompt, _, let agent, _, _, _, _, _, _) = r.outbox.last else { return }
+        guard case .startSession(let project, let prompt, _, let agent, _, _, _, _, _, _, _) = r.outbox.last else { return }
         #expect(project == LoopHarness.project)
         #expect(prompt == "add a README")
         // Claude goes as nil: what a host that knows no agent field starts.

@@ -106,10 +106,13 @@ public struct SessionLifecycleState: Codable, Sendable, Hashable {
     /// The session's agent crashed, and no agent has run for it since. False from an older
     /// host, which does not say.
     public let crashed: Bool
+    /// The most subagents and background tasks the session may run at once (PAR1,
+    /// `ParallelLimit`). Nil for no limit, and from a host that predates it.
+    public let parallelLimit: Int?
 
     public init(
         sessionId: String, needsLogin: Bool, model: String?, effort: String?, restartAvailable: Bool, busy: Bool,
-        paused: SessionPause? = nil, crashed: Bool = false
+        paused: SessionPause? = nil, crashed: Bool = false, parallelLimit: Int? = nil
     ) {
         self.sessionId = sessionId
         self.needsLogin = needsLogin
@@ -119,10 +122,11 @@ public struct SessionLifecycleState: Codable, Sendable, Hashable {
         self.busy = busy
         self.paused = paused
         self.crashed = crashed
+        self.parallelLimit = parallelLimit.flatMap { ParallelLimit.isValid($0) ? $0 : nil }
     }
 
     private enum CodingKeys: String, CodingKey {
-        case sessionId, needsLogin, model, effort, restartAvailable, busy, paused, crashed
+        case sessionId, needsLogin, model, effort, restartAvailable, busy, paused, crashed, parallelLimit
     }
 
     public init(from decoder: any Decoder) throws {
@@ -135,7 +139,9 @@ public struct SessionLifecycleState: Codable, Sendable, Hashable {
             restartAvailable: try values.decode(Bool.self, forKey: .restartAvailable),
             busy: try values.decode(Bool.self, forKey: .busy),
             paused: try values.decodeIfPresent(SessionPause.self, forKey: .paused),
-            crashed: try values.decodeIfPresent(Bool.self, forKey: .crashed) ?? false)
+            crashed: try values.decodeIfPresent(Bool.self, forKey: .crashed) ?? false,
+            // A limit that is malformed or out of range reads as none.
+            parallelLimit: try? values.decodeIfPresent(Int.self, forKey: .parallelLimit))
     }
 }
 

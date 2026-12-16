@@ -29,7 +29,8 @@ extension ClientMessage {
              .runCommand(let id, _, _, _), .setSessionMode(let id, _, _), .searchFiles(let id, _, _),
              .openInTerminal(let id, _, _), .returnFromTerminal(let id, _), .cancelInput(let id, _),
              .gitStatus(.session(let id)), .previewGitAction(.session(let id), _), .readShellDirectory(let id),
-             .runShell(let id, _, _, _, _), .stopShell(let id, _), .discardShellOutput(let id, _):
+             .runShell(let id, _, _, _, _), .stopShell(let id, _), .discardShellOutput(let id, _),
+             .readTerminalDirectory(.session(let id)), .openTerminal(_, .session(let id), _, _, _):
             id
         default:
             nil
@@ -38,10 +39,10 @@ extension ClientMessage {
 
     private var namedPath: String? {
         switch self {
-        case .startSession(let path, _, _, _, _, _, _, _, _, _), .openProject(let path), .closeProject(let path),
+        case .startSession(let path, _, _, _, _, _, _, _, _, _, _), .openProject(let path), .closeProject(let path),
              .refreshProjectSummary(let path), .requestIdeas(let path), .dismissProposal(_, let path),
              .sendThreadMessage(let path, _, _), .listConversations(let path),
-             .resumeConversation(let path, _, _, _, _, _, _), .gitStatus(.project(let path)),
+             .resumeConversation(let path, _, _, _, _, _, _, _), .gitStatus(.project(let path)),
              .previewGitAction(.project(let path), _), .fetchProjectLogo(let path), .findProjectLogos(let path),
              .setProjectLogo(let path, _, _), .previewProjectSource(let path, _, _), .browseDirectory(let path),
              .addProjectSource(let path, _, _, _, _), .removeProjectSource(let path, _),
@@ -70,6 +71,8 @@ extension ClientMessage {
             id.uuidString
         case .runShell(_, let id, _, _, _), .stopShell(_, let id), .discardShellOutput(_, let id):
             id.uuidString
+        case .openTerminal(let id, _, _, _, _), .terminalInput(let id, _, _), .resizeTerminal(let id, _), .closeTerminal(let id):
+            id.uuidString
         case .orderGoals(let ids):
             ids.first?.uuidString
         case .saveGoal(let goal):
@@ -82,7 +85,7 @@ extension ClientMessage {
             clientId.uuidString
         case .beginLogin(let agent, _), .submitLoginCode(let agent, _), .cancelLogin(let agent), .updateAgent(let agent, _, _),
              .openSignInTerminal(let agent, _),
-             .resumeConversation(_, let agent, _, _, _, _, _), .readFolderTrust(let agent, _), .trustFolder(let agent, _, _),
+             .resumeConversation(_, let agent, _, _, _, _, _, _), .readFolderTrust(let agent, _), .trustFolder(let agent, _, _),
              .setMcpServersOff(let agent, _, _, _):
             agent.rawValue
         default:
@@ -139,4 +142,9 @@ public enum RequestName {
     public static let readShellDirectory = "readShellDirectory"
     public static let runShell = "runShell"
     public static let stopShell = "stopShell"
+    public static let readTerminalDirectory = "readTerminalDirectory"
+    public static let openTerminal = "openTerminal"
+    public static let terminalInput = "terminalInput"
+    public static let resizeTerminal = "resizeTerminal"
+    public static let closeTerminal = "closeTerminal"
 }

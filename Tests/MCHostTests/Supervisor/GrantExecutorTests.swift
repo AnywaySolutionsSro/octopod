@@ -47,7 +47,7 @@ final class GrantRig: Sendable {
             received.withLock { $0.append(request) }
             if let hook = during.withLock({ $0 }) { await hook(request) }
             guard let service = link.withLock({ $0 }) else { return answer.withLock { $0 } }
-            guard case .startSession(let projectPath, _, _, _, _, _, _, _, let origin?, _) = request else {
+            guard case .startSession(let projectPath, _, _, _, _, _, _, _, let origin?, _, _) = request else {
                 // As the engine: a message or a control asks whether the grant may still act.
                 guard await service.grantMayAct(grant) else { return [.error(SupervisorService.grantEnded)] }
                 return answer.withLock { $0 }

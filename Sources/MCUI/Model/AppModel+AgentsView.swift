@@ -32,12 +32,15 @@ extension AppModel {
         return AgentRows.rows(session: session, from: sources)
     }
 
-    /// Subagents and background tasks of `sessionId` that run now: the strip's count. None
+    /// Subagents and background tasks of `sessionId` that run now: the strip's count; a
+    /// subagent that is both a running call and a live task counts once. None
     /// while the conversation is in a terminal (the strip is hidden there).
     public func runningAgents(in sessionId: String) -> Int {
         guard liveSession(sessionId)?.drive != .terminal else { return 0 }
-        let tasks = agentsView.tasks[sessionId]?.filter(\.isLive).count ?? 0
-        return (timelines[sessionId]?.runningAgentCalls ?? 0) + tasks
+        let tasks = agentsView.tasks[sessionId]?.filter(\.isLive) ?? []
+        // A subagent that is also a live task (Codex's, CDX3) counts once.
+        let launched = Set(tasks.filter { $0.kind == .agent }.compactMap(\.toolUseId))
+        return (timelines[sessionId]?.runningAgentCalls(excluding: launched) ?? 0) + tasks.count
     }
 
     /// The highlighted row of the open view.

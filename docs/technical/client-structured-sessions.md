@@ -16,8 +16,20 @@ types are in [wire-protocol.md](wire-protocol.md). Spec: §8 and §8a of
 - A draft that starts with `!` is not a message (`ShellInput.parse`, CMD1): `sendComposer` hands it
   to `runShellCommand` (`Sources/MCUI/Model/AppModel+Shell.swift`), which asks the host for the
   session's folder (`readShellDirectory`), then signs (on a laptop) and sends `runShell`. Each run is
-  a `ShellRunView` card above the composer (`ShellRunCard`), fed by `shellRun` updates; a refusal
-  lands on its card (`shellRequestFailed`). `composerRunsShell` gives the composer its
+  a `ShellRunView` card in the conversation list (`ShellRunRow`, `ShellRunCard`), fed by `shellRun`
+  updates; a refusal lands on its card (`shellRequestFailed`). The runs are client state only
+  (`AppModel.shellRuns`, the last `maxShellCards` (8) per session, for as long as the app runs);
+  the host's timeline never holds them. A run records the id of the conversation's newest drawn
+  row when it was run (`ShellRunView.after`, from `TimelineStore.visibleRows`), and
+  `ConversationEntry.merge` (`Sources/MCUI/Views/Session/ConversationEntry.swift`, CMD2) draws it
+  after that row, runs of one row in the order they ran; rows that arrive later sit below it. A
+  run that came before any row, or whose row is not drawn (above the window, set aside, gone), is
+  drawn first. A run's entry id is `shell:<run id>`, so it never meets a row id; the list
+  scrolls to, follows and counts runs as shown rows like any row (`entries`, `bottomTarget`,
+  `TailFollowLogic.tailKey`, `Seen.shownRows`). Rows that join a strip already drawn above a run
+  (more calls of the same tool strip, more text of the same reply) stay in that row, above the
+  run. `ConversationBody` shows the list, not the empty state, while a session has runs and no
+  rows. `composerRunsShell` gives the composer its
   **Run on the Studio** label (not with an attachment: the draft is then a message). × on a card
   sends `stopShell` for a running run and `discardShellOutput`. A leading `\!` is sent as a message
   with one `!`. The host sends user messages without the output it added, so the client strips
@@ -1306,7 +1318,7 @@ The rules are `TailFollower`'s (`Sources/MCUI/Model/Timeline/TailFollower.swift`
   inspector or the sessions list moved, and on opening a long conversation.
 - `scrollToBottom` (a row at the tail, a pending message, a send, End, the pill, the
   cursor cleared, a side panel settled) goes to the newest row (`ConversationList.bottomTarget`:
-  the last pending message without an echo, else the last row) when the list is a viewport
+  the last pending message without an echo, else the last entry, a row or a `!` run) when the list is a viewport
   or more away, and to the edge otherwise (`firstMove`). Then up to `settlePasses` (3) more
   moves follow, `settleDelay` (32 ms) apart (`settlingMove`): to the row while still a
   viewport away, to the edge while short of it or after the content's height changed, and
@@ -1330,7 +1342,7 @@ The rules are `TailFollower`'s (`Sources/MCUI/Model/Timeline/TailFollower.swift`
   built, while its geometry says the list is at its bottom (BUG3): on opening a
   conversation whose rows differ wildly in height, and after the inspector's column hides.
   No geometry change shows it, so the list watches which rows are in view instead
-  (`onScrollTargetVisibilityChange` for row ids and pending-message ids, threshold
+  (`onScrollTargetVisibilityChange` for row ids, `!` run entry ids and pending-message ids, threshold
   `shownThreshold`, into `Seen.shownRows` and `Seen.shownPending`). `Seen.misses` finds the
   newest row (`bottomTarget`) out of view when the list's geometry is within the follow
   line and SwiftUI either reported nothing yet (an open) or reported other rows. An empty
@@ -1801,6 +1813,13 @@ The Supervisor page (⌘4) lays out three columns from its own width: goals or m
 - **The board stays open** while the page shows (`ProjectBoardKeeper`, with a host that serves it), whichever tab is in front: the Goals tab's count reads it.
 - **Open Idea** brings the Ideas tab forward (`ProjectPageStore+Reveal.show`), unless the idea came after the click and something in another tab holds the keyboard (`tabKeyboardIsTaken`). The composer is beside every tab, so it does not count.
 
+## Home's sessions name their project (HOME1)
+
+Home (`Sources/MCUI/Views/Home/`) shows sessions in two places, and each names its project the same way: `SessionProjectLabel` (`Sources/MCUI/Views/Project/SessionProjectLabel.swift`) draws the project's `ProjectBadge` (logo from `ProjectLogos`, else the monogram), the project's name, a dot and the session's name on one line. The project's name and the dot have `layoutPriority(1)`, so when the line is short of room the session's name is cut first and the project never is. `Size.regular` (16 pt badge, `Typography.bodyEmphasis`) is for cards and session lines; `Size.compact` (14 pt) for a card's quiet header.
+
+- **Needs you.** `DecisionCard`'s meta line and `QuestionCardView`'s header (with `showsSource`, as on Home and in the Inbox) use it with the card's `projectName` and `sessionName`; the path comes from `AppModel.projectPath(ofSession:)`.
+- **Sessions.** `HomeSessionsCard` keeps `HomeModel.groups` (`AppModel.sessionGroups`, project by project) and draws a hairline between groups instead of a group header. Each `HomeSessionLineView` starts with the label (`SessionRowModel.projectPath`, `projectName` and `shortName`, in `SessionNameStyle`'s font and truncation) and the age; under it, indented past the badge, the `StatusChip` and the latest line. The rows still take the plain `HomeSessionLine` value and add no observation of their own.
+
 ## ⌘K: sessions and projects
 
 `CommandPalette.placeRows(sessions:projects:except:)` adds the other sessions (newest activity first) and the projects, at most 200 of each, under the sections **Sessions** and **Projects**, titled `›name`. `AppModel.paletteWithPlaces(for:)` appends them to the session's own rows when ⌘K opens and when the catalog changes. `PaletteState.ranked` lists them only once a query is typed. Choosing one performs `PaletteRow.Action.openSession(_:)` (`select(session:)`) or `.openProject(_:)` (`openProject`).
@@ -1869,8 +1888,8 @@ on the command backdrop. Nothing here asks the host anything until a row is open
     `status` (`working` running, `waitingOnMe` "Waiting for you", `idle` with background
     shells "Waiting on N shells", `errored` failed, `interrupted` stopped);
   - each subagent: a top-level call named `Task` or `Agent` (`TimelineStore.subagentTools`;
-    the host names Codex's `spawnAgent` calls `Agent` and its other collab calls, such as
-    `wait`, `Agents`, which are not subagents) that `TimelineStore.agentCalls` still holds. The store remembers when each was first seen (`noteAgentStart`, at most
+    the host names Codex's `spawnAgent` calls and its newer subagents (`subAgentActivity`,
+    CDX3) `Agent`, and its other collab calls, such as `wait`, `Agents`, which are not subagents) that `TimelineStore.agentCalls` still holds. The store remembers when each was first seen (`noteAgentStart`, at most
     `Limits.agentCalls`, 64) with the time of its first item (`TimelineItem.at`, set by
     the host), so a later update keeps its start. State from the call's
     status; steps are the calls nested under it, kept or only counted; elapsed is
@@ -1887,7 +1906,9 @@ on the command backdrop. Nothing here asks the host anything until a row is open
   - **One row per background subagent.** An agent task (`kind == .agent`) whose `toolUseId` is the id of a subagent
     call (`AgentCall.call.id`) replaces that call's row: the task row shows the call's steps
     and keeps the task's stop (`.task`), so that subagent stops alone. A call or task that
-    matches nothing (an older host names no call) stays its own row.
+    matches nothing (an older host names no call) stays its own row. A Codex subagent
+    (CDX3) is such a task while it runs; when it has ended, its row is `failed` when its
+    call failed (an interrupted subagent), else `done`.
 - **Tokens.** `AgentRow.tokens` (`TokenCount.valid`) shows in the row's detail line as
   `AgentRow.tokensText`: "850 tokens", "12.3k tokens", "1.2M tokens". No count, no text.
 - **Text.** Titles go through `CardText.plain` at `AgentRow.titleLimit` (120): ANSI,
@@ -1896,7 +1917,8 @@ on the command backdrop. Nothing here asks the host anything until a row is open
   widens the window with `showEarlier()` until the strip is drawn, opens it, puts
   `turnCursorId` on it and focuses the conversation); a Claude task sends
   `runCommand(.taskOutput(id:))`, whose answer is the command card above the composer; a
-  Codex task has nothing to open; the main agent jumps to the newest row.
+  Codex task opens the strip of the call it is merged with (a subagent, whose detail is its
+  last message), and otherwise has nothing to open; the main agent jumps to the newest row.
 - **Stop** (`x`; `stopAgent`): a background task goes through `stopBackgroundTask`, which
   sends `runCommand(.stopTask(id:), requestId:)` (the driver's `stop_task` for Claude,
   `thread/backgroundTerminals/terminate` for Codex; no presence, as for ⌘.). It sends
@@ -1904,7 +1926,9 @@ on the command backdrop. Nothing here asks the host anything until a row is open
   a session in a terminal. A subagent run in the background is its task row, stopped the
   same way ("Stop"). Any other subagent, and the main agent, is stopped with
   `interrupt(sessionId:)`, labelled "Interrupt turn": a foreground Claude subagent has no
-  task the client can name, and Codex has no request that stops one subagent.
+  task the client can name, and Codex has no request that stops one subagent. For the same
+  reason a Codex agent task has no stop (`AgentRows.stopsAlone`), here and in the
+  inspector's `BackgroundWorkView`.
 - **Answers.** Two things are kept apart. `AgentsViewState.pending` is, per session, the
   stops sent and not answered (`PendingStop`: task id, request id and `sentAt`, oldest
   first, at most 64); only an answer removes one, or giving up on it: `failCommands` (a
@@ -1945,8 +1969,24 @@ on the command backdrop. Nothing here asks the host anything until a row is open
   replaces the view; the palette then returns focus where the view took it from.
 - **Header chip.** `RunningAgentsChip` ("N agents") shows in the session header while
   `runningAgents(in:)` (running subagent calls, counted without building rows, plus live
-  tasks) is above 0; its help is `RunningAgentsChip.help`. Below the `chips` fit the chip is
-  left off the line and its help is listed in the "…" menu. The inspector's Agents part lists the rows.
+  tasks; a running call that a live agent task names is counted once, through
+  `TimelineStore.runningAgentCalls(excluding:)`) is above 0; its help is `RunningAgentsChip.help`. A session with a parallel limit
+  shows "N of M agents", red over the limit (`RunningAgentsChip.text`, `tone`; see
+  [agents-and-lifecycle.md](agents-and-lifecycle.md#parallel-limit)). Below the `chips` fit the chip is
+  left off the line and its help is listed in the "…" menu.
+- **Inspector's Agents part (AGT1, PAR1).** `InspectorAgentsSection` lists only the rows still at
+  work: `InspectorAgents` (`Sources/MCUI/Model/Session/InspectorAgents.swift`) takes
+  `agentRows(for:)` and the session's parallel limit (`AppModel.parallelLimit(of:)`), leaves out
+  the main agent and every row whose `AgentRow.isFinished` (`done`, `failed`, `stopped`), and
+  counts those as `finished`. Its `countText` is the header's "N running", or "N of M running"
+  with a limit (nil when none runs); `overLimitNotice` is the text `OverLimitNote` shows when
+  more live rows than the limit run (`ParallelLimitsModel.overLimitNotice`, which says Octopod
+  stops nothing); `finishedText` is the "N finished" link that opens the Agents view, and
+  `note` the part's text when nothing runs ("None running now.", or "No subagents or
+  background tasks." when nothing finished either). Finished rows never count against the
+  limit. The rows fade in and out with `InspectorMotion.rows`/`rowTransition`, keyed by the
+  live rows' ids; nothing animates under Reduce Motion. The Agents view itself still lists
+  every row.
 - **Older hosts.** Without `startedAt`, `toolUseId` and `tokens`, the view is as before:
   a task's start is when this client first saw it listed, a Claude agent run in the
   background can appear twice (its launching call, done once launched, and its task), no

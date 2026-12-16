@@ -29,7 +29,7 @@ extension HostEngine {
     /// `grant` is the grant sending it: a brief's start uses that grant's claim of the brief.
     public func performGranted(_ request: ClientMessage, grant: UUID) async -> [ServerMessage] {
         switch request {
-        case .startSession(let path, let prompt?, let mode?, .claude?, let model, let effort, let isolation?, nil, let origin?, let title)
+        case .startSession(let path, let prompt?, let mode?, .claude?, let model, let effort, let isolation?, nil, let origin?, let title, _)
             where origin.proposalId != nil && origin.messageId == nil && origin.ideaId == nil && origin.batch == nil
             && origin.revision == nil && SessionBrief.allowedModes.contains(mode):
             if let refusal = GrantText.refusal(prompt) { return [.error(refusal)] }

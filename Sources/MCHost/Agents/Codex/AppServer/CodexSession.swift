@@ -44,6 +44,9 @@ public actor CodexSession: AgentSession {
     /// A request of app-server's that this host will not answer: the user is told once.
     static let unanswerableRequestWarning = "unanswerable-request"
     static let extraDirectoriesWarning = "codex-extra-directories-ignored"
+    /// The notice row of a session whose cap Codex refused (`parallelCapRefused`).
+    static let parallelCapNoticeId = "octopod-parallel-cap"
+    static let parallelCapNotice = "Codex refused the parallel cap, so it isn’t enforced. The agent was still told the limit; Octopod stops nothing."
     static let mentionsAsTextWarning = "codex-mentions-sent-as-text"
     /// The step `timedOut` names when a write did not return.
     static let writeStep = "write"
@@ -93,6 +96,12 @@ public actor CodexSession: AgentSession {
     var failure: AgentFailure?
     /// The spec says the folder is trusted and Codex confirmed it. False until then.
     var trusted = false
+    /// The user's own developer instructions, read at the handshake for a session with a
+    /// parallel limit (PAR1); `unread` otherwise.
+    var userInstructions = CodexUserInstructions.unread
+    /// Codex refused the thread's cap on parallel agent threads: the thread was loaded again
+    /// without it, and the session says so once it is ready.
+    var parallelCapRefused = false
     var mode: PermissionMode
     /// What the next turn runs with: the spec's, else the thread's own.
     var model: String?
@@ -198,7 +207,10 @@ public actor CodexSession: AgentSession {
     var awaitingCompaction = false
     /// How the files a message names are checked. A test puts another in its place.
     let files: CodexFiles
+    /// The background terminals, as last listed.
     var background: [BackgroundTaskInfo] = []
+    /// What `background` last told: the terminals, then the subagents still at work.
+    var toldBackground: [BackgroundTaskInfo] = []
     /// A command ran in the turn: it may have left a background terminal behind.
     var turnRanCommand = false
     /// The re-reads that run now, and those asked for again meanwhile (`follow`).
@@ -410,6 +422,16 @@ public actor CodexSession: AgentSession {
         count(message.isRequest ? "request" : "notification")
         publish(mapper.map(message, at: time ?? clock()))
         refuse(mapper.takeReplies())
+        tellBackground()
+    }
+
+    /// Tells `background` when the terminals or the subagents at work changed: an idle
+    /// session with either is not finished.
+    func tellBackground() {
+        let all = Array((background + mapper.liveSubagents).prefix(BackgroundTaskInfo.maxTasks))
+        guard all != toldBackground else { return }
+        toldBackground = all
+        publish([.background(all)])
     }
 
     /// Queues refusals and makes sure they are being written. They go out from a task of

@@ -20,6 +20,7 @@ extension AppModel {
         case .supervisor(let row): performSupervisorRow(row)
         case .startStep(let id): startStep(id)
         case .lockApp: return lockApp()
+        case .studioTerminal(let place): openTerminal(from: place)
         case .askSupervisor(let text): askFromPalette(text, context: supervisorContext(for: supervisorTarget), returnTo: .none)
         }
         return true

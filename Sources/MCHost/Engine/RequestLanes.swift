@@ -110,7 +110,8 @@ actor RequestLane {
 /// `interactive` that starts a cold agent (`sendText`, `startSession`, `resumeSession`,
 /// `restartSession` and the rest). Messages that depend on each other's order share a lane:
 /// a session's input, its cancel and its interrupt; a watch and its unwatch; a verdict and a
-/// second verdict.
+/// second verdict. A Studio terminal's requests (TERM1) have `terminals`, so typing never
+/// waits behind a cold start, and its open, input and close keep their order.
 ///
 /// The lanes differ in how they answer. A slow request's replies may wait for the client to
 /// take what is ahead of them. Every other lane's replies never wait (`ClientWriter.push`),
@@ -121,18 +122,20 @@ struct RequestLanes: Sendable {
 
     /// Where a request goes (`ClientMessage.requestLane`).
     enum Kind: Sendable, Equatable {
-        case interactive, decisions, watches, slow
+        case interactive, decisions, watches, terminals, slow
     }
 
     let interactive: RequestLane
     let decisions: RequestLane
     let watches: RequestLane
+    let terminals: RequestLane
     let slow: RequestLane
 
     init(limits: RequestLane.Limits = RequestLane.Limits(), handle: @escaping Handler) {
         interactive = RequestLane(limits: limits) { await handle($0, true) }
         decisions = RequestLane(limits: limits) { await handle($0, true) }
         watches = RequestLane(limits: limits) { await handle($0, true) }
+        terminals = RequestLane(limits: limits) { await handle($0, true) }
         slow = RequestLane(limits: limits) { await handle($0, false) }
     }
 
@@ -146,12 +149,13 @@ struct RequestLanes: Sendable {
         case .interactive: interactive
         case .decisions: decisions
         case .watches: watches
+        case .terminals: terminals
         case .slow: slow
         }
     }
 
     func shutdown() async {
-        for lane in [interactive, decisions, watches, slow] { await lane.shutdown() }
+        for lane in [interactive, decisions, watches, terminals, slow] { await lane.shutdown() }
     }
 }
 
@@ -161,6 +165,7 @@ extension ClientMessage {
         switch self {
         case .decide, .answerQuestion: .decisions
         case .watchTimeline, .unwatchTimeline: .watches
+        case .readTerminalDirectory, .openTerminal, .terminalInput, .resizeTerminal, .closeTerminal: .terminals
         default: isSlowRequest ? .slow : .interactive
         }
     }

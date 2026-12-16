@@ -1,0 +1,10 @@
+{"comment":"Codex app-server refusing a thread start for a reason that is not the parallel cap. Hand-written; the error text is invented. Not a recording"}
+{"expect":{"method":"initialize","params":{"capabilities":{"experimentalApi":true}}},"capture":{"id":"id"}}
+{"send":{"id":"${id}","result":{"userAgent":"octopod/0.172.0","codexHome":"/tmp/octopod-scripted/codex-home","platformFamily":"unix","platformOs":"macos"}}}
+{"expect":{"method":"initialized"}}
+{"expect":{"method":"account/read"},"capture":{"id":"id"}}
+{"send":{"id":"${id}","result":{"account":{"type":"chatgpt","email":"<redacted>","planType":"prolite","workspaceName":null},"userId":"<redacted>","requiresOpenaiAuth":true}}}
+{"expect":{"method":"config/read","params":{"cwd":"${CWD}","includeLayers":true}},"capture":{"id":"id"}}
+{"send":{"id":"${id}","result":{"config":{"model":"gpt-6.2-astra","projects":{"/tmp/octopod-scripted":{"trust_level":"trusted"}}},"origins":{},"layers":[{"name":{"type":"user","file":"/tmp/octopod-scripted/codex-home/config.toml","profile":null},"version":"<redacted>","config":{"model":"gpt-6.2-astra","projects":{"/tmp/octopod-scripted":{"trust_level":"trusted"}}},"disabledReason":null}]}}}
+{"expect":{"method":"thread/start","params":{"cwd":"${CWD}","config":{"agents.max_concurrent_threads_per_session":2}}},"capture":{"id":"id"}}
+{"send":{"id":"${id}","error":{"code":-32600,"message":"invalid sandbox"}}}

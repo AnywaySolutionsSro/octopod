@@ -536,6 +536,21 @@ final class TestInstant: Sendable {
         await lanes.shutdown()
     }
 
+    /// TERM1: typing into a Studio terminal never waits behind a request of `interactive`.
+    @Test func terminalInputNeverWaitsBehindAnInteractiveRequest() async {
+        let handled = Handled()
+        let lanes = RequestLanes(limits: .init(requests: 1, bytes: 1_000)) { message, _ in await handled.handler(message) }
+        handled.hold()
+        #expect(await lanes.submit(.sendText(sessionId: "s", text: "cold start")) == .queued)
+        #expect(await eventually { handled.held == 1 })
+        let typed = ClientMessage.terminalInput(terminalId: UUID(), data: Data("ls\r".utf8))
+        #expect(await lanes.submit(typed) == .queued)
+        #expect(await eventually { handled.held == 2 })
+        #expect(handled.messages.last == typed)
+        handled.release()
+        await lanes.shutdown()
+    }
+
     @Test func slowRequestsAreTheLongAndTheLargeOnes() {
         let slow: [ClientMessage] = [
             .gitStatus(target: .session(id: "s")), .confirmGitAction(token: UUID()),
@@ -564,6 +579,14 @@ final class TestInstant: Sendable {
         ])
         #expect(ClientMessage.unwatchTimeline(sessionId: "s").requestLane == .watches)
         #expect(slow.allSatisfy { $0.requestLane == .slow })
+        // TERM1: a Studio terminal's requests keep their order on a lane of their own.
+        let id = UUID()
+        let terminals: [ClientMessage] = [
+            .readTerminalDirectory(place: .home), .openTerminal(terminalId: id, place: .home, directory: "/h", size: .standard),
+            .terminalInput(terminalId: id, data: Data("a".utf8)), .resizeTerminal(terminalId: id, size: .standard),
+            .closeTerminal(terminalId: id),
+        ]
+        #expect(terminals.allSatisfy { $0.requestLane == .terminals && !$0.isSlowRequest })
     }
 
     /// Z3 I-3: a send that starts a cold agent holds its own lane only. A verdict and a watch

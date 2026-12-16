@@ -99,6 +99,17 @@ public enum HostFeature: String, Sendable, CaseIterable {
     /// answered with `shellDirectory` and `shellRun`; the output goes to the agent with the
     /// session's next message (`ShellContext`). A client sends none of them to a host without it.
     case shellCommands
+    /// Reads `parallelLimit` in `startSession` and `resumeConversation` (PAR1): it refuses a
+    /// value outside `ParallelLimit.range`, keeps the session's limit, tells the agent the
+    /// number at every launch and sets the agent's own concurrency cap, and reports the limit
+    /// in `SessionLifecycleState.parallelLimit`. A client sends the field only to a host with
+    /// it, and offers no limit otherwise.
+    case parallelLimit
+    /// Runs interactive terminals on the Studio (TERM1): `readTerminalDirectory`, `openTerminal`
+    /// (from a laptop with a proof of `PresenceStatement.studioTerminal`), `terminalInput`,
+    /// `resizeTerminal` and `closeTerminal`, answered with `terminalDirectory` and the terminal
+    /// messages. A client sends none of them to a host without it, and offers no terminal.
+    case studioTerminals
 
     /// What a host built from this code announces. Listed by hand: a feature is announced
     /// only once the host serves it.
@@ -106,7 +117,7 @@ public enum HostFeature: String, Sendable, CaseIterable {
         .ping, .linkAck, .adaptiveAck, .structuredErrors, .structuredSessions, .confirmsInput, .signInTerminal, .runsProposedControls,
         .supervisorAssistant, .assistantEdits, .grants, .memoryView, .supervisorStreaming, .supervisorHelping,
         .messageAuthors, .agentUsage, .mcpServers, .folderTrust, .startOutcomes, .mcpUseInOctopod,
-        .boundPresence, .openRequests, .shellCommands,
+        .boundPresence, .openRequests, .shellCommands, .parallelLimit, .studioTerminals,
     ]
 
     /// The features a snapshot line announces, read without decoding anything else.
@@ -187,11 +198,14 @@ public enum ClientFeature: String, Sendable, CaseIterable {
     /// Reads `ServerMessage.shellRun` (CMD1). The host runs `runShell` only for such a client:
     /// an older one would never see the run's output or its end.
     case shellRuns
+    /// Reads the terminal messages (TERM1): `terminalOpened`, `terminalOutput`, `terminalBusy`
+    /// and `terminalEnded`. The host opens a terminal only for such a client.
+    case studioTerminals
 
     /// What a client built from this code announces.
     public static let current: Set<ClientFeature> = [
         .structuredErrors, .notesCards, .timelineAppend, .lineParts, .adaptiveAck, .threadDeltas, .agentUsage, .boundPresence,
-        .openRequests, .shellRuns,
+        .openRequests, .shellRuns, .studioTerminals,
     ]
 
     /// `current` as the `hello` carries it: raw values, sorted.
