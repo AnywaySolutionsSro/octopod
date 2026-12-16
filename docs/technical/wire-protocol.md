@@ -502,6 +502,10 @@ tool calls, and stops or reads a task with `runCommand(.stopTask(id:))` and
 it, or a `failure` whose `HostErrorSubject.requestId` names it, settles that stop. An answer
 without one (an older host) settles the oldest stop still awaited in that session
 ([client-structured-sessions.md](client-structured-sessions.md#agents-view)).
+A Codex host lists each subagent still at work as a `BackgroundTaskInfo` of kind `agent`
+whose `toolUseId` names its `Agent` row (CDX3). That uses fields every current client
+already reads, so it needs no feature flag: an older client shows the task and the row
+separately.
 
 Two existing messages gained optional fields:
 

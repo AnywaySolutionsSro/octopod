@@ -23,6 +23,7 @@ extension CodexSession {
     static let maxBranchLength = 255
     static let commitLengths = 7...64
     static let turnRunning = "turn running"
+    static let subagentStopRefusal = "Codex can't stop one subagent"
     static let modeChanged = "mode changed: send a message first"
     /// What a message for the next turn is refused with after the mode changed mid-turn.
     static let modeChangedMidTurn = "Mode changed: wait for this turn to end, then send"
@@ -178,7 +179,8 @@ extension CodexSession {
     /// trust as at the start. Its reply is judged like the first thread's (`threadLoaded`):
     /// `ready` names the new conversation. A thread that came back with another sandbox than
     /// was asked for ends the session. The old thread's background terminals are stopped
-    /// first: nothing would list or stop them once the session is on another thread.
+    /// first: nothing would list or stop them once the session is on another thread, and its
+    /// subagents are forgotten.
     private func newConversation() async throws(AgentFailure) -> CommandOutput {
         try await betweenTurns { () async throws(AgentFailure) -> CommandOutput in
             let previous = thread
@@ -193,6 +195,9 @@ extension CodexSession {
             guard thread != previous else { throw .refused("unreadable thread") }
             turnOf.removeAll()
             queued = [:]
+            // The old thread's subagents are no longer followed: they leave the background.
+            mapper.forgetSubagents()
+            tellBackground()
             return .done
         }
     }
@@ -222,9 +227,8 @@ extension CodexSession {
     /// new conversation.
     private func cleanTerminals(of thread: String) async {
         guard case .result = await call(.backgroundTerminalsClean(threadId: thread)) else { return count("background-unclean") }
-        guard !background.isEmpty else { return }
         background = []
-        publish([.background([])])
+        tellBackground()
     }
 
     /// The turn a row belongs to. An id the session saw no row for is taken as a turn's own
@@ -318,7 +322,10 @@ extension CodexSession {
 
     // MARK: Background terminals
 
+    /// Stops a background terminal. A subagent is refused: app-server has no request that
+    /// stops one subagent.
     private func stopTerminal(_ id: String) async throws(AgentFailure) -> CommandOutput {
+        guard mapper.spawned.value(id)?.isActivity != true else { throw .refused(Self.subagentStopRefusal) }
         let reply = try await request(.backgroundTerminalsTerminate(threadId: thread, id: try Self.itemId(id)))
         await reread(.background)
         guard WireField.bool(reply, "terminated") == true else { throw .refused("not running") }
@@ -334,9 +341,8 @@ extension CodexSession {
         // Its ids are unique (`CodexReplies.background`); the first would win if not.
         let known = background.reduce(into: [String: Date]()) { dates, task in dates[task.id] = dates[task.id] ?? task.startedAt }
         let listed = read.map { $0.with(startedAt: known[$0.id] ?? now) }
-        guard listed != background else { return }
         background = listed
-        publish([.background(listed)])
+        tellBackground()
     }
 
     // MARK: Search

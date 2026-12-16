@@ -255,6 +255,10 @@ struct SessionInspectorViewTests {
                 BackgroundWorkView(tasks: row.backgroundTasks, agent: .claude, isExpanded: expanded, onToggle: {}, onStop: { _ in }),
                 width: 320, height: 160)
         }
+        // CDX3: a Codex subagent has no Stop.
+        render(
+            BackgroundWorkView(tasks: [BackgroundTaskRow(F.reviewer)], agent: .codex, isExpanded: true, onToggle: {}, onStop: { _ in }),
+            width: 320, height: 160)
         // One running subagent: "1 agent".
         let one = F.model(sessions: [F.session(tasks: [F.shell])], items: [F.task("t9", "Look around")], sent: sent)
         #expect(one.runningAgents(in: F.claudeId) == 2)
