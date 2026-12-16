@@ -2,8 +2,9 @@ import Foundation
 import MCProtocol
 
 /// `!` in the composer (CMD1): the text after it runs as a shell command on the Studio, in
-/// the session's folder, instead of going to the agent. Each run is a card above the composer
-/// (`ShellRunCard`) with its output, its status, Copy and Stop. From a laptop every command is
+/// the session's folder, instead of going to the agent. Each run is a card in the conversation,
+/// after the row that was newest when it was run (CMD2, `ConversationEntry`), with its output,
+/// its status, Copy and Stop (`ShellRunCard`). From a laptop every command is
 /// signed with Touch ID for exactly that session, folder and command; on the Studio's own
 /// window it is not. Only the user's own Return sends one: nothing else in the app calls
 /// `runShellCommand`.
@@ -37,7 +38,8 @@ extension AppModel {
             showToast(.error, Self.shellInvalid)
             return false
         }
-        let run = ShellRunView(id: UUID(), sessionId: sessionId, command: command)
+        let run = ShellRunView(
+            id: UUID(), sessionId: sessionId, command: command, after: timelines[sessionId]?.visibleRows.last?.id)
         shellRuns[sessionId] = Array((shellCards(for: sessionId) + [run]).suffix(Self.maxShellCards))
         pendingShell[run.id] = command
         onSend(.readShellDirectory(sessionId: sessionId))
@@ -62,7 +64,7 @@ extension AppModel {
     }
 
     /// What the Touch ID prompt says: the command on one line, its length when it is cut
-    /// or spans lines (the card above the composer shows it whole), and the folder.
+    /// or spans lines (the card in the conversation shows it whole), and the folder.
     static func shellReason(_ command: String, directory: String) -> String {
         let line = CardText.plain(command, maxLength: shellReasonLength)
         let length = line == command ? "" : " (\(command.count) characters; the card shows it whole)"

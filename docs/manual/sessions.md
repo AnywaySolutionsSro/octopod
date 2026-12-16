@@ -113,7 +113,7 @@ The inspector is a column on the right of the conversation. Show or hide it with
 
 Its parts fold away with their headers:
 
-- **Agents:** each subagent and background task with its state, and "N of M running" with a [parallel limit](#parallel-work) (with a notice when more run); for an idle session with work in the background, that the agent continues when it ends, with **Stop** on each task. **Agents view (⌘⇧A)** opens the Agents view.
+- **Agents:** each subagent and background task still at work, with its state; for an idle session with work in the background, that the agent continues when it ends, with **Stop** on each task. A subagent or task leaves the list as soon as it has finished (done, failed or stopped); it fades out, or simply goes with Reduce Motion on. The header counts only those still running (**2 running**, or **2 of 4 running** with a [parallel limit](#parallel-work)); when more run than the limit, the part says so and that Octopod stops nothing. When none is running, the part says **None running now.** (or **No subagents or background tasks.** if the session never started one). **N finished** and **Agents view (⌘⇧A)** open the Agents view, which still lists the finished ones.
 - **Plan:** while the agent has a plan, how many steps are done and each step.
 - **Changes:** the branch and how many files changed, with **Review changes**.
 - **Artifacts:** the session's files, with **Preview**, **Open** and **Download** (**Show in Finder** on the Studio). **All artifacts…** opens the Artifacts sheet.
@@ -184,7 +184,7 @@ What holds the limit:
 - **Claude** is told the number, and its own setting stops it from running more subagents at once. Background shells are only asked.
 - **Codex** is told the number in its developer instructions, after your own ones, and its own setting caps the agent threads it opens. Background terminals are only asked. If Codex refuses that setting, the session starts anyway, without the cap, and the conversation says "Codex refused the parallel cap, so it isn’t enforced. The agent was still told the limit; Octopod stops nothing." When Codex doesn't let Octopod read your own instructions, it gets the cap alone, so yours are never replaced.
 
-Octopod itself never stops anything because of the limit. While work runs, the header chip counts it against the limit ("2 of 4 agents"), and the inspector's **Agents** part says "2 of 4 running". When more run than the limit, the chip turns red and the inspector says, for example, "5 running, over this session's limit of 4. Octopod stops nothing; the agent was asked to stay within it." Stop work yourself from the **Agents** view if you want to.
+Octopod itself never stops anything because of the limit. While work runs, the header chip and the inspector's **Agents** part count it against the limit (see [The inspector](#the-inspector)); finished work doesn't count. When more run than the limit, the chip turns red and the inspector says, for example, "5 running, over this session's limit of 4. Octopod stops nothing; the agent was asked to stay within it." Stop work yourself from the **Agents** view if you want to.
 
 With an older Octopod on the Studio there is no **Parallel** choice in **Options** and no **Parallel ·** menu, and sessions start without a limit.
 
@@ -194,7 +194,7 @@ When an idle session still runs something in the background, its status says so 
 
 ## Agents
 
-The **Agents** view lists everything a session runs: the main agent, each subagent it started, and each background task (a shell or an agent). Open it with ⇧⌘A, with **Agents** in the command palette (⌘K), or from **Session › Agents…**. While a subagent or background task runs, the session header says so (**2 agents**, or **2 of 4 agents** with a [parallel limit](#parallel-work)); click it to open the view. The inspector's **Agents** part lists them too.
+The **Agents** view lists everything a session runs: the main agent, each subagent it started, and each background task (a shell or an agent). Open it with ⇧⌘A, with **Agents** in the command palette (⌘K), or from **Session › Agents…**. While a subagent or background task runs, the session header says so (**2 agents**, or **2 of 4 agents** with a [parallel limit](#parallel-work)); click it to open the view. The inspector's **Agents** part lists them too, while they run; the Agents view keeps them after they finish.
 
 Each row shows the title (the subagent's task, or the command), what it is (**Main agent**, **Subagent**, **Background shell**, **Background agent**), when it started, how long it ran, a subagent's steps, the tokens it used when the agent reports them ("6.0k tokens"), and its state: **Running**, **Waiting on 2 shells**, **Waiting for you**, **Idle**, **Done**, **Failed** or **Stopped**. Times are the Studio's: a background task started when the Studio first heard of it. A Claude subagent run in the background is one row, a **Background agent** with the subagent's steps. Codex calls that only wait for or message a subagent are not listed as subagents. The view lists the last 64 subagents and 64 background tasks of the session.
 

@@ -394,6 +394,8 @@ On a project page the question goes to that project's **Thread** instead, and th
 
 The supervisor panel (⌘J, or **View › Supervisor**) opens beside Inbox, Sessions, Decided for you and the Dashboard, and on Home in a narrow window. Ask it about whatever you are looking at: an approval, a session, your decisions. It only ever advises.
 
+The panel slides in over the right side of the window, 760 points wide. In a narrower window it is narrower, so the left part of the window still shows beside it.
+
 Where a page has a supervisor conversation of its own, the panel and its sparkle tab don't show, and a swipe doesn't bring them out:
 
 - **Home** in a wide window: the panel is docked on the right. ⌘J puts the keyboard in its message field, or gives it back.

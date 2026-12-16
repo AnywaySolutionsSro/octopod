@@ -1,7 +1,7 @@
 import Foundation
 import MCProtocol
 
-/// One `!` command of a session as its card draws it (CMD1): the command, the folder, the
+/// One `!` command of a session as its card in the conversation draws it (CMD1, CMD2): the command, the folder, the
 /// output so far and how it ended. The host's text is the command's own output, so it is
 /// cleaned here (`TextSanitizer.multiline`), once per update, before anything draws it.
 public struct ShellRunView: Equatable, Identifiable, Sendable {
@@ -20,6 +20,9 @@ public struct ShellRunView: Equatable, Identifiable, Sendable {
     public let sessionId: String
     /// As typed, cleaned to one line for the card's title.
     public let command: String
+    /// The conversation's newest row when it was run: the run is drawn after that row, and
+    /// the rows that came later below it (`ConversationEntry.merge`). Nil when there was none.
+    public let after: String?
     public private(set) var directory: String
     public private(set) var phase: Phase
     /// The output as received, at most `ShellLimits.maxOutputBytes`.
@@ -30,10 +33,11 @@ public struct ShellRunView: Equatable, Identifiable, Sendable {
     public var isExpanded = true
     public var isStopping = false
 
-    public init(id: UUID, sessionId: String, command: String, directory: String = "") {
+    public init(id: UUID, sessionId: String, command: String, directory: String = "", after: String? = nil) {
         self.id = id
         self.sessionId = sessionId
         self.command = command
+        self.after = after
         self.directory = directory
         phase = .starting
     }

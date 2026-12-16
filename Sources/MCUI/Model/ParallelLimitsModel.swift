@@ -101,13 +101,13 @@ public final class ParallelLimitsModel {
     }
 
     /// "2 of 4" when the session has a limit, else the count alone.
-    public static func count(_ running: Int, limit: Int?) -> String {
+    public nonisolated static func count(_ running: Int, limit: Int?) -> String {
         limit.map { "\(running) of \($0)" } ?? "\(running)"
     }
 
     /// The notice for a session that runs more than its limit; nil within it. Octopod stops
     /// nothing: the agent was asked to stay within the limit, and only its own cap enforces it.
-    public static func overLimitNotice(running: Int, limit: Int?) -> String? {
+    public nonisolated static func overLimitNotice(running: Int, limit: Int?) -> String? {
         guard let limit, running > limit else { return nil }
         return "\(running) running, over this session’s limit of \(limit). Octopod stops nothing; the agent was asked to stay within it."
     }

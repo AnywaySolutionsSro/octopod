@@ -169,9 +169,6 @@ struct ParallelLimitTests {
         #expect(RunningAgentsChip.text(2, limit: 4) == "2 of 4 agents")
         #expect(RunningAgentsChip.text(1, limit: 1) == "1 of 1 agent")
         #expect(RunningAgentsChip.help(2, limit: 4).hasPrefix("2 agents running · at most 4 at once"))
-        #expect(InspectorAgentsSection.count(rows: 3, running: 2, limit: 4) == "2 of 4 running")
-        #expect(InspectorAgentsSection.count(rows: 3, running: 2) == "2 running")
-        #expect(InspectorAgentsSection.count(rows: 3, running: 0, limit: 4) == "3")
         #expect(ParallelLimitsModel.overLimitNotice(running: 4, limit: 4) == nil)
         #expect(ParallelLimitsModel.overLimitNotice(running: 5, limit: nil) == nil)
         let notice = ParallelLimitsModel.overLimitNotice(running: 5, limit: 4) ?? ""
