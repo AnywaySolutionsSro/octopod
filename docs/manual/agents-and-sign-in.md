@@ -73,5 +73,6 @@ The **New sessions** card sets what New session starts with:
 
 - **Default agent**: "Preselected in New session when both are installed." **Host default** leaves it to the Studio.
 - Each agent's **Model** and **Effort**, or **Default**.
+- **Parallel work**: how many subagents and background tasks a new session may run at once: **No limit**, or 1 to 16 ("4 at once"). See [Parallel work](sessions.md#parallel-work).
 
-You can change both for one session in New session's **Options**, and later in the composer's menus.
+You can change the model and effort for one session in New session's **Options**, and later in the composer's menus. The parallel limit can be changed per project on its page, and per session under **Options**, before the session starts.

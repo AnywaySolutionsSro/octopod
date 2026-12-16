@@ -359,8 +359,9 @@ extension HostEngine {
 
     /// What a driver starts the session's agent with: the agent's executable, the folder the
     /// session runs in (its worktree, when it has one), the model and effort it was started
-    /// with, and the app's environment scrubbed of API keys with the login shell's `PATH`,
-    /// with Octopod's `octopod-open` as its browser (`openEnvironment(for:)`).
+    /// with, its parallel limit (`Store+Parallel`), and the app's environment scrubbed of API
+    /// keys with the login shell's `PATH`, with Octopod's `octopod-open` as its browser
+    /// (`openEnvironment(for:)`).
     ///
     /// `folderTrusted` only lets a driver ask the agent: the Codex driver loads a folder
     /// writable only when Codex's own user config records it as trusted. The engine has no
@@ -379,8 +380,10 @@ extension HostEngine {
         case .unknown: throw .unsupported("unknown agent")
         }
         let stored: LaunchRecord?
+        let parallelLimit: Int?
         do {
             stored = try store.launchRecord(sessionId: session.id)
+            parallelLimit = try store.parallelLimit(sessionId: session.id)
         } catch {
             throw .refused(Self.storeCode)
         }
@@ -396,7 +399,7 @@ extension HostEngine {
             folderTrusted: true,
             environment: withOpener(AgentEnvironment.scrubbed(agentEnvironment(), path: await cleanedSessionPath()), for: session.id),
             gitRoot: Self.gitRoot(of: session.projectPath), lastAppliedPolicy: storedPolicy(of: session.id),
-            uploadFolder: uploadFolder(of: session.id), trustScope: trustScope)
+            uploadFolder: uploadFolder(of: session.id), trustScope: trustScope, parallelLimit: parallelLimit)
     }
 
     /// Why the registry refused a driver, as the launch's refusal.

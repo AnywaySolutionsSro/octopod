@@ -122,7 +122,7 @@ Drivers and the engine are tested against recorded protocol lines, never against
 -p --input-format stream-json --output-format stream-json --verbose
 --include-partial-messages --replay-user-messages --permission-prompt-tool stdio
 --permission-mode <mode> (--session-id <uuid> | --resume <id> [--fork-session [--resume-session-at <msg>]])
-[--model <m>] [--effort <e>] [--add-dir <d>]…
+[--model <m>] [--effort <e>] [--add-dir <d>]… [--append-system-prompt <parallel guidance>]
 ```
 
 - Modes: `rules` is `default`, then `acceptEdits`, `plan`, and `bypass` is `bypassPermissions`.
@@ -132,6 +132,10 @@ Drivers and the engine are tested against recorded protocol lines, never against
   agents, hooks, MCP servers and CLAUDE.md. The line never has `--bare`, `--settings`,
   `--setting-sources`, `--strict-mcp-config`, `--disable-slash-commands` or
   `--dangerously-skip-permissions`. Tests check this for every mode and conversation kind.
+- A session with a parallel limit gets `--append-system-prompt` with Octopod's fixed text
+  (`ParallelPrompt.guidance`) last, and `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` set to the limit
+  in its environment (`ClaudeLaunch.concurrencyVariable`), after the `CLAUDE*` scrub. See
+  [agents-and-lifecycle.md](agents-and-lifecycle.md#parallel-limit).
 - Checked values:
   - Conversation and message ids must be UUIDs.
   - Model and effort must pass `LaunchRecord.isSafeOption`.

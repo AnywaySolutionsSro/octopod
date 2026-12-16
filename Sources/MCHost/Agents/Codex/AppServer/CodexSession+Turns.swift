@@ -190,11 +190,7 @@ extension CodexSession {
     /// `call`, with anything but a result thrown: `timedOut(<method>)`, `refused` with
     /// app-server's error code (never its message), or what the session ended with.
     func request(_ method: CodexMethod, writeId: UUID? = nil, id: Int64? = nil) async throws(AgentFailure) -> JSONValue {
-        switch await call(method, writeId: writeId, id: id) {
-        case .result(let value): return value
-        case .error(let code, _): throw Self.refusal(code)
-        case .failed(let failure): throw failure
-        }
+        try Self.value(of: await call(method, writeId: writeId, id: id))
     }
 
     static func refusal(_ code: Int) -> AgentFailure {

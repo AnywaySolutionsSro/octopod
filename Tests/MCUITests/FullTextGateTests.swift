@@ -165,7 +165,7 @@ struct FullTextGateTests {
 
         let open = StartKeys(model: model, target: target, approvedPrompt: proposal.prompt)
         #expect(open.handle(FakeKeyPress(key: KeyEquivalent("1"), modifiers: [])) == .handled)
-        #expect(sent.all.contains { if case .startSession(_, let prompt, _, _, _, _, _, _, _, _) = $0 { prompt == proposal.prompt } else { false } })
+        #expect(sent.all.contains { if case .startSession(_, let prompt, _, _, _, _, _, _, _, _, _) = $0 { prompt == proposal.prompt } else { false } })
     }
 }
 
@@ -183,7 +183,7 @@ struct StartApprovalTests {
     }
 
     var starts: [String?] {
-        sent.all.compactMap { if case .startSession(_, let prompt, _, _, _, _, _, _, _, _) = $0 { prompt } else { nil } }
+        sent.all.compactMap { if case .startSession(_, let prompt, _, _, _, _, _, _, _, _, _) = $0 { prompt } else { nil } }
     }
 
     @Test func anIdeaCardStartsOnlyOnceItsWholePromptWasShown() throws {

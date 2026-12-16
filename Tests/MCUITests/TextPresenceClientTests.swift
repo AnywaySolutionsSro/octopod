@@ -74,7 +74,7 @@ struct TextPresenceClientTests {
         await confirmed(model)
         #expect(signer.signed == [.startPrompt(projectPath: "/Users/me/atelier", mode: .plan, prompt: "read @/etc/hosts")])
         #expect(signer.reasons == [AppModel.textReason("read @/etc/hosts")])
-        #expect(sent.all.contains { if case .startSession(_, "read @/etc/hosts", .plan, _, _, _, _, .some, _, _) = $0 { true } else { false } })
+        #expect(sent.all.contains { if case .startSession(_, "read @/etc/hosts", .plan, _, _, _, _, .some, _, _, _) = $0 { true } else { false } })
         model.startSession(projectPath: "/Users/me/atelier", prompt: "fix @Sources/a.swift", permissionMode: .rules)
         await confirmed(model)
         #expect(signer.signed.count == 1)

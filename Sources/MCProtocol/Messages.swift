@@ -55,11 +55,13 @@ public enum ClientMessage: Codable, Sendable, Hashable {
     /// proposal it starts, if any: the host records the start and refuses a second one.
     /// `title` is the name the user gave it (`SessionInfo.title`), nil for none; the host
     /// refuses one it would not accept in `renameSession`, and a host that predates it
-    /// ignores it.
+    /// ignores it. `parallelLimit` is the most subagents and background tasks the session
+    /// may run at once (`ParallelLimit`), nil for no limit; sent only to a host that
+    /// announces `HostFeature.parallelLimit`, which refuses one outside the range.
     case startSession(
         projectPath: String, prompt: String?, permissionMode: PermissionMode? = nil, agent: AgentKind? = nil,
         model: String? = nil, effort: String? = nil, isolation: SessionIsolation? = nil,
-        proof: PresenceProof? = nil, origin: StartOrigin? = nil, title: String? = nil)
+        proof: PresenceProof? = nil, origin: StartOrigin? = nil, title: String? = nil, parallelLimit: Int? = nil)
     /// Names the session (`SessionInfo.title`, W4-NAME); nil or blank clears the name. The
     /// host answers an unknown session with "unknown session" and a name it refuses with an
     /// error, and otherwise with the session's `sessionUpdated`. A host that predates it
@@ -165,11 +167,12 @@ public enum ClientMessage: Codable, Sendable, Hashable {
     case setSessionModel(sessionId: String, model: String?, effort: String?)
     /// Restarts an idle session, keeping its conversation.
     case restartSession(sessionId: String)
-    /// Starts a session that continues a saved conversation of this project.
+    /// Starts a session that continues a saved conversation of this project. `parallelLimit`
+    /// as in `startSession`.
     case resumeConversation(
         projectPath: String, agent: AgentKind, conversationId: String,
         permissionMode: PermissionMode? = nil, model: String? = nil, effort: String? = nil,
-        proof: PresenceProof? = nil)
+        proof: PresenceProof? = nil, parallelLimit: Int? = nil)
     /// Signs the host's agent in again; the host answers with `loginPrompt`.
     /// From a laptop it needs a presence proof (`PresenceStatement.signIn`), for either agent.
     case beginLogin(agent: AgentKind, proof: PresenceProof? = nil)

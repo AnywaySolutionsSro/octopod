@@ -101,7 +101,7 @@ import Testing
             let clicks = SupervisorLogs.Box<[String?]>([])
             let (service, path) = (rig.service, rig.path)
             rig.during.withLock { $0 = { request in
-                guard case .startSession(_, _, _, _, _, _, _, _, let origin?, _) = request else { return }
+                guard case .startSession(_, _, _, _, _, _, _, _, let origin?, _, _) = request else { return }
                 // A click, and a start naming some other grant, while the grant's start is on its way.
                 let click = await service.startRefusal(origin, projectPath: path)
                 let stranger = await service.startRefusal(origin, projectPath: path, grant: UUID())

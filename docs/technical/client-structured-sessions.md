@@ -1964,17 +1964,23 @@ on the command backdrop. Nothing here asks the host anything until a row is open
   replaces the view; the palette then returns focus where the view took it from.
 - **Header chip.** `RunningAgentsChip` ("N agents") shows in the session header while
   `runningAgents(in:)` (running subagent calls, counted without building rows, plus live
-  tasks) is above 0; its help is `RunningAgentsChip.help`. Below the `chips` fit the chip is
+  tasks) is above 0; its help is `RunningAgentsChip.help`. A session with a parallel limit
+  shows "N of M agents", red over the limit (`RunningAgentsChip.text`, `tone`; see
+  [agents-and-lifecycle.md](agents-and-lifecycle.md#parallel-limit)). Below the `chips` fit the chip is
   left off the line and its help is listed in the "…" menu.
-- **Inspector's Agents part (AGT1).** `InspectorAgentsSection` lists only the rows still at
+- **Inspector's Agents part (AGT1, PAR1).** `InspectorAgentsSection` lists only the rows still at
   work: `InspectorAgents` (`Sources/MCUI/Model/Session/InspectorAgents.swift`) takes
-  `agentRows(for:)`, leaves out the main agent and every row whose `AgentRow.isFinished`
-  (`done`, `failed`, `stopped`), and counts those as `finished`. Its `countText` is the
-  header's "N running" (nil when none runs), `finishedText` the "N finished" link that opens
-  the Agents view, and `note` the part's text when nothing runs ("None running now.", or
-  "No subagents or background tasks." when nothing finished either). The rows fade in and out
-  with `InspectorMotion.rows`/`rowTransition`, keyed by the live rows' ids; nothing animates
-  under Reduce Motion. The Agents view itself still lists every row.
+  `agentRows(for:)` and the session's parallel limit (`AppModel.parallelLimit(of:)`), leaves out
+  the main agent and every row whose `AgentRow.isFinished` (`done`, `failed`, `stopped`), and
+  counts those as `finished`. Its `countText` is the header's "N running", or "N of M running"
+  with a limit (nil when none runs); `overLimitNotice` is the text `OverLimitNote` shows when
+  more live rows than the limit run (`ParallelLimitsModel.overLimitNotice`, which says Octopod
+  stops nothing); `finishedText` is the "N finished" link that opens the Agents view, and
+  `note` the part's text when nothing runs ("None running now.", or "No subagents or
+  background tasks." when nothing finished either). Finished rows never count against the
+  limit. The rows fade in and out with `InspectorMotion.rows`/`rowTransition`, keyed by the
+  live rows' ids; nothing animates under Reduce Motion. The Agents view itself still lists
+  every row.
 - **Older hosts.** Without `startedAt`, `toolUseId` and `tokens`, the view is as before:
   a task's start is when this client first saw it listed, a Claude agent run in the
   background can appear twice (its launching call, done once launched, and its task), no

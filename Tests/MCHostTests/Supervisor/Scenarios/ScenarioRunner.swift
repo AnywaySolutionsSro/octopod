@@ -116,7 +116,7 @@ final class ScenarioRunner: Sendable {
                 token: UUID(), action: action, target: target, directory: "/p", command: ["git", "push"],
                 expiresAt: clock.now.addingTimeInterval(60)))]
         }
-        guard let service, case .startSession(let path, _, _, _, _, _, _, _, let origin?, _) = request else { return [] }
+        guard let service, case .startSession(let path, _, _, _, _, _, _, _, let origin?, _, _) = request else { return [] }
         if let refusal = await service.startRefusal(origin, projectPath: path, grant: grant) { return [.error(refusal)] }
         let id = "s-\(started.withLock { $0 += 1; return $0 })"
         try? store.upsert(SessionInfo(id: id, name: id, projectPath: path, status: .working, lastActivity: clock.now, task: nil))

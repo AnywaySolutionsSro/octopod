@@ -107,6 +107,7 @@ extension HostErrorCode {
         "empty message": .invalid,
         "invalid conversation": .invalid,
         "unknown model or effort": .invalid,
+        HostEngine.parallelLimitReason: .invalid,
         HostEngine.tooManyMentions: .invalid,
         HostEngine.invalidMention: .invalid,
         HostEngine.slowDown: .busy,

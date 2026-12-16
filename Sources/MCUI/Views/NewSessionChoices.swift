@@ -138,6 +138,7 @@ struct NewSessionOptionsRow: View {
                 if model.newSessionProjectPath.map(model.isGitProject) != false {
                     WorktreeOptionRow(git: model.git)
                 }
+                ParallelOptionRow(parallel: model.parallel, projectPath: model.newSessionProjectPath)
             }
         }
         .padding(Metrics.md)

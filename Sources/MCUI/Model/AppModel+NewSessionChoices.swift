@@ -32,6 +32,7 @@ extension AppModel {
     func resetNewSessionChoices() {
         newSessionAgent = preferredAgent
         isNewSessionOptionsOpen = false
+        parallel.newSessionChoice = nil
         resetModelChoice()
         newSessionConversationId = nil
     }
@@ -111,7 +112,8 @@ extension AppModel {
         let model = agents.modelLabel(choice.model, agent: newSessionAgent) ?? "Default model"
         let effort = choice.effort.map { $0.capitalized + " effort" } ?? "default effort"
         let worktree = git.separateWorktree && newSessionProjectPath.map(isGitProject) != false
-        return model + " · " + effort + (worktree ? " · own worktree" : "")
+        let limit = parallel.limit(forProject: newSessionProjectPath, override: parallel.newSessionChoice)
+        return model + " · " + effort + (worktree ? " · own worktree" : "") + (limit.map { " · \($0) at once" } ?? "")
     }
 
     /// The efforts the Options offer for the model they would start.
@@ -126,7 +128,7 @@ extension AppModel {
     public func startSession(
         projectPath: String, prompt: String?, permissionMode: PermissionMode = .rules, agent: AgentKind = .claude,
         model: String? = nil, effort: String? = nil, isolation: SessionIsolation = .sameCheckout,
-        origin: StartOrigin? = nil, title: String? = nil
+        origin: StartOrigin? = nil, title: String? = nil, parallelChoice: ParallelChoice? = nil
     ) {
         let path = projectPath.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !path.isEmpty else { return }
@@ -136,6 +138,8 @@ extension AppModel {
         // Claude and the same checkout are what a host that knows neither field does; the proof
         // signs the isolation as it is sent.
         let sentIsolation: SessionIsolation? = isolation == .worktree ? .worktree : nil
+        // The session's choice, else its project's, else the default; only to a host that keeps it.
+        let parallelLimit = parallel.limit(forProject: path, override: parallelChoice)
         sendStart(
             projectPath: path, mode: permissionMode, agent: agent, prompt: sent, conversationId: nil,
             isolation: sentIsolation, model: model, effort: effort, declined: startDeclined
@@ -143,7 +147,7 @@ extension AppModel {
             .startSession(
                 projectPath: path, prompt: sent, permissionMode: permissionMode,
                 agent: agent == .claude ? nil : agent, model: model, effort: effort,
-                isolation: sentIsolation, proof: proof, origin: origin, title: title)
+                isolation: sentIsolation, proof: proof, origin: origin, title: title, parallelLimit: parallelLimit)
         }
     }
 

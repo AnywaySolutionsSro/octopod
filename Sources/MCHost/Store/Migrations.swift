@@ -150,6 +150,8 @@ enum Migrations {
         // 22: the messages handed to agents, by client id (`Store+Inputs`), so one sent again
         // after a restart is not given to its agent twice.
         Store.inputsMigration,
+        // 23: each session's parallel limit (PAR1, `Store+Parallel`).
+        Store.parallelMigration,
     ]
 
     static let sessionLaunch = [

@@ -79,7 +79,7 @@ struct FolderTrustClientTests {
         model.useRulesInstead()
         #expect(model.newSessionPermissionMode == .rules)
         model.submitNewSession()
-        guard case .startSession(_, _, .rules?, .codex?, _, _, _, _, _, _)? = starts.last else {
+        guard case .startSession(_, _, .rules?, .codex?, _, _, _, _, _, _, _)? = starts.last else {
             Issue.record("\(sent.all)")
             return
         }

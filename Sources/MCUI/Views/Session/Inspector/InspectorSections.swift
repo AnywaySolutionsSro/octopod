@@ -15,11 +15,12 @@ struct InspectorAgentsSection: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let agents = InspectorAgents(model.agentRows(for: session.id))
+        let agents = InspectorAgents(model.agentRows(for: session.id), limit: model.parallelLimit(of: session.id))
         InspectorSectionView(section: .agents, store: store, count: agents.countText) {
             if let note = agents.note {
                 InspectorNote(text: note)
             }
+            OverLimitNote(notice: agents.overLimitNotice)
             ForEach(agents.live) { row in
                 AgentRowView(row: row, isSelected: false, now: model.now, onOpen: open)
                     .transition(InspectorMotion.rowTransition(reduceMotion: reduceMotion))

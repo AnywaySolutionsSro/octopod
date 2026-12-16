@@ -27,6 +27,11 @@ enum ClaudeLaunch {
     static let strippedPrefixes = ["CLAUDE", "ANTHROPIC"]
     /// Kept although its prefix is stripped: the user's own config folder, as in their terminal.
     static let keptVariables: Set<String> = ["CLAUDE_CONFIG_DIR"]
+    /// Claude's own cap on the subagents running at once in one session (Claude Code
+    /// 2.1.217 or newer; documented in its environment variables). Set to the session's
+    /// parallel limit (PAR1), after the scrub, so neither the app's nor the user's value
+    /// reaches the child.
+    static let concurrencyVariable = "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS"
 
     static let streamArguments = [
         "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
@@ -51,15 +56,17 @@ enum ClaudeLaunch {
 
     /// What the transport runs: the spec's executable (an absolute file path) in its working
     /// directory (likewise), with the spec's environment minus every `CLAUDE*` and
-    /// `ANTHROPIC*` variable except `keptVariables`.
+    /// `ANTHROPIC*` variable except `keptVariables`, and with `concurrencyVariable` set to
+    /// the session's parallel limit when it has one.
     static func transportSpec(_ spec: AgentLaunchSpec) throws(AgentFailure) -> TransportSpec {
         guard spec.agent == .claude else { throw .unsupported("not a Claude session") }
         try require(isSafeFile(spec.executable), "executable", spec.executable.path)
         try require(isSafeFile(spec.workingDirectory), "working directory", spec.workingDirectory.path)
         let arguments = try checkedArguments(spec)
-        let environment = spec.environment.filter { name, _ in
+        var environment = spec.environment.filter { name, _ in
             keptVariables.contains(name) || !strippedPrefixes.contains { name.hasPrefix($0) }
         }
+        if let limit = spec.parallelLimit { environment[concurrencyVariable] = String(limit) }
         return TransportSpec(
             executable: spec.executable, arguments: arguments, environment: environment,
             workingDirectory: spec.workingDirectory)
@@ -79,6 +86,16 @@ enum ClaudeLaunch {
         let options = try optionArguments(model: spec.model, effort: spec.effort)
         let directories = try directoryArguments(spec.extraDirectories)
         return streamArguments + ["--permission-mode", modeValue(spec.mode)] + conversation + options + directories
+            + parallelArguments(spec.parallelLimit)
+    }
+
+    /// The session's parallel limit, appended to Claude's own system prompt (PAR1): Octopod's
+    /// fixed text with the number, never the user's. Claude records a conversation's prompt
+    /// on its first request, so a resumed conversation keeps the text it started with until
+    /// it is compacted.
+    private static func parallelArguments(_ limit: Int?) -> [String] {
+        guard let limit else { return [] }
+        return ["--append-system-prompt", ParallelPrompt.guidance(limit: limit)]
     }
 
     /// Claude's conversation and message ids are UUIDs; anything else is refused, so an id can

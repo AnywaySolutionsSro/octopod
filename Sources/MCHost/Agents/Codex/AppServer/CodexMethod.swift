@@ -10,11 +10,21 @@ struct CodexThreadParams: Sendable, Equatable {
     let effort: String?
     /// The user's Codex hooks run, as in their terminal. Off only when the session asks.
     let hooksEnabled: Bool
+    /// The session's parallel limit (PAR1); nil for none.
+    let parallelLimit: Int?
+    /// The user's own developer instructions, as Codex read them; kept ahead of the guidance.
+    let instructions: CodexUserInstructions
+    /// False after Codex refused the cap: the guidance is sent without it.
+    let capsThreads: Bool
 
     init(
         cwd: String, sandbox: CodexSandboxMode, approvalPolicy: CodexApprovalPolicy, model: String?, effort: String?,
-        hooksEnabled: Bool = true
+        hooksEnabled: Bool = true, parallelLimit: Int? = nil, instructions: CodexUserInstructions = .unread,
+        capsThreads: Bool = true
     ) {
+        self.capsThreads = capsThreads
+        self.parallelLimit = parallelLimit
+        self.instructions = instructions
         self.cwd = cwd
         self.sandbox = sandbox
         self.approvalPolicy = approvalPolicy
@@ -185,7 +195,9 @@ extension CodexMethod {
         let policy: [String: JSONValue?] = [
             "cwd": .string(thread.cwd), "sandbox": thread.sandbox.json, "approvalPolicy": thread.approvalPolicy.json,
             "model": thread.model.map(JSONValue.string),
-            "config": CodexLaunch.config(effort: thread.effort, hooksEnabled: thread.hooksEnabled),
+            "config": CodexLaunch.config(
+                effort: thread.effort, hooksEnabled: thread.hooksEnabled, parallelLimit: thread.parallelLimit,
+                instructions: thread.instructions, capsThreads: thread.capsThreads),
         ]
         precondition(Set(extra.keys).isDisjoint(with: policy.keys))
         var members = extra

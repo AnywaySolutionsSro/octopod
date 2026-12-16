@@ -26,6 +26,7 @@ From left to right:
 - **The name and path** of the project.
 - **The branch and pull request**, such as "main" with **#41 Open** (green), **#41 Merged** or **#41 Draft**. Click it to open **Git…** (see [Git, worktrees and change review](git-and-review.md)). A folder without git shows **no git** instead.
 - **The supervisor chip**: **Supervisor · Active**, **Supervisor · Limited · $X of $Y** (amber), **Supervisor · Stopped**, or **Supervisor · Not configured** with **Set up in Settings**.
+- **Parallel · N**: how many subagents and background tasks new sessions in this project may run at once. Click it for **Default (…)**, **No limit** or a number. It applies to sessions started afterwards and is kept on this Mac. Hidden with an older Octopod on the Studio. See [Parallel work](sessions.md#parallel-work).
 - **Ports**, once the project has a session: the dev servers of its sessions.
 - **MCP servers**: the project's MCP servers (see [MCP servers](mcp-servers.md)).
 - **Back** (Escape).

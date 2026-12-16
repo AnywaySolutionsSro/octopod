@@ -28,7 +28,7 @@ import Testing
                 at: h.clock.now)
         }
         func send(_ proof: PresenceProof) async -> [ServerMessage] {
-            guard case .startSession(let p, let pr, let m, let a, let mo, let e, let i, _, let o, let t) = start else { return [] }
+            guard case .startSession(let p, let pr, let m, let a, let mo, let e, let i, _, let o, let t, _) = start else { return [] }
             return await h.engine.handle(
                 .startSession(projectPath: p, prompt: pr, permissionMode: m, agent: a, model: mo, effort: e, isolation: i, proof: proof,
                               origin: o, title: t),

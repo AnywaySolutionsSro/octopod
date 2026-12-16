@@ -189,13 +189,13 @@ struct CodexHarness {
     static func spec(
         folderTrusted: Bool = true, mode: PermissionMode = .rules, conversation: AgentLaunchSpec.Conversation? = nil,
         model: String? = nil, effort: String? = nil, environment: [String: String] = ["PATH": "/usr/bin:/bin"],
-        extraDirectories: [String] = [], lastAppliedPolicy: CodexPolicy? = nil
+        extraDirectories: [String] = [], lastAppliedPolicy: CodexPolicy? = nil, parallelLimit: Int? = nil
     ) -> AgentLaunchSpec {
         let spec = AgentLaunchSpec(
             sessionId: "s1", agent: .codex, executable: URL(fileURLWithPath: executable),
             workingDirectory: URL(fileURLWithPath: cwd), conversation: conversation ?? .new(id: thread), mode: mode,
             model: model, effort: effort, extraDirectories: extraDirectories, folderTrusted: folderTrusted, environment: environment,
-            lastAppliedPolicy: lastAppliedPolicy)
+            lastAppliedPolicy: lastAppliedPolicy, parallelLimit: parallelLimit)
         HomeGuard.assertIsolated(spec)
         return spec
     }
@@ -225,12 +225,14 @@ struct CodexHarness {
         _ fixtures: [String], then more: [AgentScript.Step] = [], folderTrusted: Bool = true, mode: PermissionMode = .rules,
         conversation: AgentLaunchSpec.Conversation? = nil, model: String? = nil, effort: String? = nil,
         clock: CodexClock = CodexClock(), requestTimeout: Duration = .seconds(30), writeTimeout: Duration = .seconds(10),
-        stopWait: Duration = .seconds(5), hooksEnabled: Bool = true, files: CodexFiles = namedOnly
+        stopWait: Duration = .seconds(5), hooksEnabled: Bool = true, files: CodexFiles = namedOnly, parallelLimit: Int? = nil
     ) -> CodexHarness {
         let transport = CodexRefusingTransport(script(fixtures, then: more))
         let log = CodexLog()
         let session = CodexSession(
-            spec: spec(folderTrusted: folderTrusted, mode: mode, conversation: conversation, model: model, effort: effort),
+            spec: spec(
+                folderTrusted: folderTrusted, mode: mode, conversation: conversation, model: model, effort: effort,
+                parallelLimit: parallelLimit),
             transport: transport, clock: { clock.read() }, requestTimeout: requestTimeout, writeTimeout: writeTimeout,
             stopWait: stopWait, hooksEnabled: hooksEnabled, files: files, log: { log.add($0) })
         return CodexHarness(session: session, transport: transport, clock: clock, log: log, events: CodexEvents(session.events))
@@ -240,11 +242,12 @@ struct CodexHarness {
     static func started(
         _ fixtures: [String] = [], then more: [AgentScript.Step] = [], folderTrusted: Bool = true, mode: PermissionMode = .rules,
         model: String? = nil, effort: String? = nil, clock: CodexClock = CodexClock(), writeTimeout: Duration = .seconds(10),
-        stopWait: Duration = .seconds(5), files: CodexFiles = namedOnly
+        stopWait: Duration = .seconds(5), files: CodexFiles = namedOnly, parallelLimit: Int? = nil
     ) async throws -> CodexHarness {
         let harness = make(
             (folderTrusted ? trustedStart : untrustedStart) + fixtures, then: more, folderTrusted: folderTrusted, mode: mode,
-            model: model, effort: effort, clock: clock, writeTimeout: writeTimeout, stopWait: stopWait, files: files)
+            model: model, effort: effort, clock: clock, writeTimeout: writeTimeout, stopWait: stopWait, files: files,
+            parallelLimit: parallelLimit)
         try await harness.session.start()
         return harness
     }

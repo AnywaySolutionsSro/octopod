@@ -44,6 +44,9 @@ public actor CodexSession: AgentSession {
     /// A request of app-server's that this host will not answer: the user is told once.
     static let unanswerableRequestWarning = "unanswerable-request"
     static let extraDirectoriesWarning = "codex-extra-directories-ignored"
+    /// The notice row of a session whose cap Codex refused (`parallelCapRefused`).
+    static let parallelCapNoticeId = "octopod-parallel-cap"
+    static let parallelCapNotice = "Codex refused the parallel cap, so it isn’t enforced. The agent was still told the limit; Octopod stops nothing."
     static let mentionsAsTextWarning = "codex-mentions-sent-as-text"
     /// The step `timedOut` names when a write did not return.
     static let writeStep = "write"
@@ -93,6 +96,12 @@ public actor CodexSession: AgentSession {
     var failure: AgentFailure?
     /// The spec says the folder is trusted and Codex confirmed it. False until then.
     var trusted = false
+    /// The user's own developer instructions, read at the handshake for a session with a
+    /// parallel limit (PAR1); `unread` otherwise.
+    var userInstructions = CodexUserInstructions.unread
+    /// Codex refused the thread's cap on parallel agent threads: the thread was loaded again
+    /// without it, and the session says so once it is ready.
+    var parallelCapRefused = false
     var mode: PermissionMode
     /// What the next turn runs with: the spec's, else the thread's own.
     var model: String?

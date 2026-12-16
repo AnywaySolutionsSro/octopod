@@ -95,11 +95,12 @@ extension AppModel {
             assistantCards.revisions[id] = nil
             if assistantCards.briefSheet?.proposalId == id { assistantCards.briefSheet = nil }
         }
+        let parallelLimit = parallel.limit(forProject: projectPath)
         let start = { (proof: PresenceProof?, origin: StartOrigin) -> ClientMessage in
             .startSession(
                 projectPath: projectPath, prompt: brief.prompt, permissionMode: brief.mode, agent: brief.agent, model: brief.model,
                 effort: brief.effort, isolation: brief.isolation == .worktree ? .worktree : nil, proof: proof, origin: origin,
-                title: brief.title)
+                title: brief.title, parallelLimit: parallelLimit)
         }
         if let batch, origin.revision == nil, batch.fits(index, now: clock()) {
             assistantCards.batchProofs[id]?.used.insert(index)

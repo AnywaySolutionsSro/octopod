@@ -46,4 +46,20 @@ struct InspectorAgentsTests {
         #expect(none.finishedText == nil)
         #expect(none.note == InspectorAgents.empty)
     }
+
+    /// PAR1: with a parallel limit the live rows are counted against it; finished ones never are.
+    @Test func liveRowsAreCountedAgainstTheLimit() {
+        let rows = [
+            row("main", kind: .main, state: .running), row("a", state: .running), row("b", state: .needsYou),
+            row("c", kind: .task(.shell), state: .done),
+        ]
+        let within = InspectorAgents(rows, limit: 4)
+        #expect(within.countText == "2 of 4 running")
+        #expect(within.overLimitNotice == nil)
+        let over = InspectorAgents(rows, limit: 1)
+        #expect(over.countText == "2 of 1 running")
+        #expect(over.overLimitNotice?.contains("over this session’s limit of 1") == true)
+        #expect(InspectorAgents(rows).overLimitNotice == nil)
+        #expect(InspectorAgents([row("c", state: .done)], limit: 1).countText == nil)
+    }
 }
