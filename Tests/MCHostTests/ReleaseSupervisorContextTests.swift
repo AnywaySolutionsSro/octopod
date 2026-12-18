@@ -11,6 +11,17 @@ import Testing
                     lastActivity: now, task: "private-task", title: "private-title")
     }
 
+    @Test func newestActivityWinsOutsideThePreviousSelection() {
+        let recent = SessionInfo(id: "z", name: "test", projectPath: "/fixture/Recent", status: .idle,
+                                 lastActivity: now.addingTimeInterval(1), task: nil)
+        let context = AlfredAppContext(capturedAt: now, manager: nil, projects: nil,
+                                       sessions: [session("a", folder: "Earlier"), recent],
+                                       pending: nil, feed: nil, vitals: nil, checking: false, updating: false)
+        let text = context.projection(isolated: false, previousRows: [])
+        #expect(text.contains("folder 1 Recent"))
+        #expect(text.contains("folder 2 Earlier"))
+    }
+
     @Test func previousRowsPrecedeTiedNewSessionsEvenWhenManagerDataIsUnavailable() {
         let sessions = ["d", "c", "b", "a"].map { session($0, folder: "Demo-" + $0) }
         let context = AlfredAppContext(capturedAt: now, manager: nil, projects: nil, sessions: sessions,

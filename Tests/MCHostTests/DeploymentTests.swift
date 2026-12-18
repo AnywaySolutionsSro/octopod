@@ -138,11 +138,16 @@ private actor FixtureActions {
 
 struct DeploymentTests {
     @Test func ephemeralTransportRequiresACompleteBoundedReply() async throws {
-        func read(_ path: String) async throws -> Data {
+        let host = try EngineHarness()
+        defer { host.cleanup() }
+        await host.engine.useDeploymentKeychain(RecordingKeychain()) {
             let config = URLSessionExchanger.makeConfiguration()
             config.protocolClasses = [FixtureDeploymentHTTP.self]
-            return try await DeploymentAPI.https(URLRequest(url: URL(string: "https://example.invalid/" + path)!),
-                                                  configuration: config)
+            return config
+        }
+        let transport = try #require(await host.engine.deploymentAPI)
+        func read(_ path: String) async throws -> Data {
+            try await transport.send(URLRequest(url: URL(string: "https://example.invalid/" + path)!))
         }
         #expect(try await read("success") == Data("{}".utf8))
         for path in ["redirect", "oversize"] {

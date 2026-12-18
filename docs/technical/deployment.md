@@ -2,6 +2,8 @@
 
 `Sources/MCProtocol/Deployment.swift` defines the single optional `ManagerState.deployment`, `DeploymentTarget`, pinned facts, operation and `DeploymentCommand`. The app and paired Telegram use the same `confirmation(in:)` and signed or one-use Manager revision. `Sources/MCUI/Views/Supervisor/DeploymentView.swift` holds the review sheet. `Sources/MCHost/Engine/HostEngine+Deployment.swift` checks the current revision, mode and independent `deploy` or `recover` policy. Both default to Ask. Even Notify and Autonomous need a fresh owner request for this adapter. This scope is a remote repository and environment. It gives no local checkout or worker access.
 
+The host installs its transport in `Sources/MCHost/Engine/HostEngine+Deployment.swift`. Production uses `URLSessionExchanger.makeConfiguration` for every request. Tests supply a configuration with a fixture URL protocol and exercise the same bounded HTTP reader without contacting GitHub.
+
 ## Workflow and health contract
 
 - The owner reviews both files and their dependencies before enrollment. This adapter trusts the enrolled workflow code. It does not parse YAML, prove its behavior or configure GitHub protections. Put both workflows under `.github/workflows/`, available for manual dispatch on the default branch and at the pinned [immutable release](https://docs.github.com/en/rest/releases/releases#get-a-release-by-tag-name). Use a lightweight tag pointing directly to a commit. Use simple names with no path separators.

@@ -3,6 +3,15 @@ import MCProtocol
 import Testing
 @testable import MCHost
 
+private extension SupervisorService {
+    /// Simulate an offer in a format the host no longer understands.
+    func replaceOfferCommandForTest() throws {
+        let prior = try #require(telegramOffer)
+        telegramOffer = TelegramOffer(revision: prior.revision, request: prior.request, reply: prior.reply,
+                                      at: prior.at, command: "unsupported preview format")
+    }
+}
+
 @Suite(.timeLimit(.minutes(1))) struct AlfredTelegramOfferTests {
     private func withManager(_ body: (ServiceHarness, EngineHarness) async throws -> Void) async throws {
         try await withService { service in
@@ -55,6 +64,17 @@ import Testing
             service.http.enqueue(.reply(Responses.text(answer)))
             try await host.telegramDeferred("What do you suggest?")
             await service.service.waitForRuns()
+            try await expectNoOffer(host, service)
+        }
+    }
+
+    @Test func unsupportedOfferFormatCannotOpenOrRepeatAReview() async throws {
+        try await withManager { service, host in
+            service.http.enqueue(.reply(Responses.text("My suggestion\n/remember Release on Fridays")))
+            try await host.telegramDeferred("Suggest a schedule")
+            await service.service.waitForRuns()
+            try await service.service.replaceOfferCommandForTest()
+            try await expectNoOffer(host, service)
             try await expectNoOffer(host, service)
         }
     }

@@ -3,7 +3,14 @@ import MCProtocol
 
 extension HostEngine {
     public func useDeploymentKeychain(_ backend: any KeychainBackend) {
-        deploymentAPI = DeploymentAPI(backend: backend) { try await DeploymentAPI.https($0) }
+        useDeploymentKeychain(backend, configuration: URLSessionExchanger.makeConfiguration)
+    }
+
+    func useDeploymentKeychain(_ backend: any KeychainBackend,
+                               configuration: @escaping @Sendable () -> URLSessionConfiguration) {
+        deploymentAPI = DeploymentAPI(backend: backend) { request in
+            try await DeploymentAPI.https(request, configuration: configuration())
+        }
     }
 
     static func deploymentRevision(_ action: DeploymentCommand, live: String, recovery: String?) throws -> String {

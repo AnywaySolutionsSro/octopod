@@ -2,6 +2,8 @@
 
 In **Supervisor → Manager → Advanced → Deploy**, you can enroll one GitHub repository and one **staging** or **production** environment. Manager never infers a deployment from a finished assignment. You confirm each workflow run. Running a workflow can interrupt service and incur costs outside the Supervisor budget.
 
+The Studio checks the response from the health endpoint before allowing a deployment. A redirect or a response larger than 1 MiB fails the check. If the check fails, verify that the configured host serves the health response directly.
+
 ## Before you start
 
 - Use two trusted GitHub Actions workflows in a published immutable release with a lightweight tag. One deploys, the other restores an earlier revision. Both must follow the [workflow and health contract](../technical/deployment.md#workflow-and-health-contract). Review the files at the release commit and verify the environment protections in GitHub.
