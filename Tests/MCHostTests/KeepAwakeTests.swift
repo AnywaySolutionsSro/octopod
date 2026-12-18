@@ -35,6 +35,39 @@ final class RecordingAssertions: PowerAssertions {
         SessionInfo(id: id, name: "demo-" + id, projectPath: "/p", status: status, lastActivity: Date(), task: nil)
     }
 
+    @Test func releaseAnExpiredTimerCannotCancelANewerAwaySelection() async {
+        let awake = KeepAwake(assertions: RecordingAssertions(), enabled: false)
+        let deadline = Date().addingTimeInterval(100)
+        #expect(await awake.setAway(.until(deadline)))
+        #expect(await awake.setAway(.on))
+        await awake.expireAway(deadline)
+        #expect(await awake.away == .on)
+        #expect(await awake.isHolding)
+        #expect(await awake.setAway(.off))
+    }
+
+    @Test func awayModeSharesOneAssertionAndRestoresActivityPolicy() async {
+        let assertions = RecordingAssertions()
+        let awake = KeepAwake(assertions: assertions, enabled: false)
+        #expect(await awake.setAway(.on))
+        await awake.setBusy(false)
+        #expect(await awake.isHolding)
+        await awake.setEnabled(true)
+        await awake.setBusy(true)
+        #expect(await awake.setAway(.off))
+        #expect(await awake.isHolding)
+        #expect(assertions.created == 1)
+        await awake.setBusy(false)
+        #expect(assertions.held.isEmpty)
+        #expect(await awake.setAway(.until(Date().addingTimeInterval(0.1))))
+        #expect(await eventually { await awake.away == .off })
+        #expect(assertions.held.isEmpty)
+        #expect(!(await awake.setAway(.until(.distantPast))))
+        assertions.refuse(true)
+        #expect(!(await awake.setAway(.on)))
+        #expect(await awake.away == .off)
+    }
+
     @Test func holdsOneAssertionOnlyWhileEnabledAndBusy() async {
         let assertions = RecordingAssertions()
         let awake = KeepAwake(assertions: assertions, enabled: true)

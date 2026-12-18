@@ -11,8 +11,13 @@ enum MentionedArtifacts {
 
     /// The listed artifacts `text` mentions, in order of mention, each once.
     static func matches(in text: String, items: [ArtifactInfo]) -> [ArtifactInfo] {
+        guard !items.isEmpty else { return [] }
+        return matches(MentionedPaths.extract(from: text), items: items)
+    }
+
+    static func matches(_ mentions: [String], items: [ArtifactInfo]) -> [ArtifactInfo] {
         var found: [ArtifactInfo] = []
-        for mention in MentionedPaths.extract(from: text) {
+        for mention in mentions {
             if let item = items.first(where: { names($0, mention) }), !found.contains(item) {
                 found.append(item)
             }
@@ -40,9 +45,9 @@ extension ArtifactsModel {
     /// Lists the session again when `text` mentions a path that has no chip yet, at most
     /// once per `refreshInterval` (a file the agent just wrote shows up on the next listing).
     func refreshForMentions(in text: String, sessionId: String, now: Date = Date()) {
-        let mentions = MentionedPaths.extract(from: text)
-        guard mentions.count > mentioned(in: text, sessionId: sessionId).count else { return }
         if let last = mentionRefreshes[sessionId], now.timeIntervalSince(last) < MentionedArtifacts.refreshInterval { return }
+        let mentions = MentionedPaths.extract(from: text)
+        guard !mentions.isEmpty, mentions.count > MentionedArtifacts.matches(mentions, items: listings[sessionId] ?? []).count else { return }
         mentionRefreshes[sessionId] = now
         refresh(sessionId: sessionId)
     }

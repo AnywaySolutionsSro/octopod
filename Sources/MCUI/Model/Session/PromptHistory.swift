@@ -80,6 +80,17 @@ public struct PromptHistory: Equatable, Sendable {
         return next
     }
 
+    /// Paging up never displaces a newer prompt or the draft parked during recall.
+    func prepending(_ items: [TimelineItem]) -> PromptHistory {
+        guard entries.count < Self.limit else { return self }
+        let held = Set(entries)
+        let older = PromptHistory().seeded(from: items).entries.filter { !held.contains($0) }
+        var next = self
+        next.entries = Self.bounded(older + entries)
+        next.cursor = cursor.map { $0 + next.entries.count - entries.count }
+        return next
+    }
+
     public func previous(draft: String) -> (PromptHistory, text: String)? {
         let index = (cursor ?? entries.count) - 1
         guard entries.indices.contains(index) else { return nil }

@@ -110,6 +110,8 @@ extension HostEngine {
             return (configChangeStatement(messageId, undo: false), proof)
         case .undoConfigChange(let messageId, let proof):
             return (configChangeStatement(messageId, undo: true), proof)
+        case .manageSupervisor(let command, let revision, let proof):
+            return command == .inspect ? nil : (.manager(command, revision: revision), proof)
         case .giveGrant(let draft, let proof):
             // A standing grant lets the Supervisor act without a click: only the user, present.
             return (.giveGrant(draft), proof)
@@ -198,10 +200,33 @@ extension HostEngine {
         return (statement, proof)
     }
 
+    /// The Studio app signs Manager changes separately from the laptop's enrollment.
+    public func useStudioManagerKey(_ read: @escaping @Sendable () -> Data?) {
+        studioManagerKey = read
+    }
+
     /// Nil when `message` may be applied for `client`; otherwise the error to answer with.
     /// A remote request whose need for a proof the store cannot tell is refused.
     func presenceRefusal(_ message: ClientMessage, client: ClientOutbox?) -> ServerMessage? {
-        let connection = client?.presence ?? .local
+        let connection = client?.claimedPresence ?? .local
+        if connection == .local, client?.studioApp != true, studioManagerKey != nil {
+            switch message {
+            case .giveGrant, .decide(_, .allow, _, _, _, _, _):
+                return .error("For approvals and grants, use the Studio app or set up Octopod’s SSH key in Settings › Security.")
+            default: break
+            }
+        }
+        if case .decide(_, .allow, _, _, _, _, _) = message, case .remote(.some) = connection,
+           client?.presence != connection {
+            return .error(PresenceGate.Refusal.notEnrolled.message)
+        }
+        if case .manageSupervisor(let command, let revision, let proof) = message,
+           connection == .local, client?.studioApp == true, ![.inspect, .pause, .stop].contains(command) {
+            guard let key = studioManagerKey?(),
+                  presence.check(proof, for: .manager(command, revision: revision), from: .remote(key: key), now: clock()) == nil
+            else { return .error("Confirm this exact change in the Studio app.") }
+            return nil
+        }
         let found: (PresenceStatement, PresenceProof?)?
         do {
             found = try presenceStatement(for: message)
@@ -214,7 +239,7 @@ extension HostEngine {
             return .error(HostErrorText.storeFailure)
         }
         guard let (statement, proof) = found else { return nil }
-        guard let refusal = presence.check(proof, for: statement, from: connection, now: clock(), use: Self.proofUse(message))
+        guard let refusal = presence.check(proof, for: statement, from: client?.presence ?? .local, now: clock(), use: Self.proofUse(message))
         else { return nil }
         log("host: refused a request that needs presence from a remote client: \(refusal)")
         // A laptop from before SEC1 signs no note change and the old start: say to update it.

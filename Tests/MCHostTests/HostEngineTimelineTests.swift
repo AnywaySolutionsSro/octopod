@@ -30,6 +30,28 @@ private func batches(_ messages: [ServerMessage]) -> [[String]] {
 }
 
 @Suite struct HostEngineTimelineTests {
+    @Test func aPagedWatchKeepsItsTokenEvenWhenTheSessionDisappears() async throws {
+        try await withTimelineEngine { h, dir, service in
+            let watch = UUID()
+            let request = ClientMessage.watchTimelinePage(sessionId: "s-1", watch: watch, cursor: nil, earlier: false)
+            let client = OutboxRecorder()
+            defer { client.stop() }
+            #expect(await h.engine.handle(request) == [.error(HostEngine.timelineUnavailable)])
+            #expect(await h.engine.handle(request, client: client.outbox) == [
+                .timelinePage(sessionId: "s-1", watch: watch, page: .unavailable(HostEngine.timelineUnavailable))
+            ])
+            try h.addSession()
+            await dir.append("a hello\n")
+            #expect(await h.engine.handle(request, client: client.outbox) == [])
+            #expect(await client.waitFor { messages in
+                guard case .timelinePage("s-1", let token, .tail(_, let items, false))? = messages.first else { return false }
+                return token == watch && items.map(\.id) == ["a"]
+            })
+            _ = await h.engine.handle(.unwatchTimeline(sessionId: "s-1"), client: client.outbox)
+            #expect(await service.watcherCount("s-1") == 0)
+        }
+    }
+
     @Test func aWatchIsAnsweredThroughTheClient() async throws {
         try await withTimelineEngine { h, dir, service in
             try h.addSession()

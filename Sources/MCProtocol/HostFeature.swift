@@ -6,6 +6,7 @@ import Foundation
 public enum HostFeature: String, Sendable, CaseIterable {
     /// Answers `ClientMessage.ping` with `ServerMessage.pong`.
     case ping
+    case timelinePages
     /// Drives sessions through the agents' structured protocols: answers the session
     /// commands, modes, catalog, file search and input states of protocol version 3.
     case structuredSessions
@@ -46,6 +47,11 @@ public enum HostFeature: String, Sendable, CaseIterable {
     /// Serves standing grants (assistant spec §7): `openGrants`, `giveGrant`, `revokeGrants`
     /// and `auditEntries`. A client sends none of them to a host without it.
     case grants
+    case developmentManager
+    case ideaAssignments
+    case automaticUpdates
+    /// Returns an exact full-feed package review with the live panel answer.
+    case studioReviews
     /// Lists every note to the memory view (`openMemory`, `closeMemory`, `memoryNotes`). A
     /// client sends neither to a host without it, and shows the global notes it has instead.
     case memoryView
@@ -114,8 +120,8 @@ public enum HostFeature: String, Sendable, CaseIterable {
     /// What a host built from this code announces. Listed by hand: a feature is announced
     /// only once the host serves it.
     public static let current: Set<HostFeature> = [
-        .ping, .linkAck, .adaptiveAck, .structuredErrors, .structuredSessions, .confirmsInput, .signInTerminal, .runsProposedControls,
-        .supervisorAssistant, .assistantEdits, .grants, .memoryView, .supervisorStreaming, .supervisorHelping,
+        .timelinePages, .ping, .linkAck, .adaptiveAck, .structuredErrors, .structuredSessions, .confirmsInput, .signInTerminal, .runsProposedControls,
+        .supervisorAssistant, .assistantEdits, .grants, .developmentManager, .ideaAssignments, .automaticUpdates, .studioReviews, .memoryView, .supervisorStreaming, .supervisorHelping,
         .messageAuthors, .agentUsage, .mcpServers, .folderTrust, .startOutcomes, .mcpUseInOctopod,
         .boundPresence, .openRequests, .shellCommands, .parallelLimit, .studioTerminals,
     ]

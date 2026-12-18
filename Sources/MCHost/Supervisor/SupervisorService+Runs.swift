@@ -45,7 +45,8 @@ extension SupervisorService {
 
     /// Marks the project busy and runs `work` in the background. Synchronous: called right
     /// after `refusal` admitted it, with no suspension in between.
-    func launch(_ work: SupervisorWork, project: ProjectInfo, origin: SupervisorRunOrigin, client: ClientOutbox?)
+    func launch(_ work: SupervisorWork, project: ProjectInfo, origin: SupervisorRunOrigin, client: ClientOutbox?,
+                remoteAdmission: StudioResource? = nil)
         -> [ServerMessage]
     {
         let path = project.path
@@ -56,6 +57,7 @@ extension SupervisorService {
             return [.error(HostErrorText.storeFailure)]
         }
         busy.insert(path)
+        remoteIdeaAdmissions[run.id] = remoteAdmission
         if case .wake = work { wakeRuns[path] = run.id }
         if origin == .onDemand { userRuns.insert(path) }
         // Only the reply to a typed message can be stopped: never a summary, ideas or a wake.
@@ -98,6 +100,7 @@ extension SupervisorService {
         if run.origin == .onDemand { userRuns.remove(run.projectPath) }
         pushState(run.projectPath)
         await broadcastBudget()
+        remoteIdeaAdmissions[run.id] = nil
         runs[run.id] = nil
         cancelUnwatchedReviewCounts()
     }
@@ -116,23 +119,35 @@ extension SupervisorService {
             // A chat may propose a session for one of these (`propose_session`).
             ideas = run.kind == .chat ? try ledger.openIdeas(projectPath: project.path) : []
             let asked = try self.prompt(work, project: project, context: context, fence: fence, ideas: ideas)
-            prompt = Self.withMemory(asked, try await memoryPart(thread: project.path, fence: fence))
+            let notes = Self.withMemory(asked, try await memoryPart(thread: project.path, fence: fence))
+            if case .chat(let message) = work {
+                let memory = try ManagerMemory.prompt(store: sessions, question: message.body, now: clock(),
+                                                      fence: fence, project: project.path, home: home)
+                prompt = Self.withMemory(notes, memory)
+            } else {
+                prompt = notes
+            }
         } catch {
             return HostErrorText.storeFailure
         }
         // A wake knows its own project only (Z3 I1): no other project can be named or read.
         let isWake = run.origin == .event
-        let listed = isWake ? [project] : await listedProjects()
+        let admission = remoteIdeaAdmissions[run.id]
+        let listed = isWake || admission != nil ? [project] : await listedProjects()
         // What is offered depends only on the kind, the project and where proposals may go.
         let parts = SupervisorTools.registry.promptParts(
             in: ToolContext(kind: run.kind, files: files, allowsProposals: true, isWake: run.origin == .event))
+        var voice = ManagerMemory.Voice()
+        if case .chat = work, let manager = try? ManagerJournal(store: sessions).read() {
+            voice = ManagerMemory.voiceProfile(manager)
+        }
         let system = SupervisorPrompts.system(
             run.kind, fence: fence, tools: parts.tools, guidance: run.kind == .chat ? guidance(parts.guidance) : parts.guidance,
-            wake: run.origin == .event)
+            wake: run.origin == .event, voice: voice)
         let task = withHostReads(
             SupervisorTask(
                 kind: run.kind, origin: run.origin, system: system, user: prompt, files: files, fence: fence, projectPath: project.path,
-                ideas: ideas, isProjectThread: true, projects: listed, sessions: isWake ? mine : running, decisions: decisions(of: mine),
+                ideas: ideas, isProjectThread: true, projects: listed, sessions: isWake || admission != nil ? mine : running, decisions: decisions(of: mine),
                 app: app),
             projects: listed)
         let gate = spendGate(run)
@@ -141,6 +156,7 @@ extension SupervisorService {
         turn.streams = run.origin == .onDemand && run.kind == .chat
         // A wake that gave way, or a run stopped, before its turn began spends nothing.
         if yieldedWakes.contains(run.id) { return Self.wakeGaveWay }
+        if let admission, !stillAdmitted(admission) { return ManagerIssue.restricted.rawValue }
         let replyId = UUID()
         guard let events = begin(turn, run: run.id, in: project.path, replyId: replyId) else { return Self.stoppedByUser }
         switch await fold(events, run: run.id, in: project.path) {
@@ -206,6 +222,7 @@ extension SupervisorService {
                 broadcast(.ideaUpdated(idea), to: run.projectPath)
             }
             recordHead(headSha, of: run)
+            pushHomeFeed()
             return nil
         case .text(let text, let action):
             if case .wake(let goals) = work {
@@ -319,6 +336,7 @@ extension SupervisorService {
             summary: { path in await self.recordedSummary(projectPath: path) },
             budget: { await self.budget() },
             suggestions: { await self.suggestions(projectPath: $0) })
+        task.reads.suggestionPage = { try? await self.suggestionPage(projectPath: $0, kind: $1, page: $2) }
         task.reads.notes = { path in await self.memoryNotes(projectPath: path ?? SupervisorNotesStore.globalScope) }
         task.reads.board = { path in await self.boardGoals(projectPath: path) }
         task.reads.catalog = app.catalog
@@ -388,6 +406,7 @@ extension SupervisorService {
         if run.kind == .briefing, !config.briefings.enabled { return "briefings were switched off" }
         if let until = backoffUntil, clock() < until { return "the API is rate limited" }
         let inputs = await budgetInputs()
+        if let admission = remoteIdeaAdmissions[run.id], !stillAdmitted(admission) { return ManagerIssue.restricted.rawValue }
         guard let period = currentPeriod() else { return BudgetPolicy.state(inputs).1 }
         do {
             let decision = try ledger.reserve(amount, for: run.id, in: period) { spent in

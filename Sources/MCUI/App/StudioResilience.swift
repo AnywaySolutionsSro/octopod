@@ -21,12 +21,37 @@ public final class StudioResilience {
         didSet { if relaunchAfterCrash != oldValue, !isReverting { relaunchChanged(from: oldValue) } }
     }
 
+    private(set) var away: AwayMode = .off
+    private(set) var changingAway = false
+    private static let awayUnavailable = "Couldn’t confirm Away mode. Check the service and power settings."
+
+    func setAway(_ mode: AwayMode? = nil) async {
+        guard !changingAway else { return }
+        changingAway = true
+        defer { changingAway = false }
+        if let link = service?.link {
+            guard case .away(let state) = await link.call(.away(mode)) else {
+                problem = Self.awayUnavailable
+                return
+            }
+            away = state
+        } else if let awake = runtime?.keepAwake {
+            if let mode, !(await awake.setAway(mode)) {
+                problem = "Couldn’t start Away mode. Check the end time and power settings."
+                return
+            }
+            away = await awake.away
+        }
+        if mode != nil || problem == Self.awayUnavailable { problem = nil }
+    }
+
     /// The last checklist; nil until checked.
     public private(set) var readiness: [ReadinessItem]?
     public private(set) var isChecking = false
     /// What went wrong with the last change, if anything.
     public private(set) var problem: String?
 
+    let service: StudioService?
     @ObservationIgnored private let url: URL
     @ObservationIgnored private let runtime: HostRuntime?
     @ObservationIgnored private let agent: RelaunchAgent?
@@ -41,10 +66,12 @@ public final class StudioResilience {
         url: URL,
         runtime: HostRuntime?,
         agent: RelaunchAgent?,
+        service: StudioService? = nil,
         executable: URL?,
         loginItem: LoginItem?,
         loginService: (any LoginItemService)?
     ) {
+        self.service = service
         self.url = url
         self.runtime = runtime
         self.agent = agent
@@ -79,6 +106,15 @@ public final class StudioResilience {
 
     @discardableResult
     private func save() -> Bool {
+        if let link = service?.link {
+            let previous = applying
+            let value = config
+            applying = Task {
+                await previous?.value
+                problem = await link.call(.resilience(value)) == .ok ? nil : "Couldn’t confirm the Studio service setting."
+            }
+            return true
+        }
         do {
             try config.save(to: url)
             problem = nil
@@ -91,6 +127,7 @@ public final class StudioResilience {
 
     private func keepAwakeChanged() {
         save()
+        guard service?.link == nil else { return }
         let (runtime, enabled) = (runtime, keepAwake)
         applying = Task { await runtime?.setKeepAwake(enabled) }
     }
@@ -122,7 +159,11 @@ public final class StudioResilience {
     public func checkReadiness() async {
         guard !isChecking else { return }
         isChecking = true
-        let items = await runtime?.checkReadiness() ?? []
+        await service?.check()
+        if service != nil { await setAway() }
+        let items: [ReadinessItem]
+        if case .readiness(let result) = await service?.link?.call(.readiness) { items = result }
+        else { items = await runtime?.checkReadiness() ?? [] }
         readiness = items + [startItem()]
         isChecking = false
     }
@@ -134,6 +175,11 @@ public final class StudioResilience {
 
     func startItem() -> ReadinessItem {
         let title = "Opens at login"
+        if let service, service.status == .enabled {
+            return ReadinessItem(
+                id: "loginItem", title: title, state: service.healthy ? .ok : .warning,
+                detail: service.healthy ? "Studio service connected." : "Studio service registered but not responding. Quit and reopen Octopod.")
+        }
         if relaunchAfterCrash, agent?.isInstalled == true {
             return ReadinessItem(
                 id: "loginItem", title: title, state: .ok,

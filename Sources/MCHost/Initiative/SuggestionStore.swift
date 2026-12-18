@@ -190,6 +190,12 @@ struct SuggestionStore: Sendable {
     /// snoozed and not muted; only `projectPath`'s when one is given. Urgent first, then
     /// soon, then the oldest; at most `maxShown`, with the count of the rest.
     func visible(now: Date, projectPath: String?) throws -> (items: [Suggestion], more: Int) {
+        let sorted = try allVisible(now: now, projectPath: projectPath)
+        return (Array(sorted.prefix(Self.maxShown)), max(0, sorted.count - Self.maxShown))
+    }
+
+    /// Apply exactly the Home filters before selecting a package family or paging.
+    func allVisible(now: Date, projectPath: String?) throws -> [Suggestion] {
         let project = projectPath.map(SQLValue.text) ?? .null
         let all = try store.withDatabase { db in
             try db.query(
@@ -205,11 +211,10 @@ struct SuggestionStore: Sendable {
                 [.real(now.timeIntervalSince1970), project, project],
                 row: Self.suggestion)
         }
-        let sorted = all.sorted { lhs, rhs in
+        return all.sorted { lhs, rhs in
             if lhs.urgency != rhs.urgency { return lhs.urgency > rhs.urgency }
             return (lhs.firstSeen, lhs.id) < (rhs.firstSeen, rhs.id)
         }
-        return (Array(sorted.prefix(Self.maxShown)), max(0, sorted.count - Self.maxShown))
     }
 
     /// A stored value a newer host wrote reads leniently: an unknown kind as `.unknown`, an

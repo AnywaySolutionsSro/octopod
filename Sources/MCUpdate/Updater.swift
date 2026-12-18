@@ -5,10 +5,16 @@ public protocol Updater: AnyObject {
     func checkForUpdates()
     /// False while a check or an update is already running, or before the updater started.
     var canCheckForUpdates: Bool { get }
+    /// A check, download or deferred installation is still active.
+    var updateInProgress: Bool { get }
     /// Sparkle's scheduled daily check, which the user can turn off in Settings.
     var automaticallyChecksForUpdates: Bool { get set }
     /// An update the user chose to "Install on Quit" is ready and waiting.
     var hasPostponedUpdate: Bool { get }
     /// Installs the waiting update now and restarts the app.
     func installPostponedUpdate()
+}
+
+public extension Updater {
+    var updateInProgress: Bool { !canCheckForUpdates || hasPostponedUpdate }
 }

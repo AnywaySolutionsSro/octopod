@@ -198,3 +198,23 @@ enum CacheFixtures {
         #expect(inPlace == applied)
     }
 }
+
+extension TimelineRecorderTests {
+    @Test func onlyCurrentWatchCanReplaceOrRemoveTheOfflineTail() {
+        let active = UUID()
+        let stale = UUID()
+        let tail = TimelinePage.tail(revision: UUID(), items: [CacheFixtures.item("current")], hasEarlier: true)
+        var recorder = TimelineRecorder(timelines: [CacheFixtures.timeline("other")])
+        recorder.apply(.timelinePage(sessionId: "s", watch: active, page: tail), at: date, activeWatch: active)
+        recorder.apply(.timelinePage(sessionId: "s", watch: active, page: .delta([CacheFixtures.item("new")])), at: date, activeWatch: active)
+        let expected = recorder
+        #expect(expected.timelines.first?.items.map(\.id) == ["current", "new"])
+        for page in [tail, .delta([CacheFixtures.item("old")]), .unavailable("old")] {
+            let message = ServerMessage.timelinePage(sessionId: "s", watch: stale, page: page)
+            #expect(recorder.applying(message, at: date, activeWatch: active) == expected)
+            #expect(recorder.applying(message, at: date) == expected)
+        }
+        recorder.apply(.timelinePage(sessionId: "s", watch: active, page: .unavailable("lost")), at: date, activeWatch: active)
+        #expect(recorder.timelines.map(\.sessionId) == ["other"])
+    }
+}

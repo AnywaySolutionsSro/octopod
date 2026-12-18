@@ -274,6 +274,31 @@ public struct BenchmarkResult: Codable, Equatable, Sendable {
     public var leaks: [BenchmarkLeak] = []
     /// The run used the app's own fixture (`--benchmark-fixture`), not a host.
     public var fixture = false
+    var conversationFrames: [ConversationFrame]?
+    /// An independent view of the same window late in each display link's
+    /// main-loop turn. The original tick remains in conversationFrames.
+    var conversationEndOfTurn: [TurnSample]?
+
+    struct TurnSample: Codable, Equatable, Sendable {
+        let tick: Int
+        let frame: ConversationFrame
+    }
+
+    struct ConversationFrame: Equatable, Codable, Sendable {
+        let timestamp: Double
+        let phase: BenchmarkPhase
+        let session: String
+        let state: String
+        let newest: String?
+        let visible: [String]
+        let moves: Int
+        let layouts: Int
+        let watch: UUID?
+        let displayed: [BenchmarkConversation.Page]?
+        let anchorOffset: CGFloat?
+        let mountedRows: Int?
+        let rootNeedsLayout: Bool?
+    }
     /// Why the run stopped early; nil when it measured everything.
     public var error: String?
 

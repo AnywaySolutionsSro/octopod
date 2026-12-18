@@ -24,6 +24,55 @@ final class FakeUpdater: Updater {
 @MainActor
 @Suite(.serialized)
 struct UpdateWiringTests {
+    @Test func aLaptopShowsTheSetupNeededForApprovalsBeforeUpdating() async throws {
+        let rig = try SecurityRig()
+        let updater = FakeUpdater()
+        let shell = rig.shell(role: .client) { $0.makeUpdater = { _ in updater } }
+        await shell.lock.unlock()
+        let setup = try #require(shell.access)
+        let page = UpdateSettingsPage(shell: shell)
+        #expect(page.approvalNote == setup.approvalSetupNote)
+        #expect(page.approvalNote?.contains("Settings › Security") == true)
+        #expect(page.allowsCheck)
+        SettingsViewTests().render(SettingsView(shell: shell, section: .updates))
+        await setup.generateKey()
+        await setup.scanHost(rig.access.client.host)
+        await setup.confirmHostKey()
+        #expect(page.approvalNote != nil)
+        await setup.setUsesAppKey(true)
+        #expect(setup.usesAppKey)
+        #expect(page.approvalNote == nil)
+        #expect(updater.checks == 0)
+        await shell.shutdown()
+    }
+
+    @Test func aRegisteredServiceExplainsThePauseUntilItIsStopped() async throws {
+        let rig = try SecurityRig()
+        let agent = FakeLoginService(status: .requiresApproval)
+        let updater = FakeUpdater()
+        let shell = rig.shell(role: .both) {
+            $0.studioAgent = agent
+            $0.makeUpdater = { _ in updater }
+        }
+        let service = try #require(shell.resilience?.service)
+        let page = UpdateSettingsPage(shell: shell)
+        #expect(page.approvalNote == nil)
+        #expect(!page.allowsCheck)
+        #expect(page.serviceNote?.contains("Settings › General") == true)
+        SettingsViewTests().render(SettingsView(shell: shell, section: .updates))
+        agent.status = .enabled
+        await service.check()
+        #expect(!page.allowsCheck)
+        #expect(shell.updateNotice == StudioUpdateGate(agent: agent).refusal)
+        service.stop()
+        #expect(page.allowsCheck)
+        #expect(page.serviceNote == nil)
+        updater.canCheckForUpdates = false
+        #expect(!page.allowsCheck)
+        #expect(updater.checks == 0)
+        await shell.shutdown()
+    }
+
     @Test func theNoticeCountsPendingDecisionsOnlyWhereTheHostRuns() {
         #expect(AppShell.updateNotice(phase: .running(.both), pending: 3)
             == "3 decisions are pending — they will survive the restart.")

@@ -101,6 +101,7 @@ In the conversation, a session's pending approvals stack oldest first. The front
 
 Nothing is ever allowed because of an error.
 
+- If **Allow** directs you to **Settings › Security**, check your connection. The Studio rejects approvals over a plain SSH socket even with Manager off. Use the Studio window or [set up Octopod’s own SSH key](connecting-the-laptop.md). The request stays pending until someone answers it or the session stops waiting.
 - If your answer can't reach the agent, a toast says "the answer did not reach the agent" and, when the agent still waits, the request comes back as a new card.
 - If the Studio refuses your answer (for example a Touch ID confirmation that is too old, or form values that don't fit), a toast says why and the card comes back at once, on the laptop and on the Studio, so you can answer again or deny.
 - If a request changed after its card was drawn (a link on the path of an edit now leads somewhere else), approving it denies it instead. Decided for you shows it with "The request changed after it was shown, so it was denied."

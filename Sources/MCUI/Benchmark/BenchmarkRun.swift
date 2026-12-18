@@ -43,6 +43,7 @@ public final class BenchmarkRun {
     var result = BenchmarkResult()
     private var frameClock: BenchmarkFrameClock?
     private var busyMeter: MainThreadBusyMeter?
+    var turnObserver: CFRunLoopObserver?
     private let deliver: @MainActor (NSScrollView, NSEvent) -> Void
 
     init(
@@ -246,7 +247,10 @@ public final class BenchmarkRun {
     private func startMeters(on window: NSWindow) {
         let recorder = recorder
         app.runDiagnostics(true) { recorder.endSecond(probe: ProbeCounts($0)) }
-        let clock = BenchmarkFrameClock { recorder.noteFrame(at: $0, budget: $1) }
+        let clock = BenchmarkFrameClock { [weak self] timestamp, budget in
+            recorder.noteFrame(at: timestamp, budget: budget)
+            self?.recordConversationFrame(at: timestamp)
+        }
         clock.start(on: window)
         frameClock = clock
         let meter = MainThreadBusyMeter { recorder.noteBusy($0) }
@@ -257,6 +261,8 @@ public final class BenchmarkRun {
     private func stopMeters() {
         frameClock?.stop()
         busyMeter?.stop()
+        if let turnObserver { CFRunLoopObserverInvalidate(turnObserver) }
+        turnObserver = nil
     }
 }
 

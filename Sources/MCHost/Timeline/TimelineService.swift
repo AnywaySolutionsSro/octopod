@@ -17,6 +17,7 @@ public struct TimelineClient: Sendable {
         case slow
     }
 
+    var pageRequest: (watch: UUID, cursor: TimelineCursor?, earlier: Bool)?
     public let id: UUID
     let deliver: @Sendable (ServerMessage) -> Bool
     /// How many messages the client takes right now. A client that cannot say takes any number.
@@ -86,7 +87,7 @@ public actor TimelineService {
 
     let settings: Settings
     private let sleep: @Sendable (Duration) async throws -> Void
-    private let now: @Sendable () -> ContinuousClock.Instant
+    let now: @Sendable () -> ContinuousClock.Instant
     private let log: @Sendable (String) -> Void
     private var sessions: [String: SessionTimeline] = [:]
 
@@ -111,10 +112,16 @@ public actor TimelineService {
     /// seed stored, else what changed after it) and keeps pushing until it unwatches.
     public func watch(_ session: SessionInfo, after: String?, client: TimelineClient) {
         let timeline = timeline(for: session.id)
-        let changes = after.flatMap { timeline.store.changes(after: $0) }
+        if let request = client.pageRequest {
+            watchPage(timeline, client: client, watch: request.watch, cursor: request.cursor, earlier: request.earlier)
+            return
+        }
         var watcher = Watcher(client: client, at: now())
-        guard sendFirst(changes ?? timeline.store.all, reset: changes == nil, to: &watcher, session: session.id)
-        else { return }
+        if let changes = after.flatMap({ timeline.store.changes(after: $0) }) {
+            guard sendFirst(changes, reset: false, to: &watcher, session: session.id) else { return }
+        } else {
+            guard sendFirst(timeline.store.ordered, reset: true, to: &watcher, session: session.id) else { return }
+        }
         timeline.watchers[client.id] = watcher
         startLoop(timeline)
     }
@@ -226,7 +233,7 @@ public actor TimelineService {
         return created
     }
 
-    private func startLoop(_ timeline: SessionTimeline) {
+    func startLoop(_ timeline: SessionTimeline) {
         guard timeline.loop == nil else { return }
         let id = timeline.id
         timeline.loop = Task { await self.run(id) }
@@ -295,6 +302,11 @@ public actor TimelineService {
         for id in timeline.watchers.keys {
             // A dropped id may come back as another item: what a client held of it is forgotten.
             timeline.watchers[id]?.forgetTexts(of: dropped)
+            // Replacements above the loaded page arrive with that page. Sending
+            // them now would append historical rows below the newest message.
+            if let floor = timeline.watchers[id]?.firstSequence, floor > 0,
+               let entry = timeline.store.entry(item.id), entry.seq < floor,
+               entry.seq != timeline.store.latestPlan?.seq { continue }
             timeline.watchers[id]?.enqueue(item.id, limit: settings.maxItems)
         }
     }
@@ -313,7 +325,11 @@ public actor TimelineService {
             guard watcher.mayPush(by: push, at: now, tickInterval: settings.interval) else { continue }
             if watcher.needsReset {
                 watcher.clear()
-                guard sendFirst(timeline.store.all, reset: true, to: &watcher, session: timeline.id) else { continue }
+                if let request = watcher.client.pageRequest {
+                    guard sendPage(timeline, watcher: &watcher, watch: request.watch, before: nil) else { continue }
+                } else {
+                    guard sendFirst(timeline.store.ordered, reset: true, to: &watcher, session: timeline.id) else { continue }
+                }
                 watcher.sent(by: push, at: now)
             } else if !watcher.pending.isEmpty {
                 // A client that could not take a message lost every watch (`send`).
@@ -328,15 +344,21 @@ public actor TimelineService {
     /// the rest on `watcher`, for the next ticks. False when the client could not take it:
     /// it then loses every watch.
     func sendFirst(
-        _ entries: [TimelineStore.Entry], reset: Bool, to watcher: inout Watcher, session: String
+        _ entries: some RandomAccessCollection<TimelineStore.Entry>, reset: Bool, to watcher: inout Watcher, session: String
     ) -> Bool {
-        let first = firstChunk(of: ArraySlice(entries))
+        var first = [TimelineStore.Entry]()
+        var bytes = 0
+        for entry in entries {
+            guard fits(entry, count: first.count, bytes: bytes) else { break }
+            first.append(entry)
+            bytes += entry.bytes
+        }
         guard first.isEmpty == false || reset else { return true }
-        guard send(Array(first), reset: reset, to: watcher.client, session: session) else { return false }
+        guard send(first, reset: reset, to: watcher.client, session: session) else { return false }
         for entry in first {
             watcher.noteWhole(entry)
         }
-        for entry in entries[first.endIndex...] {
+        for entry in entries.dropFirst(first.count) {
             watcher.enqueue(entry.item.id, limit: settings.maxItems)
         }
         return true
@@ -357,16 +379,9 @@ public actor TimelineService {
         return true
     }
 
-    /// The longest prefix within the message limits; at least one entry unless empty.
-    func firstChunk(of entries: ArraySlice<TimelineStore.Entry>) -> ArraySlice<TimelineStore.Entry> {
-        var end = entries.startIndex
-        var bytes = 0
-        while end < entries.endIndex, end - entries.startIndex < settings.maxItemsPerMessage,
-              end == entries.startIndex || bytes + entries[end].bytes <= settings.maxMessageBytes {
-            bytes += entries[end].bytes
-            end += 1
-        }
-        return entries[..<end]
+    /// A large item travels alone, so every nonempty page makes progress.
+    func fits(_ entry: TimelineStore.Entry, count: Int, bytes: Int) -> Bool {
+        count == 0 || (count < settings.maxItemsPerMessage && bytes + entry.bytes <= settings.maxMessageBytes)
     }
 
     // MARK: - Test hooks

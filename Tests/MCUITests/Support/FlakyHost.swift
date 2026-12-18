@@ -31,6 +31,10 @@ final class FlakyHost {
     static let step: TimeInterval = 0.1
     static let chunkItems = 256
 
+    /// This fake answers the legacy chronological watch. Advertising a capability
+    /// it cannot answer would strand the client on a different watch generation.
+    static let features: Set<HostFeature> = [.ping, .structuredSessions, .confirmsInput, .grants]
+
     let model: AppModel
     let clock: TestClock
     private let sessions: [SessionInfo]
@@ -86,7 +90,7 @@ final class FlakyHost {
     /// The link is back: the state, the snapshot, the features, in the order the app sees
     /// them. With `resetTo`, the host restarted and holds only those items: the client's
     /// newest id is unknown to it.
-    func restore(announcing features: Set<HostFeature> = HostFeature.current, resetTo items: [TimelineItem]? = nil) {
+    func restore(announcing features: Set<HostFeature> = FlakyHost.features, resetTo items: [TimelineItem]? = nil) {
         if let items {
             store = MCHost.TimelineStore(capacity: 5_000)
             items.forEach { store.apply($0, bytes: 100) }

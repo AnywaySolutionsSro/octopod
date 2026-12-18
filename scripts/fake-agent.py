@@ -5,7 +5,7 @@ The format is described in Tests/MCHostTests/Fixtures/agentscript/README.md and 
 Tests/MCHostTests/Support/Drive/AgentScript.swift. The client's lines arrive on stdin;
 `send` lines go to stdout; `delayMs` really sleeps here. Always run it isolated:
 
-    python3 -I scripts/fake-agent.py --script PATH [--var NAME=VALUE ...] [agent arguments ...]
+    python3 -I scripts/fake-agent.py [--pace-deltas] --script PATH [--var NAME=VALUE ...] [agent arguments ...]
     python3 -I scripts/fake-agent.py --self-test [PATH ...]   (default: every fixture, plus endings)
 
 The script may also come from $FAKE_AGENT_SCRIPT. Arguments it does not know are the
@@ -260,14 +260,26 @@ def finish(step):
     sys.exit(int(step["exit"]) if "exit" in step else 1)
 
 
-def replay(steps, bindings):
+def next_deadline(previous, interval_ms, now):
+    """Keep the soak's word rate despite timer drift. Never bank a burst after a stall."""
+    origin = now if previous is None else previous
+    return max(now, origin + interval_ms / 1000)
+
+
+def replay(steps, bindings, pace_deltas=False):
+    deadline = None
     for number, step in enumerate(steps, 1):
         delay, missing = step.get("delayMs", 0), set()
         if "expect" in step or "expectAny" in step:
             receive(step, number, bindings)
+            deadline = None
         elif "send" in step:
             line = json.dumps(substitute(step["send"], bindings, missing), separators=(",", ":"), ensure_ascii=False)
             report(missing, number)
+            if pace_deltas and delay:
+                now = time.monotonic()
+                deadline = next_deadline(deadline, delay, now)
+                delay = (deadline - now) * 1000
             emit(line, delay)
         elif "sendRaw" in step:
             line = substitute(step["sendRaw"], bindings, missing)
@@ -423,6 +435,12 @@ def fixture_paths():
 
 
 def self_test_endings():
+    # One 8 ms interval, a 2 ms oversleep, a stall and a fresh interval.
+    deadline = None
+    for now, expected in [(0, 0.008), (0.010, 0.016), (1, 1), (1.001, 1.008)]:
+        deadline = next_deadline(deadline, 8, now)
+        if not math.isclose(deadline, expected):
+            raise ScriptError("incorrect pacing after a timer overrun")
     with tempfile.TemporaryDirectory(prefix="fake-agent-") as folder:
         for name, lines in sorted(SELF_TEST_ENDINGS.items()):
             path = os.path.join(folder, name + ".agentscript")
@@ -443,7 +461,7 @@ def main(argv):
             return 0
         script, bindings = parse(argv)
         signals.signal(signals.SIGPIPE, signals.SIG_DFL)
-        replay(load(script), bindings)
+        replay(load(script), bindings, pace_deltas=argv[:1] == ["--pace-deltas"])
     except (ScriptError, OSError) as error:
         sys.stderr.write(f"fake-agent: {error}\n")
         return EXIT_MALFORMED

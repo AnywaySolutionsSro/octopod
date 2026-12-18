@@ -145,7 +145,7 @@ extension SupervisorTask {
             projectPath: tools.projectPath, ideas: tools.ideas, allowsProposals: tools.allowsProposals,
             allowsPanelProposals: tools.allowsPanelProposals, isProjectThread: tools.isProjectThread, projects: tools.projects,
             sessions: tools.sessions, decisions: tools.decisions, app: tools.app, git: tools.git, project: tools.project,
-            reads: tools.reads, home: tools.home)
+            reads: tools.reads, home: tools.home, isolatedChat: tools.isolatedChat)
         // The origin picks the run's model and cap (a scheduled ideas run is cheaper).
         origin = turn.origin
     }

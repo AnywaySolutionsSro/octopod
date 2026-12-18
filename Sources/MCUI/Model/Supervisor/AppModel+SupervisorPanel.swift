@@ -176,10 +176,13 @@ extension AppModel {
     }
 
     /// On Home with the panel docked, ⌘J moves the keyboard to (or out of) the docked panel
-    /// instead of opening a second copy over it. On a project page it moves the keyboard into
-    /// the docked Thread's composer: the ⌘J panel is not drawn there.
+    /// instead of opening a second copy. On current project pages it returns
+    /// from a separate discussion to the same conversation as the other areas.
     public func toggleSupervisorPanel() {
-        if isSupervisorDocked {
+        if offersSharedAlfred && !usesSharedAlfred {
+            chooseProjectThread(false)
+            supervisorPanel.isFocused = true
+        } else if isSupervisorDocked {
             toggleDockedSupervisorFocus()
         } else if let page = projectPage {
             page.focusComposer()
@@ -258,11 +261,14 @@ extension AppModel {
         supervisorPanel.isFocused = true
     }
 
-    /// Brings the global thread on screen: docked on Home and the Supervisor page it already
-    /// is; a project page embeds its own Thread, so the Supervisor page shows; elsewhere the
-    /// ⌘J panel opens. True when the page changed.
+    /// Reveal Alfred in place. A legacy host uses the Supervisor page when the
+    /// project column cannot display the shared conversation.
     @discardableResult
     func revealGlobalThread() -> Bool {
+        if offersSharedAlfred {
+            chooseProjectThread(false)
+            return false
+        }
         if isShowingProject {
             showSupervisorPage(tab: supervisorPage.tab)
             return true
@@ -281,6 +287,74 @@ extension AppModel {
             return
         }
         guard let text = supervisorPanel.takeDraft() else { return }
+        // A malformed local command must not fall through to a model request.
+        let verb = text.prefix { !$0.isWhitespace }.lowercased()
+        if verb == "/remember" || verb == "/rememberfor" {
+            guard !supervisorPanel.isDoctor, let state = managerState, state.mode == .active else {
+                supervisorPanel.draft = text
+                showToast(.error, "Use Alfred with Manager active to save a memory.")
+                return
+            }
+            guard state.authority(.learn) != .forbidden else {
+                supervisorPanel.draft = text
+                showToast(.error, Self.learningOff)
+                return
+            }
+            guard case .remember(let note) = ManagerOffer.direct(text), !note.contains(where: \.isNewline) else {
+                supervisorPanel.draft = text
+                showToast(.error, "Use /remember with one line up to 500 bytes. For a project, use Remember for in Manager.")
+                return
+            }
+            reviewManagerOffer(.remember(note))
+            return
+        }
+        let memory = ManagerOffer.ownerMemory(text)
+        if !supervisorPanel.isDoctor, let state = managerState, state.mode == .active,
+           memory != nil || ManagerOffer.isMemoryStatement(text) {
+            guard state.authority(.learn) != .forbidden else {
+                supervisorPanel.draft = text
+                showToast(.error, Self.learningOff)
+                return
+            }
+            guard let preference = memory else {
+                supervisorPanel.draft = text
+                showToast(.error, ManagerOffer.invalidMemory)
+                return
+            }
+            let scoped = switch panelTarget {
+            case .project, .decision, .session: true
+            default: false
+            }
+            if !preference.hasPrefix("Voice: "), scoped {
+                guard let target = panelContextProject, let resource = state.inventory?.resources.first(where: {
+                    $0.path == target.path && $0.status == .managed && $0.provider
+                }) else {
+                    supervisorPanel.draft = text
+                    showToast(.error, "This project isn’t enabled for Alfred’s memory. Remove the context to save for all projects.")
+                    return
+                }
+                let command = ManagerCommand.rememberFor(resource.id, preference)
+                if state.authority(.learn) == .ask {
+                    managerRequest = ManagerRequest(revision: state.revision, command: command,
+                        summary: "Remember this only for \(target.path)?\n\n" + preference)
+                } else {
+                    managerChange(command, revision: state.revision)
+                }
+            } else if state.authority(.learn) == .ask {
+                reviewManagerOffer(.remember(preference))
+            } else {
+                managerChange(.remember(preference), revision: state.revision)
+            }
+            return
+        }
+        if !supervisorPanel.isDoctor, managerState?.mode == .active,
+           let offer = ManagerOffer.direct(text) ?? (ManagerOffer.accepts(text) ? latestManagerOffer : nil) {
+            if case .remember = offer, managerState?.authority(.learn) == .forbidden {
+                supervisorPanel.draft = text
+            }
+            reviewManagerOffer(offer)
+            return
+        }
         sendToSupervisor(text)
     }
 
@@ -290,7 +364,10 @@ extension AppModel {
         sendToSupervisor(action.prompt)
     }
 
-    private func sendToSupervisor(_ text: String) {
+    func sendToSupervisor(_ text: String) {
+        // A cold or reconnected Doctor panel has no Manager button to
+        // subscribe. Both requests use the same ordered interactive lane.
+        if managerState == nil { followManager() }
         supervisorPanel.isAwaitingReply = true
         threadStreams.noteSent(ThreadMessage.globalThread)
         onSend(.sendSupervisorMessage(text: text, context: supervisorMessageContext))

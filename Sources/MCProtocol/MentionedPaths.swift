@@ -21,6 +21,11 @@ public enum MentionedPaths {
 
     /// The distinct candidates in `text`, in order of appearance.
     public static func extract(from text: String) -> [String] {
+        // Every candidate has an extension. Markdown link targets may
+        // percent-encode even the dot and the path separators.
+        guard text.utf8.contains(UInt8(ascii: ".")) || text.utf8.contains(UInt8(ascii: "%")),
+              text.utf8.contains(UInt8(ascii: "/")) || text.utf8.contains(UInt8(ascii: "`")) || text.contains("](")
+        else { return [] }
         var seen: Set<String> = []
         var found: [String] = []
         // A Markdown link target, a code span, or a word between separators.
@@ -37,8 +42,12 @@ public enum MentionedPaths {
 
     private static func candidate(link: Substring?, code: Substring?, word: Substring?) -> String? {
         if let link { return linkTarget(String(link)).flatMap { candidate($0, bare: true) } }
-        if let code { return code.contains(where: \.isWhitespace) ? nil : candidate(String(code), bare: true) }
-        return word.flatMap { candidate(String($0)) }
+        if let code {
+            guard code.utf8.contains(UInt8(ascii: ".")), !code.contains(where: \.isWhitespace) else { return nil }
+            return candidate(String(code), bare: true)
+        }
+        guard let word, word.utf8.contains(UInt8(ascii: "/")), word.utf8.contains(UInt8(ascii: ".")) else { return nil }
+        return candidate(String(word))
     }
 
     /// A link target without its `<…>`, percent-decoded; nil when the encoding is invalid.
@@ -64,7 +73,7 @@ public enum MentionedPaths {
 
     /// `path#L12`, `path#L12C3` or `path#L12-L20` without the anchor.
     private static func withoutAnchor(_ text: String) -> String {
-        guard let match = text.firstMatch(of: /#L[0-9]+(C[0-9]+)?(-L?[0-9]+(C[0-9]+)?)?$/) else { return text }
+        guard text.contains("#L"), let match = text.firstMatch(of: /#L[0-9]+(C[0-9]+)?(-L?[0-9]+(C[0-9]+)?)?$/) else { return text }
         return String(text[..<match.range.lowerBound])
     }
 
@@ -76,7 +85,7 @@ public enum MentionedPaths {
 
     /// `path:12` or `path:12:4` without the line (and column).
     private static func withoutLine(_ text: String) -> String {
-        guard let match = text.firstMatch(of: /:[0-9]+(:[0-9]+)?$/) else { return text }
+        guard text.contains(":"), let match = text.firstMatch(of: /:[0-9]+(:[0-9]+)?$/) else { return text }
         return String(text[..<match.range.lowerBound])
     }
 

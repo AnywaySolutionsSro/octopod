@@ -21,7 +21,7 @@ extension ClientMessage {
     private var namedSession: String? {
         switch self {
         case .renameSession(let id, _), .sendText(let id, _, _, _, _, _), .sendNow(let id, _), .interrupt(let id),
-             .retire(let id), .resumeSession(let id, _), .wakeSession(let id, _), .watchTimeline(let id, _), .unwatchTimeline(let id),
+             .retire(let id), .resumeSession(let id, _), .wakeSession(let id, _), .watchTimelinePage(let id, _, _, _), .watchTimeline(let id, _), .unwatchTimeline(let id),
              .setSessionModel(let id, _, _), .restartSession(let id), .listChanges(let id, _), .fileDiff(let id, _, _),
              .readFile(let id, _, _), .watchPorts(let id), .unwatchPorts(let id), .listArtifacts(let id),
              .pinArtifact(let id, _), .unpinArtifact(let id, _), .readArtifactChunk(let id, _, _, _),

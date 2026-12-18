@@ -14,6 +14,9 @@ struct SupervisorPanelComposer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Metrics.sm) {
+            if let offer = model.latestManagerOffer {
+                Button(offer.label) { model.reviewManagerOffer(offer) }
+            }
             ZStack(alignment: .topLeading) {
                 if panel.draft.isEmpty {
                     Text(verbatim: Self.placeholder(model))
@@ -26,6 +29,9 @@ struct SupervisorPanelComposer: View {
                     onSubmit: send, onCommand: command, onOptionArrow: cardKey, onClick: clicked)
             }
             HStack {
+                if model.hostFeatures.contains(.developmentManager), !panel.isDoctor {
+                    ManagerButton(model: model)
+                }
                 Spacer(minLength: 0)
                 Button(action: send) {
                     PillLabel(title: "Send", symbol: nil, key: "↩")
@@ -43,12 +49,12 @@ struct SupervisorPanelComposer: View {
 
     static func placeholder(_ model: AppModel) -> String {
         if model.supervisorPanelBudget?.allowsWork == false {
-            return "The supervisor is stopped for this month."
+            return "Alfred is stopped for this month."
         }
         if model.supervisorPanel.isDoctor {
             return "Ask the doctor about your agents' setup…"
         }
-        return model.panelTarget == nil ? "Ask the supervisor…" : "Ask about what you're looking at…"
+        return model.panelTarget == nil ? "Ask Alfred…" : "Ask about what you're looking at…"
     }
 
     /// A click in the text: on the Supervisor page, what is over the thread goes.

@@ -114,12 +114,80 @@ struct GrantStore: Sendable {
         self.store = store
     }
 
+    // The Manager can commit a stop even when the grant revision or audit cannot
+    // be written. Keep the original cutoff and the latest change through retries.
+    private static let blockSchema = """
+        CREATE TABLE IF NOT EXISTS manager_grant_block (
+            id INTEGER PRIMARY KEY CHECK(id=1), pending_since REAL NOT NULL, changed_at REAL NOT NULL
+        ) STRICT
+        """
+
+    @discardableResult
+    static func blockGrants(_ db: SQLiteDatabase, at date: Date) throws -> (pending: Double, changed: Double) {
+        try db.execute(blockSchema)
+        let rows = try db.query("""
+            INSERT INTO manager_grant_block VALUES (1, ?1, ?1)
+            ON CONFLICT(id) DO UPDATE SET pending_since = MIN(pending_since, excluded.pending_since),
+                changed_at = MAX(changed_at, excluded.changed_at)
+            RETURNING pending_since, changed_at
+            """, [.real(date.timeIntervalSince1970)]) { ($0.real(0), $0.real(1)) }
+        guard let block = rows.first else { throw ManagerIssue.grantsPending }
+        return block
+    }
+
+    private static let revocationSchema = """
+        CREATE TABLE IF NOT EXISTS supervisor_grant_revocation (
+            id INTEGER PRIMARY KEY CHECK(id=1), revision TEXT NOT NULL, changed_at REAL NOT NULL, pending_since REAL
+        ) STRICT
+        """
+
+    /// An individual change leaves any pending bulk cutoff intact.
+    private static func changeRevision(_ db: SQLiteDatabase, at seconds: Double, pending: Double? = nil) throws -> Double {
+        try db.execute(revocationSchema)
+        let revision = UUID().uuidString
+        let rows = try db.query("""
+            INSERT INTO supervisor_grant_revocation VALUES(1, ?1, ?2, ?3)
+            ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, changed_at = MAX(changed_at, excluded.changed_at),
+                pending_since = COALESCE(MIN(pending_since, excluded.pending_since), pending_since, excluded.pending_since)
+            RETURNING revision, pending_since
+            """, [.text(revision), .real(seconds), pending.map(SQLValue.real) ?? .null]) { (try $0.text(0), $0.optionalReal(1)) }
+        guard let row = rows.first, row.0 == revision, validTimes.contains(row.1 ?? seconds) else { throw ManagerIssue.grantsPending }
+        return row.1 ?? seconds
+    }
+
+    static func revocationRevision(_ db: SQLiteDatabase, signedAt: Date? = nil) throws -> String {
+        try db.execute(blockSchema)
+        guard try db.query("SELECT 1 FROM manager_grant_block", row: { $0.int(0) }).isEmpty else { throw ManagerIssue.grantsPending }
+        try db.execute(revocationSchema)
+        return try db.query("SELECT revision, pending_since, changed_at FROM supervisor_grant_revocation") { row in
+            guard row.optionalReal(1) == nil else { throw ManagerIssue.grantsPending }
+            // Even the earliest time compatible with this whole second and the
+            // permitted clock difference must be later than the last change.
+            if let signedAt, signedAt.timeIntervalSince1970.rounded(.down) <= row.real(2) + PresenceGate.maxSkew {
+                throw ManagerIssue.stale
+            }
+            return try row.text(0)
+        }.first ?? ""
+    }
+
+    /// Capture before the project lookup, then compare inside the give transaction.
+    func approvalRevision(signedAt: Date?) throws -> String {
+        try store.withDatabase { try revision($0, forUse: false, signedAt: signedAt) }
+    }
+
+    private func revision(_ db: SQLiteDatabase, forUse: Bool, signedAt: Date? = nil) throws -> String {
+        let mode = try ManagerJournal(store: store).load(db).mode
+        guard mode != .stopped, !forUse || mode != .paused else { throw Failure.notLive }
+        return try Self.revocationRevision(db, signedAt: signedAt)
+    }
+
     /// The grants live at `now` (given, not expired, never revoked), the soonest to expire
     /// first. A row that is not a valid `SupervisorGrant` is left out.
-    func live(now: Date) throws -> [SupervisorGrant] {
+    func live(now: Date, forUse: Bool = false) throws -> [SupervisorGrant] {
         let seconds = now.timeIntervalSince1970
         return try store.withDatabase { db in
             try Self.makeSchema(db)
+            if forUse { _ = try revision(db, forUse: true) }
             return try Self.grants(
                 db, where: "revoked_at IS NULL AND created_at <= ?3 AND expires_at > ?3 AND \(Self.notExpiredClause) ORDER BY expires_at, id LIMIT ?4",
                 [.real(seconds), .int(Int64(Self.maxRead))]
@@ -133,7 +201,7 @@ struct GrantStore: Sendable {
     /// `SupervisorGrant` refuses, is `Failure.outsideLimits`. An unrevoked grant of the same scope
     /// kind in the project whose life overlaps this one's is `Failure.alreadyLive`
     /// (`SupervisorGrant.Limits.livePerKind`). A reused id is a store error.
-    func give(_ draft: GrantDraft, id: UUID, at: Date) throws -> SupervisorGrant {
+    func give(_ draft: GrantDraft, id: UUID, at: Date, expectedRevision: String? = nil) throws -> SupervisorGrant {
         guard Self.validTimes.contains(at.timeIntervalSince1970) else { throw Failure.timeOutOfRange }
         let start = Date(timeIntervalSince1970: at.timeIntervalSince1970.rounded(.down))
         let end = start.addingTimeInterval(TimeInterval(draft.durationSeconds))
@@ -144,10 +212,15 @@ struct GrantStore: Sendable {
         try store.withDatabase { db in
             try Self.makeSchema(db)
             try db.transaction {
-                // Checked inside the transaction: two gives at once cannot both pass. Any unrevoked
-                // grant of the project whose life overlaps this one's counts.
+                let current = try revision(db, forUse: false)
+                if let expectedRevision, current != expectedRevision { throw ManagerIssue.stale }
+                // Two gives at once cannot both pass. A recorded expiry ends
+                // the overlap permanently, even after the clock moves back.
                 let live = try Self.grants(
-                    db, where: "project_path = ?3 AND revoked_at IS NULL AND expires_at > ?4 AND created_at < ?5 LIMIT ?6",
+                    db, where: """
+                        project_path = ?3 AND revoked_at IS NULL AND expires_at > ?4 AND created_at < ?5
+                        AND \(Self.notExpiredClause) LIMIT ?6
+                        """,
                     [.text(grant.projectPath), .real(start.timeIntervalSince1970), .real(end.timeIntervalSince1970),
                      .int(Int64(Self.maxRead))])
                 guard live.count(where: { $0.scope.kind == grant.scope.kind }) < SupervisorGrant.Limits.livePerKind else {
@@ -173,17 +246,47 @@ struct GrantStore: Sendable {
         let seconds = at.timeIntervalSince1970
         guard Self.validTimes.contains(seconds) else { throw Failure.timeOutOfRange }
         return try store.withDatabase { db in
+            // Commit the block before touching grant data, including when Manager is off.
+            let cutoff: Double
+            if id == nil {
+                let block = try Self.blockGrants(db, at: at)
+                cutoff = try Self.changeRevision(db, at: block.changed, pending: block.pending)
+            } else {
+                cutoff = seconds
+            }
             try Self.makeSchema(db)
             return try db.transaction {
+                if id == nil {
+                    // Finish every missed expiry in this transaction. A clock rollback
+                    // cannot revive a grant once its original expiry is in the audit.
+                    while try Self.expirePage(db, through: cutoff).count == Self.maxRead {}
+                }
+                let target = id.map { SQLValue.text($0.uuidString) } ?? .null
                 let revoked = try db.query(
                     """
                     UPDATE supervisor_grants SET revoked_at = ?1
-                    WHERE revoked_at IS NULL AND expires_at > ?1 AND (?2 IS NULL OR id = ?2) RETURNING id
+                    WHERE revoked_at IS NULL AND expires_at > ?3 AND (?2 IS NULL OR id = ?2)
+                      AND \(Self.notExpiredClause) RETURNING id
                     """,
-                    [.real(seconds), id.map { .text($0.uuidString) } ?? .null]
+                    [.real(seconds), target, .real(cutoff)]
                 ) { try $0.text(0) }
-                for grantId in revoked.compactMap(UUID.init(uuidString:)) {
-                    try AuditStore.insert(.revoked(grantId: grantId, at: at), into: db)
+                for value in revoked {
+                    guard let grantId = UUID(uuidString: value) else { throw ManagerIssue.grantsPending }
+                    try Self.recordEnd(.revoked(grantId: grantId, at: at), in: db)
+                }
+                // A skipped write must not count as a successful end. For revoke
+                // all, even rows outside the live list must have a durable end.
+                let remaining = try db.query("""
+                    SELECT 1 FROM supervisor_grants WHERE revoked_at IS NULL AND \(Self.notExpiredClause)
+                        AND (?1 IS NULL OR (id = ?1 AND expires_at > ?2)) LIMIT 1
+                    """, [target, .real(cutoff)]) { $0.int(0) }
+                guard remaining.isEmpty else { throw ManagerIssue.grantsPending }
+                if id == nil {
+                    try db.execute("UPDATE supervisor_grant_revocation SET pending_since = NULL")
+                    try db.execute("DELETE FROM manager_grant_block")
+                    _ = try Self.revocationRevision(db)
+                } else if !revoked.isEmpty {
+                    _ = try Self.changeRevision(db, at: seconds)
                 }
                 return revoked.count
             }
@@ -201,6 +304,7 @@ struct GrantStore: Sendable {
         try store.withDatabase { db in
             try Self.makeSchema(db)
             try db.transaction {
+                _ = try revision(db, forUse: true)
                 let found = try Self.grants(db, where: "id = ?3", [.text(id.uuidString)])
                 guard let grant = found.first, grant.isLive(at: at), try !Self.hasExpiredRow(id, db) else { throw Failure.notLive }
                 guard try Self.hasRoom(grant, at: at, db) else { throw Failure.usedUp }
@@ -246,23 +350,28 @@ struct GrantStore: Sendable {
         guard Self.validTimes.contains(seconds) else { throw Failure.timeOutOfRange }
         return try store.withDatabase { db in
             try Self.makeSchema(db)
-            return try db.transaction {
-                let ended = try db.query(
-                    """
-                    SELECT id, expires_at FROM supervisor_grants AS g
-                    WHERE revoked_at IS NULL AND expires_at <= ?1
-                      AND NOT EXISTS (SELECT 1 FROM supervisor_audit WHERE kind = 'expired' AND grant_id = g.id)
-                    ORDER BY expires_at LIMIT ?2
-                    """,
-                    [.real(seconds), .int(Int64(Self.maxRead))]
-                ) { row in (UUID(uuidString: try row.text(0)), row.real(1)) }
-                let valid = ended.compactMap { id, at in id.flatMap { Self.validTimes.contains(at) ? ($0, at) : nil } }
-                for (id, at) in valid {
-                    try AuditStore.insert(.expired(grantId: id, at: Date(timeIntervalSince1970: at)), into: db)
-                }
-                return valid.map(\.0)
-            }
+            return try db.transaction { try Self.expirePage(db, through: seconds) }
         }
+    }
+
+    private static func expirePage(_ db: SQLiteDatabase, through seconds: Double) throws -> [UUID] {
+        let ended = try db.query("""
+            SELECT id, expires_at FROM supervisor_grants
+            WHERE revoked_at IS NULL AND expires_at <= ?1 AND \(notExpiredClause)
+            ORDER BY expires_at LIMIT ?2
+            """, [.real(seconds), .int(Int64(maxRead))]) { (try $0.text(0), $0.real(1)) }
+        return try ended.compactMap { value, at in
+            // The audit stores UUIDs in canonical form. Only an exact match
+            // removes this grant from the next page of unaudited expiries.
+            guard let id = UUID(uuidString: value), id.uuidString == value, validTimes.contains(at) else { return nil }
+            try recordEnd(.expired(grantId: id, at: Date(timeIntervalSince1970: at)), in: db)
+            return id
+        }
+    }
+
+    private static func recordEnd(_ entry: AuditEntry, in db: SQLiteDatabase) throws {
+        try AuditStore.insert(entry, into: db)
+        guard try db.query("SELECT changes()", row: { $0.int(0) }) == [1] else { throw ManagerIssue.grantsPending }
     }
 
     /// A grant with an `expired` audit row is never live again, even when the clock goes back.

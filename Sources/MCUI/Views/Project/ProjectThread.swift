@@ -10,6 +10,29 @@ struct ProjectThreadColumn: View {
     let page: ProjectPageStore
 
     var body: some View {
+        if model.offersSharedAlfred {
+            VStack(spacing: Metrics.sm) {
+                Picker("Conversation", selection: Binding(
+                    get: { page.showsProjectThread }, set: model.chooseProjectThread
+                )) {
+                    Text("Alfred").tag(false)
+                    Text("Project thread").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .help("Alfred follows you across Octopod. Project thread keeps discussions and cards for this project.")
+                if page.showsProjectThread {
+                    projectConversation
+                } else {
+                    SupervisorPanel(model: model, panel: model.supervisorPanel, isDocked: true)
+                }
+            }
+        } else {
+            projectConversation
+        }
+    }
+
+    @ViewBuilder private var projectConversation: some View {
         if page.isNotConfigured {
             SupervisorNotConfigured()
         } else {
@@ -20,6 +43,7 @@ struct ProjectThreadColumn: View {
                 }
                 .scrollIndicators(.never)
                 .defaultScrollAnchor(.bottom)
+                .revealFocusedCard(model.assistantCards, on: .project, among: page.thread)
                 ThreadComposer(model: model, page: page)
             }
             .frame(minWidth: CardTextLayout.minColumnWidth)
@@ -28,7 +52,7 @@ struct ProjectThreadColumn: View {
 }
 
 /// The discussion with the supervisor: your messages on the right in the accent tint, the
-/// supervisor's on the left on a flat panel, as in the session view. A session the
+/// supervisor's in the reading column, as in the session view. A session the
 /// supervisor proposes follows its message as a card the user may start.
 struct ProjectThreadView: View {
     let model: AppModel
@@ -48,49 +72,55 @@ struct ProjectThreadView: View {
                     .foregroundStyle(Palette.textTertiary)
                     .padding(.horizontal, Metrics.xs)
             }
-            ForEach(page.thread) { message in
-                ThreadBubble(message: message, about: page.idea(message.ideaId)?.title)
-                if let proposal = message.proposal {
-                    ProposalCard(
-                        model: model, messageId: message.id, proposal: proposal,
-                        ideaTitle: page.idea(proposal.ideaId)?.title)
-                        .padding(.trailing, Metrics.xxl)
-                }
-                if let proposal = message.logoProposal {
-                    LogoProposalCard(model: model, messageId: message.id, proposal: proposal)
-                        .padding(.trailing, Metrics.xxl)
-                }
-                if let proposal = message.cleanup {
-                    CleanupProposalCard(model: model, messageId: message.id, proposal: proposal)
-                        .padding(.trailing, Metrics.xxl)
-                }
-                if let proposal = message.replyProposal {
-                    ReplyProposalCard(model: model, messageId: message.id, proposal: proposal)
-                        .padding(.trailing, Metrics.xxl)
-                }
-                if let card = model.assistantCard(messageId: message.id, action: message.action) {
-                    AssistantCard(model: model, messageId: message.id, kind: card, surface: .project)
-                        .padding(.trailing, Metrics.xxl)
-                } else if !ThreadActionCards.kinds(message.actions, surface: .project).isEmpty {
-                    ThreadActionCards(model: model, messageId: message.id, proposals: message.actions, surface: .project)
-                        .padding(.trailing, Metrics.xxl)
+            ThreadHistory(messages: page.thread) { message in
+                // One row per message, including all its actions.
+                VStack(alignment: .leading, spacing: Metrics.md) {
+                    ThreadBubble(message: message, about: page.idea(message.ideaId)?.title)
+                    if let proposal = message.proposal {
+                        ProposalCard(
+                            model: model, messageId: message.id, proposal: proposal,
+                            ideaTitle: page.idea(proposal.ideaId)?.title)
+                            .padding(.trailing, Metrics.xxl)
+                    }
+                    if let proposal = message.logoProposal {
+                        LogoProposalCard(model: model, messageId: message.id, proposal: proposal)
+                            .padding(.trailing, Metrics.xxl)
+                    }
+                    if let proposal = message.cleanup {
+                        CleanupProposalCard(model: model, messageId: message.id, proposal: proposal)
+                            .padding(.trailing, Metrics.xxl)
+                    }
+                    if let proposal = message.replyProposal {
+                        ReplyProposalCard(model: model, messageId: message.id, proposal: proposal)
+                            .padding(.trailing, Metrics.xxl)
+                    }
+                    if let card = model.assistantCard(messageId: message.id, action: message.action) {
+                        AssistantCard(model: model, messageId: message.id, kind: card, surface: .project)
+                            .padding(.trailing, Metrics.xxl)
+                    } else if !ThreadActionCards.kinds(message.actions, surface: .project).isEmpty {
+                        ThreadActionCards(model: model, messageId: message.id, proposals: message.actions, surface: .project)
+                            .padding(.trailing, Metrics.xxl)
+                    }
                 }
             }
             if let draft = model.threadStreams.draft(for: page.projectPath) {
                 ThreadDraftRow(draft: draft)
             }
         }
+
     }
 }
 
 struct ThreadBubble: View {
     let message: ThreadBubbleModel
+    @Environment(\.renderProbe) private var probe
     /// The title of the idea the message is about, while it is on the page.
     let about: String?
 
     private var isUser: Bool { message.role == .user }
 
     var body: some View {
+        let _ = probe?.note(.projectMessage)
         HStack(spacing: 0) {
             if isUser {
                 Spacer(minLength: Metrics.xxl * 2)
@@ -105,22 +135,17 @@ struct ThreadBubble: View {
                     .font(Typography.small)
                     .foregroundStyle(Palette.textTertiary)
                 }
-                bubble
+                let body = ProjectMarkdown(
+                    text: message.body, font: Typography.body, color: Palette.textPrimary, rendersMarkdown: !isUser)
+                if isUser {
+                    body
+                        .padding(.horizontal, Metrics.lg)
+                        .padding(.vertical, Metrics.md)
+                        .flatLayer(BubbleShape.user(), fill: Palette.accentSoft, stroke: Palette.accent.opacity(0.25))
+                } else {
+                    body
+                }
             }
-            if !isUser {
-                Spacer(minLength: Metrics.xxl * 2)
-            }
-        }
-    }
-
-    @ViewBuilder private var bubble: some View {
-        let text = ProjectMarkdown(text: message.body, font: Typography.body, color: Palette.textPrimary, rendersMarkdown: !isUser)
-            .padding(.horizontal, Metrics.lg)
-            .padding(.vertical, Metrics.md)
-        if isUser {
-            text.flatLayer(BubbleShape.user(), fill: Palette.accentSoft, stroke: Palette.accent.opacity(0.25))
-        } else {
-            text.flatLayer(BubbleShape.assistant())
         }
     }
 }

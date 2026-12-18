@@ -24,7 +24,9 @@ extension HostEngine {
     /// `presenceRequired`: the client signs once, sends `wakeSession`, and sends again. A
     /// command that needs presence of its own carries that proof, which covers the wake.
     func wakeRefusal(_ message: ClientMessage, client: ClientOutbox?) -> ServerMessage? {
-        guard let connection = client?.presence, connection != .local else { return nil }
+        // Only distinguishes a laptop from a local client. A revoked laptop
+        // remains remote. The presence gate checks live enrollment for proofs.
+        guard let connection = client?.claimedPresence, connection != .local else { return nil }
         let sessionId: String
         switch message {
         case .sendText(let id, _, _, _, _, _), .restartSession(let id): sessionId = id

@@ -102,6 +102,9 @@ struct LaptopKeyCard: View {
 
     var body: some View {
         SettingsCard(title: "This app’s own SSH key") {
+            if let note = access.approvalSetupNote {
+                SettingsNote(symbol: "key", text: note)
+            }
             SetupStep(number: 1, title: "Make a key only this app uses", isDone: access.appKey != nil) {
                 if let key = access.appKey {
                     Fingerprint(text: key.fingerprint)

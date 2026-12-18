@@ -12,6 +12,7 @@ import Sparkle
 @Observable
 public final class SparkleUpdater: Updater {
     public private(set) var canCheckForUpdates = false
+    public var updateInProgress: Bool { updater.sessionInProgress || hasPostponedUpdate }
     public var hasPostponedUpdate: Bool { postponedInstall != nil }
     private var postponedInstall: (() -> Void)?
     @ObservationIgnored let updater: SPUUpdater
@@ -90,6 +91,11 @@ public final class SparkleUpdater: Updater {
 @MainActor
 public protocol UpdateCheckGate {
     func mayCheck() -> Bool
+    var refusal: String { get }
+}
+
+public extension UpdateCheckGate {
+    var refusal: String { "Update checks are turned off." }
 }
 
 /// The app's gate: every scheduled or manual check may run.
@@ -176,7 +182,7 @@ extension SparkleDelegate: @MainActor SPUUpdaterDelegate {
     func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
         guard gate.mayCheck() else {
             throw NSError(domain: "MissionControl.Update", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: "Update checks are turned off.",
+                NSLocalizedDescriptionKey: gate.refusal,
             ])
         }
     }

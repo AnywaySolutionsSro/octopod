@@ -19,22 +19,34 @@ extension SupervisorStore {
     ]
 
     func insertGlobal(_ message: ThreadMessage, context: SupervisorContext?, runId: UUID?) throws {
+        try insertGlobal([message], context: context, runId: runId)
+    }
+
+    /// Local answers appear in the panel as a single transaction. Neither
+    /// message carries screen contents, a proposal or a provider run.
+    func insertLocalExchange(_ question: ThreadMessage, _ answer: ThreadMessage) throws {
+        try insertGlobal([question, answer], context: nil, runId: nil)
+    }
+
+    private func insertGlobal(_ messages: [ThreadMessage], context: SupervisorContext?, runId: UUID?) throws {
         let json = context.map { String(decoding: Self.encode($0), as: UTF8.self) }
         try store.withDatabase { db in
             try db.transaction {
-                try db.execute(
-                    "INSERT INTO supervisor_messages (id, project_path, role, body, at, idea_id, run_id) VALUES (?, ?, ?, ?, ?, NULL, ?)",
-                    [.text(message.id.uuidString), .text(ThreadMessage.globalThread), .text(message.role.rawValue),
-                     .text(message.body), .real(message.at.timeIntervalSince1970),
-                     runId.map { .text($0.uuidString) } ?? .null])
-                try db.execute(
-                    "INSERT INTO supervisor_message_contexts (message_id, context, context_label) VALUES (?, ?, ?)",
-                    [.text(message.id.uuidString), json.map(SQLValue.text) ?? .null,
-                     message.contextLabel.map(SQLValue.text) ?? .null])
-                if let action = Self.encode(message.action) {
+                for message in messages {
                     try db.execute(
-                        "INSERT INTO supervisor_message_actions (message_id, action) VALUES (?, ?)",
-                        [.text(message.id.uuidString), .text(action)])
+                        "INSERT INTO supervisor_messages (id, project_path, role, body, at, idea_id, run_id) VALUES (?, ?, ?, ?, ?, NULL, ?)",
+                        [.text(message.id.uuidString), .text(ThreadMessage.globalThread), .text(message.role.rawValue),
+                         .text(message.body), .real(message.at.timeIntervalSince1970),
+                         runId.map { .text($0.uuidString) } ?? .null])
+                    try db.execute(
+                        "INSERT INTO supervisor_message_contexts (message_id, context, context_label) VALUES (?, ?, ?)",
+                        [.text(message.id.uuidString), json.map(SQLValue.text) ?? .null,
+                         message.contextLabel.map(SQLValue.text) ?? .null])
+                    if let action = Self.encode(message.action) {
+                        try db.execute(
+                            "INSERT INTO supervisor_message_actions (message_id, action) VALUES (?, ?)",
+                            [.text(message.id.uuidString), .text(action)])
+                    }
                 }
             }
         }

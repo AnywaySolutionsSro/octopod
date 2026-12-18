@@ -157,6 +157,7 @@ run_once() {
     local agent=$1 dump=$2 body=$3 mode=$4 script=$5 resumed=${6:-$5}
     # A subshell: its own root, and its own cleanup however it ends.
     trap ph_cleanup EXIT
+    trap 'ph_fail "the relay closed while the client was sending"' PIPE
     ph_init
     # The host learns its projects when it starts.
     PROJECT="$(ph_project demo)"
@@ -172,6 +173,7 @@ run_once() {
     ph_disconnect
     ph_stop_host
     end_agents
+    ph_check_usage_probes
     count_messages > "$dump.counts"
     [[ -n "$KEEP" ]] || rm -rf -- "$PH_WORK"
 }
@@ -332,7 +334,19 @@ body_approval_waits() {
     watch "$SESSION"
     local id
     id="$(pending_decision "$SESSION")"
-    [[ $1 == disrupted ]] && sleep "$APPROVAL_WAIT"
+    if [[ $1 == disrupted ]]; then
+        # A human can wait ten minutes. The laptop itself still sends pings.
+        # Verify the response rather than keeping a dead transport on the FIFO.
+        [[ $APPROVAL_WAIT =~ ^[0-9]+$ ]] || ph_fail "PARITY_APPROVAL_WAIT must be whole seconds"
+        local remaining=$((10#$APPROVAL_WAIT)) gap
+        while (( remaining > 0 )); do
+            gap=$((remaining < 10 ? remaining : 10))
+            sleep "$gap"
+            ph_send "{\"ping\":{\"nonce\":$remaining}}"
+            ph_await ".pong.nonce == $remaining" 10 > /dev/null || ph_fail "approval connection lost its heartbeat"
+            remaining=$((remaining - gap))
+        done
+    fi
     decide "$id" allow
 }
 

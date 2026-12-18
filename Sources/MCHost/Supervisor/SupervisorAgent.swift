@@ -40,6 +40,7 @@ struct SupervisorTask: Sendable {
     var project: @Sendable (_ name: String) -> ProjectLookup = { _ in .unknown }
     var reads = SupervisorSelfReads()
     var home = ""
+    var isolatedChat = false
 
     /// The run's model and cap, by its kind and origin.
     var model: String { kind.model(origin) }
@@ -47,7 +48,7 @@ struct SupervisorTask: Sendable {
 
     var toolContext: ToolContext {
         ToolContext(
-            kind: kind, files: files, projectPath: projectPath, ideas: ideas, allowsProposals: allowsProposals,
+            isolatedChat: isolatedChat, kind: kind, files: files, projectPath: projectPath, ideas: ideas, allowsProposals: allowsProposals,
             isProjectThread: isProjectThread, allowsPanelProposals: allowsPanelProposals, projects: projects, sessions: sessions, decisions: decisions, app: app,
             git: git, project: project, reads: reads, home: home, isWake: origin == .event)
     }
@@ -81,6 +82,13 @@ enum SupervisorAgentError: Error, Equatable, Sendable {
 struct SupervisorAgent: Sendable {
     let client: AnthropicClient
     let keys: any APIKeyProvider
+    private let prices: [String: ModelPrice]
+
+    init(client: AnthropicClient, keys: any APIKeyProvider, prices: [String: ModelPrice] = ModelPrice.table) {
+        self.client = client
+        self.keys = keys
+        self.prices = prices
+    }
 
     /// What a run does as it goes, for a thread's draft: a request begins (its text replaces
     /// any text before it), text arrives, a tool call runs.
@@ -100,7 +108,9 @@ struct SupervisorAgent: Sendable {
         _ task: SupervisorTask, gate: SupervisorSpendGate, progress: (@Sendable (Progress) -> Void)? = nil
     ) async -> Result<SupervisorAnswer, SupervisorAgentError> {
         guard let key = await keys.apiKey(), APIKeyCheck.isUsable(key) else { return .failure(.missingAPIKey) }
-        let price = ModelPrice.of(task.model)
+        guard SupervisorRunKind.allowedModels.contains(task.model), let price = prices[task.model] else {
+            return .failure(.refused("No approved price for this model."))
+        }
         let streams = progress != nil && client.canStream
         var messages: [JSONValue] = [Self.message("user", .string(task.user))]
         var spent = 0.0
@@ -132,12 +142,12 @@ struct SupervisorAgent: Sendable {
                 return .success(.ideas(submit["input"] ?? .null))
             }
             guard response.stopReason == "tool_use", !uses.isEmpty else {
-                return Self.finalAnswer(task.kind, response, proposal: proposal)
+                return Self.finalAnswer(task, response, proposal: proposal)
             }
             let results = await Self.toolResults(uses, task: task, allowance: &allowance, proposal: &proposal, progress: progress)
             // A reply that only proposed needs no further request.
             if proposal != nil, uses.allSatisfy(Self.isProposal) {
-                return Self.finalAnswer(task.kind, response, proposal: proposal)
+                return Self.finalAnswer(task, response, proposal: proposal)
             }
             messages.append(Self.message("assistant", .array(response.content)))
             messages.append(Self.message("user", .array(results)))
@@ -246,12 +256,18 @@ struct SupervisorAgent: Sendable {
         }
     }
 
-    private static func finalAnswer(_ kind: SupervisorRunKind, _ response: MessagesResponse, proposal: ThreadAction?)
+    private static func finalAnswer(_ task: SupervisorTask, _ response: MessagesResponse, proposal: ThreadAction?)
         -> Result<SupervisorAnswer, SupervisorAgentError>
     {
-        guard kind != .ideas else { return .failure(.noAnswer("no ideas were submitted")) }
+        guard task.kind != .ideas else { return .failure(.noAnswer("no ideas were submitted")) }
         let text = response.content.compactMap { $0["type"]?.stringValue == "text" ? $0["text"]?.stringValue : nil }
             .joined(separator: "\n")
+        // A provider can stop between two valid lines of a task list. The
+        // resulting prefix parses as a plan but omits part of the proposal.
+        if response.stopReason != "end_turn",
+           task.isolatedChat || (task.allowsPanelProposals && ManagerOffer.proposed(in: text) != nil) {
+            return .failure(.noAnswer("The answer ended early. Ask for a shorter answer."))
+        }
         let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         if let proposal {
             return .success(.text(empty ? defaultText(for: proposal) : text, action: proposal))

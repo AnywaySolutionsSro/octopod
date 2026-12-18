@@ -64,7 +64,7 @@ asks.
   - the connection to the Studio drops, also for a moment: **The connection to the Studio
     dropped, and the shell with it.** Open a new one once Octopod is connected again;
   - its session ends: **The session ended, and its terminal with it.**
-  - Octopod on the Studio quits.
+  - the client that opened it quits or the Studio host stops. With the [Studio service](health-and-housekeeping.md#studio-service) running, quitting the Studio window app leaves laptop terminals open.
 - Programs that detach themselves on purpose, such as a `tmux` server, `nohup` with `setsid`, or a
   daemon, keep running after the terminal ends, as they would after you close a Terminal window.
   The other programs the terminal started are ended: first asked to quit, and after 2 seconds

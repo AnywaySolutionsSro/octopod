@@ -3,7 +3,7 @@ import SwiftUI
 
 /// An `AskUserQuestion` call in the conversation: each question the agent asked and what the
 /// user answered ("Skipped" when they skipped, "Waiting for your answer" until then),
-/// never the tool's JSON. Leading, on a panel layer like the agent's replies.
+/// never the tool's JSON. Kept together on a question card.
 struct QuestionExchangeView: View {
     let call: ToolCallRow
     let question: QuestionCardModel

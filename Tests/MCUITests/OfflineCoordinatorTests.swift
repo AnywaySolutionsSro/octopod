@@ -354,3 +354,29 @@ struct RemotePartsTests {
         #expect(command.arguments.suffix(2).first == "studio")
     }
 }
+
+extension OfflineCoordinatorTests {
+    @Test func onlyTheWatchedPageReachesTheNextOfflineSave() async throws {
+        let (cache, base) = scratchCache()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let keeper = OfflineCacheKeeper(store: OfflineCacheStore(cache: cache), host: "studio")
+        let model = LongConversation.model(items: 10)
+        model.apply(hostFeatures: [.timelinePages])
+        let watch = try #require(model.selectedTimeline?.watchID)
+        let session = LongConversation.sessionId
+        let latest = TimelineFixtures.assistant("latest", 0, "current")
+        let tail = TimelinePage.tail(revision: UUID(), items: [latest], hasEarlier: true)
+        func receive(_ message: ServerMessage) {
+            model.apply(message)
+            keeper.record(message, at: Fixtures.now, model: model)
+        }
+        receive(.timelinePage(sessionId: session, watch: watch, page: tail))
+        receive(.timelinePage(sessionId: LongConversation.otherSessionId, watch: watch, page: tail))
+        receive(.timelinePage(sessionId: session, watch: UUID(), page: .unavailable("stale")))
+        await keeper.save(model)
+        #expect(cache.load(host: "studio")?.timelines.map(\.items) == [[latest]])
+        receive(.timelinePage(sessionId: session, watch: watch, page: .unavailable("gone")))
+        await keeper.save(model)
+        #expect(cache.load(host: "studio")?.timelines.isEmpty == true)
+    }
+}

@@ -1,7 +1,9 @@
 import Foundation
+import MCAccess
 import MCCore
 import MCHost
 import MCProtocol
+import MCSocket
 
 public enum HostRuntimeError: Error, Equatable, Sendable {
     /// Another Octopod already hosts from this folder; nothing was touched.
@@ -26,7 +28,7 @@ public final class HostRuntime {
     /// The folder holding `mc-relay` and `octopod-agentd` (the executable's folder).
     private let helpers: URL?
     private let tmuxServer: String
-    private let home: String
+    let home: String
     private let runner: any ProcessRunning
     private let updateRunner: any ProcessRunning
     private let git: GitTools
@@ -45,6 +47,13 @@ public final class HostRuntime {
     private let bootTime: @Sendable () -> Date?
     private let agentRuntime: AgentRuntime
     private let orphanProbe: OrphanReaper.Probe
+    private let telegramKeys: (any KeychainBackend)?
+    /// Studio dependencies also used by the local window. Tests supply a software
+    /// approval key and a bridge with no transport.
+    var managerKeys: PresenceKeyStore
+    var makeTelegramBridge = TelegramBridge.init(directory:studio:keychain:emergency:handle:)
+    private var telegramBridge: TelegramBridge?
+    private var mcpServer: UnixSocketServer?
     let runsInitiative: Bool
     private var servers: (control: ControlServer, lock: HostLock, engine: HostEngine)?
     /// Stopping the agents after the last `stop()`; `sessionsStopped()` waits for it.
@@ -95,11 +104,14 @@ public final class HostRuntime {
         bootTime: @escaping @Sendable () -> Date?,
         agentRuntime: AgentRuntime,
         orphanProbe: OrphanReaper.Probe,
+        telegramKeys: (any KeychainBackend)? = nil,
         runsInitiative: Bool = false,
         log: (@Sendable (String) -> Void)? = nil
     ) {
         self.agentRuntime = agentRuntime
         self.orphanProbe = orphanProbe
+        self.telegramKeys = telegramKeys
+        self.managerKeys = .manager(root: paths.root)
         self.runsInitiative = runsInitiative
         self.keys = keys
         self.powerAssertions = powerAssertions
@@ -158,21 +170,56 @@ public final class HostRuntime {
             let marker = RunMarker(url: paths.runMarker, bootTime: bootTime)
             if let helpers { installRelay(from: helpers) }
             let (engine, config) = try makeEngine()
+            await engine.configureDevelopmentServices()
+            if let telegramKeys { await engine.useDeploymentKeychain(telegramKeys) }
+            let managerKeys = self.managerKeys
+            await engine.useStudioManagerKey { managerKeys.publicKeyText().flatMap(PresenceKeyText.decode) }
             let cause = marker.previousCause()
-            try await engine.start(after: cause)
-            await engine.setPhone(makePhone(config))
-            let health = HealthMonitor.forHost(engine: engine, runner: runner, home: home)
-            let control = try ControlServer(
-                engine: engine, path: paths.controlSocket.path, health: health,
-                ports: engine.makePortWatcher(runner: portRunner),
-                relay: .executable(at: paths.installedRelay))
-            try control.start()
-            servers = (control, lock, engine)
-            try marker.markRunning()
+            let applyEmergency: TelegramBridge.Emergency = { command in
+                try await engine.applyTelegramEmergency(command)
+            }
+            let recovery: TelegramBridge.Recovery
+            do {
+                try await engine.start(after: cause, awaitingEmergencyRecovery: true)
+                recovery = try await TelegramBridge.recoverEmergencies(in: paths.root, apply: applyEmergency)
+                if recovery == .quarantined {
+                    log("host: Telegram recovery failed. Management stopped. Unlink Telegram in Settings.")
+                }
+                await engine.completeEmergencyRecovery()
+                await engine.setPhone(makePhone(config))
+                let control = try await controlServer(for: engine)
+                try control.start()
+                servers = (control, lock, engine)
+                try marker.markRunning()
+            } catch {
+                // The engine may have attached brokers and opened its listener.
+                // Retain the lock until both are closed, even if the run marker failed.
+                servers?.control.stop()
+                servers = nil
+                supervisor?.stopInitiative()
+                await engine.setPhone(nil)
+                await engine.shutdownSessions()
+                withExtendedLifetime(lock) {}
+                throw error
+            }
+            if let helpers {
+                do { mcpServer = try engine.listenForMCP(in: helpers) }
+                catch { log("host: optional MCP endpoint unavailable") }
+            }
             await engine.configureHousekeeping(home: home)
+            if let telegramKeys {
+                let bridge = makeTelegramBridge(
+                    paths.root, ProcessInfo.processInfo.hostName, telegramKeys, applyEmergency
+                ) { command, reply in await engine.handleTelegram(command, reply: reply) }
+                telegramBridge = bridge
+                await engine.setManagerTelegram(bridge)
+                await bridge.start(recovery: recovery)
+            }
             maintenance = Task { await engine.maintain() }
             openRelay = Task { await engine.relayOpenRequests() }
-            startResilience(engine, resilience)
+            var startup = resilience
+            if recovery != .ready { startup.autoResume = false }
+            startResilience(engine, startup)
             log("host: started (previous run: \(cause.rawValue))")
         } catch HostLockError.alreadyRunning {
             log("host: another instance holds \(paths.lock.path); not starting")
@@ -186,6 +233,23 @@ public final class HostRuntime {
         } else {
             loginItem?.enable()
         }
+    }
+
+    private func controlServer(for engine: HostEngine) async throws -> ControlServer {
+        let health = HealthMonitor.forHost(engine: engine, runner: runner, home: home)
+        await engine.observeManagerHealth(health)
+        let enrollment = AuthorizedKeysInstaller.standard(home: URL(fileURLWithPath: home))
+        let relay = RelayPeerCheck.executable(at: paths.installedRelay) { [paths] fingerprint, presence in
+            enrollment.enrolls(fingerprint: fingerprint, presence: presence,
+                               relayPath: paths.installedRelay.path, socketPath: paths.controlSocket.path)
+        }
+        return try ControlServer(
+            engine: engine, path: paths.controlSocket.path, health: health,
+            ports: engine.makePortWatcher(runner: portRunner), relay: relay)
+    }
+
+    func telegram(_ request: TelegramRequest) async -> TelegramResponse {
+        await telegramBridge?.setup(request) ?? .failed("Telegram is unavailable on this host.")
     }
 
     private func startResilience(_ engine: HostEngine, _ config: ResilienceConfig) {
@@ -209,6 +273,34 @@ public final class HostRuntime {
     /// The remote-access readiness checklist, read with this host's process runner.
     public func checkReadiness() async -> [ReadinessItem] {
         await ReadinessProbe(runner: runner).run()
+    }
+
+    /// Only the service reports these checks. No credential leaves this process.
+    func serviceReadiness() async -> [ReadinessItem] {
+        let hasKey = await keys.apiKey() != nil
+        let paths = paths
+        let build = Self.appBuild
+        let helpers = helpers
+        let installed = await Task.detached {
+            guard let helpers else { return false }
+            let files = [
+                ("mc-relay", paths.installedRelay),
+                (BrokerArguments.program, BrokerPaths(dataRoot: paths.root).installedBinary(build: build)),
+            ]
+            return files.allSatisfy { name, target in
+                let manager = FileManager.default
+                return manager.isExecutableFile(atPath: target.path)
+                    && manager.contentsEqual(atPath: helpers.appendingPathComponent(name).path, andPath: target.path)
+            }
+        }.value
+        return await checkReadiness() + [
+            ReadinessItem(
+                id: "studioHelpers", title: "Broker and SSH relay", state: installed ? .ok : .warning,
+                detail: installed ? "Installed helpers match the app." : "Check the installed app and its host log."),
+            ReadinessItem(
+                id: "studioKey", title: "Supervisor API key", state: hasKey ? .ok : .unknown,
+                detail: hasKey ? "The host can read the key." : "No readable key. Optional for direct sessions."),
+        ]
     }
 
     /// The file the app's tmux server is locked down with (`TmuxLockdown`): rewritten on
@@ -369,15 +461,17 @@ public final class HostRuntime {
     /// Re-reads the config file and applies its project roots, ntfy settings and supervisor
     /// limits to the running engine. False when the host is not running or the file does not load.
     public func reloadConfig() async -> Bool {
-        guard let engine = servers?.engine else { return false }
+        await applySettings(nil) != nil
+    }
+
+    func applySettings(_ draft: HostSettingsDraft?) async -> HostConfig? {
+        guard let engine = servers?.engine else { return nil }
         do {
-            let config = try HostConfig.load(from: paths.config, home: home)
-            await engine.reconfigure(config, notifier: makeNotifier(config))
-            await engine.setPhone(makePhone(config))
-            return true
+            return try await engine.applyStudioSettings(
+                draft, url: paths.config, home: home, http: http, replies: replies, secrets: secrets, log: log)
         } catch {
-            log("host: config reload failed: \(error)")
-            return false
+            log("host: config reload failed")
+            return nil
         }
     }
 
@@ -399,11 +493,25 @@ public final class HostRuntime {
         sessionShutdown = Task { await engine.shutdownSessions() }
     }
 
+    /// Close admission first and keep the lock through broker detach and direct
+    /// child termination. The next process may already be waiting for this folder.
+    func drainService() async {
+        let lock = servers?.lock
+        let bridge = telegramBridge
+        telegramBridge = nil
+        stop()
+        await bridge?.stop()
+        await sessionsStopped()
+        withExtendedLifetime(lock) {}
+    }
+
     /// Stops maintenance and keeping awake, closes the socket and removes its file, marks
     /// the run as cleanly ended, and begins letting go of every session's agent
     /// (`HostEngine.shutdownSessions`: an agent under a broker is detached and runs on, any
     /// other is stopped; `sessionsStopped()` waits for it).
     public func stop() {
+        mcpServer?.stop()
+        mcpServer = nil
         if servers != nil {
             do {
                 try RunMarker(url: paths.runMarker, bootTime: bootTime).markClean()
@@ -411,6 +519,10 @@ public final class HostRuntime {
                 log("host: could not record the clean quit: \(error)")
             }
             log("host: stopped")
+        }
+        if let bridge = telegramBridge {
+            telegramBridge = nil
+            Task { await bridge.stop() }
         }
         maintenance?.cancel()
         maintenance = nil
@@ -420,7 +532,10 @@ public final class HostRuntime {
         awakeFollower?.cancel()
         awakeFollower = nil
         let keepAwake = keepAwake
-        Task { await keepAwake?.setBusy(false) }
+        Task {
+            await keepAwake?.setBusy(false)
+            await keepAwake?.setAway(.off)
+        }
         servers?.control.stop()
         beginSessionShutdown()
         if let engine = servers?.engine {
@@ -454,5 +569,25 @@ private final class EngineLink: @unchecked Sendable {
     /// Recent conversation excerpts of a project's sessions; none once the engine is gone.
     func excerpts(projectPath: String) async -> [String] {
         Array([await engine?.timelineExcerpts(projectPath: projectPath)].compactMap { $0 }.joined())
+    }
+}
+
+
+extension HostEngine {
+    /// The same actor writes project sources and MCP preferences. No suspension
+    /// between the fresh read, constrained edit, atomic write and reconfiguration.
+    fileprivate func applyStudioSettings(
+        _ draft: HostSettingsDraft?, url: URL, home: String, http: any HTTPPosting,
+        replies: any NtfyStreaming, secrets: any PhoneSecretStoring, log: @Sendable @escaping (String) -> Void
+    ) async throws -> HostConfig {
+        let saved = try HostConfig.load(from: url, home: home)
+        let current = draft?.applied(to: saved) ?? saved
+        if draft != nil { try current.validate() }
+        let notifier = current.ntfy.enabled ? NtfyNotifier(config: current.ntfy, http: http, log: log) : nil
+        try await applyStudioConfig(current, replacing: saved, at: url, save: draft != nil, notifier: notifier)
+        // Another save can finish while the supervisor refreshes its budget.
+        let latest = try HostConfig.load(from: url, home: home)
+        await setPhone(PhoneApprovals.make(config: latest, http: http, stream: replies, secrets: secrets, log: log))
+        return latest
     }
 }

@@ -233,6 +233,10 @@ If a session fails to start, `GitService.discardWorktree` removes its fresh work
 
 ## Review
 
+`ReviewMarkdownView` in `Sources/MCUI/Views/Review/FileViewerPane.swift`
+lays out blocks in a lazy vertical stack. Performance diagnostics count
+`reviewBlock` body evaluations. The plain file view still scrolls by line.
+
 The review shows what a session changed. Answers go to the requesting client only (`Sources/MCHost/Review/HostEngine+Review.swift`).
 
 | Request | Answer | Content |

@@ -2,7 +2,7 @@ import Foundation
 import MCProtocol
 
 /// Samples the Studio's health every `interval` while at least one client watches, and
-/// sends each sample to every watcher. Nothing runs while nobody watches.
+/// sends each sample to every watcher. Manager can request one reading without a live watch.
 public actor HealthMonitor {
     public static let defaultInterval: Duration = .seconds(10)
     /// A watcher that falls this far behind only gets the newest samples.
@@ -49,6 +49,10 @@ public actor HealthMonitor {
     }
 
     var watcherCount: Int { watchers.count }
+    func managerReading(at now: Date) async -> StudioHealth {
+        if let latest, (0...30).contains(now.timeIntervalSince(latest.sampledAt)) { return latest }
+        return await sample()
+    }
     var isSampling: Bool { loop != nil }
 
     private func unwatch(_ id: UUID) {

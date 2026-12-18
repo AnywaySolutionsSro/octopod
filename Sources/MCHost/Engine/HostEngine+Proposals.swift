@@ -4,6 +4,22 @@ import MCProtocol
 /// A session started from a supervisor proposal (W4-FIX): refused when that proposal
 /// already started one, recorded once it runs.
 extension HostEngine {
+    /// A thread proposal can carry an idea even when an older client supplies
+    /// only the message ID. Resolve it from this project's stored message.
+    func startingIdea(_ request: NewSession) throws -> UUID? {
+        guard supervisor != nil, let origin = request.origin else { return nil }
+        let ledger = SupervisorStore(store: store)
+        let carried = try origin.messageId.flatMap {
+            try ledger.message(id: $0, projectPath: request.projectPath)?.proposedIdeaId
+        }
+        guard let id = carried ?? origin.ideaId else { return nil }
+        guard origin.ideaId == nil || origin.ideaId == id,
+              let idea = try ledger.idea(id: id), idea.projectPath == request.projectPath,
+              idea.started == nil, try request.assignment != nil || !managerJournal.read().hasClaimedIdea(id)
+        else { throw ManagerIssue.stale }
+        return id
+    }
+
     /// Why a start from `origin` is refused, or nil (no origin, or no supervisor to ask).
     func proposalRefusal(_ origin: StartOrigin?, projectPath: String, grant: UUID? = nil) async -> String? {
         guard let origin, let supervisor else { return nil }

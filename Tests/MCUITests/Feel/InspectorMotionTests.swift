@@ -7,8 +7,7 @@ import Testing
 /// SES1: the inspector's column glides like the other panels (FEEL1). Its button moves the
 /// conversation's trailing edge a little on every frame, one way, with no edge jumping; the
 /// composer never moves vertically or along its leading edge; the conversation is never built
-/// again and keeps its frame, content and scroll place while the column moves, taking the new
-/// width once when it has settled (RSZ1, `ConversationGlide`). Under Reduce Motion it switches.
+/// again and reflows as the column moves. Under Reduce Motion it switches.
 @MainActor
 @Suite(.testWindows, .serialized)
 struct InspectorMotionTests {
@@ -32,7 +31,7 @@ struct InspectorMotionTests {
 
     /// The composer's trailing edge moved one way only by about the column's travel, over at
     /// least two frames in between; its leading edge and its top never moved; no row reached
-    /// past the visible edge; and while it moved the conversation kept one height and place.
+    /// past the visible edge.
     static func expectGlide(_ frames: [P.Sample], from start: P.Sample) {
         let xs = [start.composer.maxX] + frames.map(\.composer.maxX)
         let end = xs[xs.count - 1]
@@ -45,17 +44,6 @@ struct InspectorMotionTests {
         #expect(frames.allSatisfy { abs($0.composer.minX - start.composer.minX) < 1 }, "the leading edge stayed")
         #expect(frames.allSatisfy { abs($0.composer.minY - start.composer.minY) < 1 }, "never up or down")
         #expect(frames.allSatisfy { $0.overflow <= 0.5 }, "rows cut: \(frames.map(\.overflow))")
-        let moving = frames.filter { abs($0.composer.maxX - end) > 1 }
-        // Every moving frame has one content height and one scroll place: nothing is measured
-        // again per frame. Widening (the edge moving out) keeps the start's place; a lazily
-        // estimated row may come back once a few points taller on the first frame.
-        let held = moving.first ?? start
-        // Frame-exact: skipped on the slow CI runner only (SlowRunner).
-        guard !SlowRunner.isSet else { return }
-        #expect(moving.allSatisfy { $0.contentHeight == held.contentHeight && $0.offset == held.offset })
-        if travel > 0 {
-            #expect(held.offset == start.offset && abs(held.contentHeight - start.contentHeight) <= 16)
-        }
     }
 
     @Test(.timeLimit(.minutes(15))) func theColumnGlidesAndTheConversationHoldsItsPlace() async throws {

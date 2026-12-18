@@ -3,6 +3,7 @@ import MCProtocol
 
 /// One session's items and watchers, owned by the service actor.
 final class SessionTimeline {
+    var revision = UUID()
     let id: String
     var store: TimelineStore
     var watchers: [UUID: Watcher] = [:]
@@ -23,6 +24,7 @@ final class SessionTimeline {
 
     /// Forgets every item; every watcher gets the store again with `reset` on the next push.
     func clear() {
+        revision = UUID()
         store = TimelineStore(capacity: store.capacity, maxBytes: store.maxBytes)
         for id in watchers.keys {
             watchers[id]?.markReset()
@@ -32,6 +34,7 @@ final class SessionTimeline {
 
 /// What one client still has to receive for one session.
 struct Watcher {
+    var firstSequence = 0
     let client: TimelineClient
     /// Ids stored or replaced since the last push, in arrival order, without repeats.
     private(set) var pending: [String] = []
@@ -123,6 +126,7 @@ struct Watcher {
 
     /// Nothing pending, no reset owed, no text known to be held.
     mutating func clear() {
+        firstSequence = 0
         pending = []
         pendingSet = []
         needsReset = false

@@ -49,6 +49,16 @@ struct ArtifactChipsTests {
         #expect(MentionedArtifacts.names(MentionFixtures.lighthouse, MentionFixtures.scratchpad + "/unlighthouse/.unlighthouse/reports/lighthouse.html"))
     }
 
+    @Test func aListingArrivingAfterATallReplyRevealsItsFiles() {
+        let model = makeModel(items: [])
+        let text = String(repeating: "A paragraph to lay out.\n", count: 200) + "See docs/report.md"
+        #expect(model.mentioned(in: text, sessionId: "s-1").isEmpty)
+        model.refreshForMentions(in: text, sessionId: "s-1", now: ArtifactFixtures.now)
+        #expect(stub.sent == [.listArtifacts(sessionId: "s-1")])
+        model.apply(.artifacts(sessionId: "s-1", items: [MentionFixtures.report]))
+        #expect(model.mentioned(in: text, sessionId: "s-1") == [MentionFixtures.report])
+    }
+
     @Test func aMessageWithUnlistedPathsListsAgainAtMostEveryTenSeconds() {
         let model = makeModel(items: [])
         let now = ArtifactFixtures.now
@@ -63,6 +73,9 @@ struct ArtifactChipsTests {
         let listed = makeModel()
         listed.refreshForMentions(in: "see docs/report.md", sessionId: "s-1", now: now)
         #expect(stub.sent.count == 2)
+        // The first reply can arrive before that session's first listing.
+        listed.refreshForMentions(in: "see docs/report.md", sessionId: "s-2", now: now)
+        #expect(stub.sent.last == .listArtifacts(sessionId: "s-2"))
     }
 
     @Test func chipActionsPreviewInlineAndDownload() async throws {

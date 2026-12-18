@@ -260,8 +260,8 @@ extension ServiceHarness {
             store: h.store, keys: h.keys, budget: SupervisorBudgetConfig(monthlyCapUSD: 1, billingDay: 1),
             projects: { [h.project.info, second.info] }, timeline: { _ in [] }, runner: h.git, git: .fake, http: http,
             clock: { h.clock.now }, calendar: TestCalendar.utc, log: { _ in })
-        // $0.95 hard stop; $0.015 left: room for one summary request (about $0.012 worst case), not two.
-        try h.prefill(0.935)
+        // $0.95 hard stop with $0.008 left. One summary reservation fits, two cannot.
+        try h.prefill(0.942)
         let first = OutboxRecorder()
         let other = OutboxRecorder()
         defer {
@@ -423,7 +423,7 @@ extension ServiceHarness {
         }
         let cap = Responses.message(
             [.object(["type": .string("tool_use"), "id": .string("t"), "name": .string("list_dir"), "input": .object(["path": .string(".")])])],
-            stop: "tool_use", usage: Responses.usage(input: 300_000, output: 0))
+            stop: "tool_use", usage: Responses.usage(input: 600_000, output: 0))
         try await withService(http: FakeHTTP([.reply(cap)])) { h in
             let recorder = OutboxRecorder()
             defer { recorder.stop() }

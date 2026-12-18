@@ -7,6 +7,17 @@ import Testing
 @Suite struct SupervisorAgentBudgetTests {
     static let fence = UntrustedFence(nonce: "budgetnonce")
 
+    @Test func aMissingRateDoesNotReserveSpendOrSendThePrompt() async {
+        let http = FakeHTTP()
+        let gate = BrainGate()
+        let prices = ModelPrice.table.filter { $0.key != SupervisorRunKind.chat.model }
+        let agent = SupervisorAgent(client: AnthropicClient(http: http), keys: FakeKeys(), prices: prices)
+        let task = SupervisorTask(kind: .chat, system: "fixture", user: "fixture", files: nil, fence: Self.fence)
+        let result = await agent.run(task, gate: gate.gate)
+        #expect(result == .failure(.refused("No approved price for this model.")))
+        #expect(gate.reserved.isEmpty && gate.charged.isEmpty && http.requests.isEmpty)
+    }
+
     static func chatTask(_ project: TempProject) -> SupervisorTask {
         SupervisorTask(kind: .chat, system: "s", user: "u", files: ProjectFiles(root: project.root), fence: fence)
     }

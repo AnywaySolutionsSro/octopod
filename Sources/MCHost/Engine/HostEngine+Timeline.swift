@@ -32,6 +32,7 @@ extension HostEngine {
     /// The connection of `clientId` closed: its Studio terminals, its timeline watches and its
     /// supervisor subscriptions end.
     public func clientGone(_ clientId: UUID) async {
+        managerSubscribers[clientId] = nil
         endTerminals(ofClient: clientId)
         await timeline?.clientGone(clientId)
         await supervisor?.clientGone(clientId)

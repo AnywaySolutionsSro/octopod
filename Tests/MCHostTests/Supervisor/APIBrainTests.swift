@@ -113,7 +113,7 @@ func events(of stream: AsyncStream<BrainEvent>) async -> [BrainEvent] {
             let brain = Self.brain(FakeHTTP([.reply(Responses.text("ok"))]))
             let all = await events(of: brain.turn(Self.turn(project, gate: gate)))
             #expect(all == [.finished(text: "ok", usage: .dollars(Self.oneRequestUSD))])
-            #expect(Self.oneRequestUSD > 0.004 && Self.oneRequestUSD < 0.005)
+            #expect(abs(Self.oneRequestUSD - 0.003 * 1.05) < 1e-12)
             // The run's own gate still settles every request: the usage is only what it reports.
             #expect(gate.charged == [Self.oneRequestUSD])
             #expect(gate.reserved.count == 1)

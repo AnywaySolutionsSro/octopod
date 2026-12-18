@@ -41,6 +41,7 @@ extension AppEnvironment {
         copy.sessionDefaults = SessionDefaults(defaults: defaults)
         copy.notificationCenter = nil
         copy.loginService = nil
+        copy.studioAgent = nil
         copy.makeUpdater = { _ in nil }
         copy.relaunchAgent = nil
         copy.sshControlDirectory = { nil }

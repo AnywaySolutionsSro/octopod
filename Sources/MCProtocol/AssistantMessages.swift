@@ -8,6 +8,12 @@ extension ClientMessage {
     /// "unsupported message" or skip the line.
     public var requiredFeature: HostFeature? {
         switch self {
+        case .manageSupervisor(.automaticUpdates, _, _):
+            .automaticUpdates
+        case .manageSupervisor(.assignIdea, _, _):
+            .ideaAssignments
+        case .manageSupervisor:
+            .developmentManager
         case .openBoard, .closeBoard, .saveGoal, .setStep, .removeGoal, .followGoal, .actOnProposal, .dismissProposalRecord,
              .editNote, .confirmNote:
             .supervisorAssistant

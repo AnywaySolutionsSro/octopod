@@ -3,6 +3,8 @@ import MCProtocol
 
 /// What the supervisor's read tools may ask the engine (`SupervisorAppAccess`). Reads only.
 extension HostEngine {
+    func supervisorRestrictions() -> [String: SessionRestriction] { drive.restrictions }
+
     /// Messages of one session handed to `read_session_timeline`.
     static let supervisorTimelineMessages = 12
 
@@ -107,6 +109,7 @@ extension SupervisorAppAccess {
         access.heavyWork = { await engine()?.supervisorHeavyWork() ?? false }
         access.agents = { await engine()?.supervisorAgents() ?? [] }
         access.sessionState = { await engine()?.supervisorSessionState(sessionId: $0) }
+        access.sessionRestrictions = { await engine()?.supervisorRestrictions() ?? [:] }
         access.sessionActivity = { await engine()?.supervisorSessionActivity(sessionId: $0, limit: $1) ?? [] }
         access.catalog = { await engine()?.supervisorCatalog(agent: $0) }
         access.reviewOpenedAt = { engine()?.reviewOpenings.date(for: $0) }

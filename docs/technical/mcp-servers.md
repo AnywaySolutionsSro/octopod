@@ -3,6 +3,8 @@
 How Octopod lists, adds, edits, removes and signs in to the agents' MCP servers. What the
 user sees is in the manual's [MCP servers](../manual/mcp-servers.md) page.
 
+For clients that connect to Octopod's own tools, see the [Manager MCP bridge](manager-mcp.md).
+
 ## The rule
 
 Octopod changes an MCP server only through the agent's own CLI, and only after the user
@@ -205,6 +207,12 @@ hold signs as nothing a proof can match. See [presence-and-phone.md](presence-an
   and server (`mcpWatches`).
 
 ## Client
+
+`McpServerListView` in `Sources/MCUI/Views/Mcp/McpServersSheet.swift`
+resolves the selected server once per list update. A scroll reader
+reveals the selected ID as the keyboard moves through the lazy stack.
+The session panel and this sheet both count `serverRow` in performance
+diagnostics.
 
 `Sources/MCUI/Model/Mcp/`, `Sources/MCUI/Model/AppModel+Mcp.swift`,
 `Sources/MCUI/Views/Mcp/`.

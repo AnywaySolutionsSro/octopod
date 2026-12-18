@@ -4,7 +4,7 @@ import SwiftUI
 /// beside the text, at its top: on the title's line. Narrower, it goes on its own line under
 /// the text, so it never takes the text's width. Subviews: the text, then the button (which
 /// may be empty).
-struct SuggestionHeadLayout: Layout {
+struct SuggestionHeadLayout: LayoutWithDefaultAlignment {
     /// The narrowest the text and button take side by side.
     static let inlineMinWidth: CGFloat = 420
     static let spacing = Metrics.sm
@@ -16,10 +16,11 @@ struct SuggestionHeadLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let frames = Self.frames(width: bounds.width, subviews: subviews)
-        for (subview, frame) in zip(subviews, frames.rects) {
+        for (index, pair) in zip(subviews, frames.rects).enumerated() {
+            let (subview, frame) = pair
             subview.place(
                 at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), anchor: .topLeading,
-                proposal: ProposedViewSize(width: frame.width, height: frame.height))
+                proposal: index == 0 ? ProposedViewSize(width: frame.width, height: nil) : .unspecified)
         }
     }
 

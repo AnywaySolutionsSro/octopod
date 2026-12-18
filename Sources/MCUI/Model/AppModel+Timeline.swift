@@ -51,6 +51,8 @@ extension AppModel {
         // What the frame still holds belongs to the session being left.
         flushTimeline()
         if let old = watchedSessionId {
+            timelines[old]?.watchID = nil
+            timelines[old]?.cancelEarlier()
             timelineFlow.idleSince[old] = clock()
             if connection == .connected {
                 onSend(.unwatchTimeline(sessionId: old))
@@ -66,7 +68,47 @@ extension AppModel {
         if store.state != .ready {
             store.state = .loading
         }
-        onSend(.watchTimeline(sessionId: target, after: store.lastId))
+        requestWatch(store, after: store.lastId)
+    }
+
+    func requestWatch(_ store: TimelineStore, after: String?) {
+        store.cancelEarlier()
+        guard hostFeatures.contains(.timelinePages) else {
+            store.watchID = nil
+            onSend(.watchTimeline(sessionId: store.sessionId, after: after))
+            return
+        }
+        let watch = UUID()
+        store.watchID = watch
+        onSend(.watchTimelinePage(sessionId: store.sessionId, watch: watch,
+                                   cursor: after == nil ? nil : store.pageCursor, earlier: false))
+    }
+
+    func applyPage(sessionId: String, watch: UUID, page: TimelinePage) {
+        guard sessionId == watchedSessionId, let store = timelines[sessionId], store.watchID == watch else { return }
+        switch page {
+        case .tail(let revision, let items, let more):
+            store.cancelEarlier()
+            applyTimeline(sessionId: sessionId, items: items, reset: true)
+            store.startPage(revision: revision, hasEarlier: more)
+        case .earlier(let before, let items, let more):
+            guard store.isReloadingEarlier else { return }
+            flushTimeline()
+            guard store.pageCursor?.first == before else { return store.cancelEarlier() }
+            let added = store.prepend(items, hasEarlier: more)
+            promptHistories[sessionId] = promptHistory(for: sessionId).prepending(added)
+            noteShown(added, in: sessionId, delivery: .earlier)
+        case .delta(let items):
+            applyTimeline(sessionId: sessionId, items: items, reset: false)
+        case .append(let id, let offset, let text):
+            applyTimelineAppend(sessionId: sessionId, itemId: id, offset: offset, text: text)
+        case .unavailable(let message):
+            store.cancelEarlier()
+            _ = timelineFlow.coalescer.flush(at: clock())
+            store.appends.reset()
+            store.replaceAll([])
+            store.markUnavailable(message)
+        }
     }
 
     /// The session's store, created if needed, marked most recently used; evicts the least
@@ -170,7 +212,7 @@ extension AppModel {
             // `apply` has noted the item already.
             gateTimeline([item], reset: false)
         case .mismatch:
-            onSend(.watchTimeline(sessionId: sessionId, after: store.appends.id(before: itemId)))
+            requestWatch(store, after: store.watchID == nil ? store.appends.id(before: itemId) : nil)
         case .ignored:
             return
         }
@@ -231,7 +273,7 @@ extension AppModel {
                 _ = store.follower.received(newCount: store.lastBatchCount, isNearBottom: false, userInteracting: false)
                 keepWindow(of: store, in: sessionId)
             }
-            noteShown(items, in: sessionId, reset: reset)
+            noteShown(items, in: sessionId, delivery: reset ? .reset : .live)
         }
         // Here and nowhere else: a batch applied at the frame's end moves the conversation on
         // like one applied at once.
@@ -283,7 +325,7 @@ extension AppModel {
 
     static let reloadNeedsLinkMessage = "Earlier messages load when the Studio is connected."
 
-    /// "Show earlier" on rows set aside: the host sends the whole conversation again. Only
+    /// "Show earlier" on rows set aside: one page, or a full reset from a legacy host. Only
     /// for the watched session, while connected; otherwise it says why nothing loads, and
     /// returns false.
     func reloadTimeline(_ sessionId: String) -> Bool {
@@ -291,7 +333,11 @@ extension AppModel {
             showToast(.info, Self.reloadNeedsLinkMessage)
             return false
         }
-        onSend(.watchTimeline(sessionId: sessionId, after: nil))
+        if let store = timelines[sessionId], let watch = store.watchID, let cursor = store.pageCursor {
+            onSend(.watchTimelinePage(sessionId: sessionId, watch: watch, cursor: cursor, earlier: true))
+        } else {
+            onSend(.watchTimeline(sessionId: sessionId, after: nil))
+        }
         return true
     }
 
@@ -312,7 +358,7 @@ extension AppModel {
     /// those answering an unwatch. Returns true when `text` was a timeline error.
     func applyTimelineError(_ text: String) -> Bool {
         guard text.hasPrefix(Self.timelineErrorPrefix) else { return false }
-        if let id = watchedSessionId, let store = timelines[id], store.state == .loading {
+        if let id = watchedSessionId, let store = timelines[id], store.watchID == nil, store.state == .loading {
             store.markUnavailable(text)
         }
         return true
@@ -321,7 +367,7 @@ extension AppModel {
     /// The host's structured error answering a watch or unwatch of `sessionId`: that
     /// session's store, while it waits for its first answer, becomes unavailable. Never a toast.
     func applyTimelineError(sessionId: String?, _ text: String) {
-        guard let sessionId, let store = timelines[sessionId], store.state == .loading else { return }
+        guard let sessionId, let store = timelines[sessionId], store.watchID == nil, store.state == .loading else { return }
         store.markUnavailable(text)
     }
 
@@ -331,6 +377,6 @@ extension AppModel {
         guard session.agent == .codex, session.id == watchedSessionId, connection == .connected,
               let store = timelines[session.id], case .unavailable = store.state else { return }
         store.state = .loading
-        onSend(.watchTimeline(sessionId: session.id, after: nil))
+        requestWatch(store, after: nil)
     }
 }

@@ -16,6 +16,7 @@ struct ProjectOverview: View {
             }
             .padding(.horizontal, Metrics.xxs)
         }
+        .revealSelectedSuggestion(model.projectFeed)
         .scrollIndicators(.never)
     }
 }

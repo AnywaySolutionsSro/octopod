@@ -74,10 +74,32 @@ final class ShellBenchmarkApp: BenchmarkApp {
     /// The three newest conversations, then the three dearest (`costUSD`), each once.
     var sessionCandidates: [String] {
         let conversations = model.sessions.filter { $0.drive != .terminal }
+        // Cycle through more sessions than the cache can retain, even when the
+        // newest three are also the most expensive three.
+        if shell.benchmarkFixture != nil { return conversations.map(\.id).sorted() }
         let newest = conversations.sorted { $0.lastActivity > $1.lastActivity }.prefix(3)
         let dearest = conversations.sorted { ($0.costUSD ?? 0) > ($1.costUSD ?? 0) }.prefix(3)
         var seen = Set<String>()
         return (newest + dearest).map(\.id).filter { seen.insert($0).inserted }
+    }
+
+    func startPagedReplay() async {
+        guard let fixture = shell.benchmarkFixture else { return }
+        await fixture.prepareReplay()
+        model.apply(hostFeatures: [.timelinePages])
+    }
+
+    /// Only the isolated fixture can contribute synthetic row IDs to a report.
+    func conversationFrame(at timestamp: Double, phase: BenchmarkPhase) -> BenchmarkResult.ConversationFrame? {
+        guard shell.benchmarkFixture != nil, let store = model.selectedTimeline else { return nil }
+        let probe = shell.diagnostics.probe
+        let snapshot = probe?.conversation?.snapshot()
+        return .init(timestamp: timestamp, phase: phase, session: store.sessionId,
+                     state: ConversationPhase.of(store).benchmarkState,
+                     newest: store.visibleRows.last?.id, visible: snapshot?.visible ?? [],
+                     moves: snapshot?.moves ?? 0, layouts: probe?.rootLayouts ?? 0,
+                     watch: store.watchID, displayed: snapshot?.pages, anchorOffset: snapshot?.anchorOffset,
+                     mountedRows: snapshot?.mountedRows, rootNeedsLayout: snapshot?.rootNeedsLayout)
     }
 
     func open(session id: String) {
@@ -133,6 +155,7 @@ final class ShellBenchmarkApp: BenchmarkApp {
         diagnostics.set(on: false)
         if on {
             diagnostics.set(on: true, writesLog: false)
+            if shell.benchmarkFixture != nil { diagnostics.probe?.conversation = BenchmarkConversation() }
         } else {
             diagnostics.set(on: shell.settings.performanceDiagnostics)
         }

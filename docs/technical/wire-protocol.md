@@ -217,7 +217,7 @@ All cases of `ClientMessage`, grouped by area. Each area's page describes the be
 | Structured sessions | `runCommand`, `setSessionMode`, `searchFiles`, `openInTerminal`, `returnFromTerminal`, `cancelInput` |
 | Projects | `listProjects`, `listConversations`, `fetchProjectLogo`, `findProjectLogos`, `setProjectLogo` |
 | Project sources and projects | `listProjectSources`, `previewProjectSource`, `browseDirectory`, `addProjectSource` (with `kind: project`, an explicit project), `removeProjectSource` (a source or a project, by stored or full path) |
-| Timeline | `watchTimeline`, `unwatchTimeline` |
+| Timeline | `watchTimeline`, `watchTimelinePage`, `unwatchTimeline` |
 | Supervisor | `openProject`, `closeProject`, `refreshProjectSummary`, `requestIdeas`, `acceptIdea`, `dismissIdea`, `dismissProposal`, `sendThreadMessage`, `openSupervisor`, `closeSupervisor`, `sendSupervisorMessage`, `runHookTest`, `addSupervisorNote`, `deleteSupervisorNote` |
 | Suggestions | `openSuggestions`, `closeSuggestions`, `dismissSuggestion`, `snoozeSuggestion`, `muteSuggestions`, `runSuggestedUpdate`, `openSoftwareUpdate` |
 | Supervisor assistant (`supervisorAssistant`) | `openBoard`, `closeBoard`, `saveGoal`, `setStep`, `removeGoal`, `followGoal`, `actOnProposal`, `dismissProposalRecord`, `editNote`, `confirmNote` |
@@ -611,3 +611,36 @@ The protocol target also holds the checks both sides share:
 refusal is an `error` or `failure` whose subject names the request, its session for a session's
 place, and the terminal id as `itemId`. All five requests have the `terminals` request lane
 ([remote-link.md](remote-link.md#the-host-keeps-reading)).
+
+## Paged conversations
+
+With `HostFeature.timelinePages`, the client sends `watchTimelinePage` on the ordered
+watch lane. The watch UUID changes on each selection or reconnect. Every `timelinePage`
+carries it, including deltas, text appends and errors. The model accepts only its current
+session and watch. Older peers keep `watchTimeline` and the paced oldest-first reset.
+Connection state and host features arrive on separate streams. If paging support
+changes while a session is open, `Sources/MCUI/Model/AppModel+Mentions.swift`
+flushes pending rows and calls `requestWatch` for the new protocol. A downgrade
+resumes at the last held item and cancels any outstanding request for earlier rows.
+Late responses from the previous page watch cannot clear the conversation.
+
+`Sources/MCHost/Timeline/TimelineService+Pages.swift` answers a cold watch with a
+chronological suffix of up to 256 items and 32 KiB of encoded items. One larger item
+can travel alone. Plans have no row. The newest plan follows on the paced stream.
+The cursor in `Sources/MCProtocol/TimelinePage.swift` names the transcript revision
+and the first and last held rows. Reseeding changes the revision. A valid warm cursor
+resumes with changes in the loaded range. A stale cursor gets a new tail. A request
+with `earlier` set reads one older page without replacing the live watch or draining
+its pending queue. Replacements above the loaded range wait for that page.
+A retry never moves the oldest loaded sequence forward. The host traverses
+`TimelineStore.ordered` backward until it finds the page and one earlier
+visible row. Older clients still get their complete history. The paced sender
+in `Sources/MCHost/Timeline/TimelineService+Appends.swift` resolves pending
+IDs as each batch needs them, preserving per-client room and byte limits.
+
+`Sources/MCUI/Model/AppModel+Timeline.swift` passes only the items added by
+`TimelineStore.prepend` into prompt history and sent message matching.
+`AppModel+Compose.swift` distinguishes live delivery, reset and earlier pages.
+An earlier page matches a pending message by ID only. A settled message at
+the end of the conversation keeps its local row until the host supplies it
+or replaces the conversation.

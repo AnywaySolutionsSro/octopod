@@ -15,19 +15,38 @@ public final class ClientOutbox: Sendable {
     public static let defaultBuffer = 256
 
     public let id: UUID
+    let studioApp: Bool
     public let messages: AsyncStream<ServerMessage>
     private let continuation: AsyncStream<ServerMessage>.Continuation
-    private let connection = Mutex(ConnectionPresence.local)
+    private struct Identity: Sendable {
+        var claim: ConnectionPresence = .local
+        var enrollment: (@Sendable () -> Bool)?
+    }
+    private let connection = Mutex(Identity())
     /// Lines waiting in the writer's push lane, as the writer last reported.
     private let pushBacklog = Atomic<Int>(0)
     /// Messages sent here that the writer has not taken yet (`noteTaken`).
     private let waiting = Atomic<Int>(0)
 
     /// Who is on the other end: local until `mc-relay` announced a laptop (`ControlServer`).
-    public var presence: ConnectionPresence { connection.withLock { $0 } }
+    public var presence: ConnectionPresence {
+        let current = connection.withLock { $0 }
+        return current.enrollment?() == false ? .remote(key: nil) : current.claim
+    }
 
-    func setPresence(_ presence: ConnectionPresence) {
-        connection.withLock { $0 = presence }
+    /// Use the claim only to route a request. Proofs must use the live check above.
+    var claimedPresence: ConnectionPresence { connection.withLock { $0.claim } }
+
+    /// Once the peer announces a relay, only its current laptop enrollment counts.
+    var canManage: Bool {
+        switch presence {
+        case .local: studioApp
+        case .remote(let key): key != nil
+        }
+    }
+
+    func setPresence(_ presence: ConnectionPresence, enrollment: (@Sendable () -> Bool)? = nil) {
+        connection.withLock { $0 = Identity(claim: presence, enrollment: enrollment) }
     }
 
     private let announced = Mutex<Set<ClientFeature>>([])
@@ -46,7 +65,8 @@ public final class ClientOutbox: Sendable {
         announced.withLock { $0 = features }
     }
 
-    public init(id: UUID = UUID(), buffer: Int = ClientOutbox.defaultBuffer) {
+    public init(id: UUID = UUID(), buffer: Int = ClientOutbox.defaultBuffer, studioApp: Bool = false) {
+        self.studioApp = studioApp
         self.id = id
         (messages, continuation) = AsyncStream.makeStream(
             of: ServerMessage.self, bufferingPolicy: .bufferingOldest(buffer))

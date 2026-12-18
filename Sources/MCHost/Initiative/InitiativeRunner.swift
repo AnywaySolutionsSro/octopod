@@ -47,6 +47,16 @@ struct InitiativeRunner: Sendable {
             lastRuns: lastRuns.filter { $0.value.at.timeIntervalSince1970.isFinite && !atStart.contains($0.key) })
     }
 
+    /// An owner-requested sweep uses the same fixed checks, filtering and
+    /// failure semantics as the scheduled loop. It never runs an installer.
+    func refresh(_ check: any InitiativeCheck, now: Date) async -> CheckSchedule.Run? {
+        let result = await Self.inBackground(check, runner: runner, tools: tools)
+        guard !Task.isCancelled, result != .notReady else { return nil }
+        _ = apply(result, of: check, now: now)
+        if case .failed = result { return .init(at: now, failed: true) }
+        return .init(at: now, failed: false)
+    }
+
     /// Runs the one check due next, if any, and records it in `schedule`. True when the feed
     /// changed. A clock that is not finite runs nothing. `heavyWork` is true while another
     /// heavy job (a housekeeping scan) runs: no check is forced then. A check that is

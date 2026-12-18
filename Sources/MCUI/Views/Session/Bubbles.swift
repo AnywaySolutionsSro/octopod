@@ -6,12 +6,11 @@ import Synchronization
 enum BubbleText {
     /// A user bubble is at most this share of the reading column.
     static let userWidthFraction: CGFloat = 0.70
-    /// An assistant bubble may use the whole reading column, between the side panels:
-    /// its edges line up with the composer's.
+    /// Replies and question cards may use the whole reading column.
     static let assistantWidthFraction: CGFloat = 1.0
     /// Extra leading between lines, for the mockup's airy reading rhythm.
     static let lineSpacing: CGFloat = 4
-    /// Both speakers' bubbles share one inset, on the 8-point grid.
+    /// Insets for user bubbles and question cards.
     static let horizontalPadding: CGFloat = Metrics.lg
     static let verticalPadding: CGFloat = Metrics.md
 
@@ -67,7 +66,7 @@ enum BubbleText {
 /// A subview is measured once per width and the answer is reused to place it: the cache
 /// lasts until SwiftUI says the subviews changed (it then starts empty), so a finished
 /// bubble is not measured again while it stays on screen (spec §8a.2).
-struct BubbleColumn: Layout {
+struct BubbleColumn: LayoutWithDefaultAlignment {
     /// Widths remembered per column: a resize passes through a few.
     static let widthsKept = 4
 
@@ -80,17 +79,23 @@ struct BubbleColumn: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout RowHeightCache) -> CGSize {
         let width = proposal.replacingUnspecifiedDimensions().width
-        let heights = subviews.indices.map { index in
-            Self.size(of: subviews, index, width: width * fraction, cache: &cache).height
+        var height: CGFloat = 0
+        for index in subviews.indices {
+            height = max(height, Self.size(of: subviews, index, width: width * fraction, cache: &cache).height)
         }
-        return CGSize(width: width, height: heights.reduce(0, max))
+        return CGSize(width: width, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout RowHeightCache) {
         for index in subviews.indices {
-            let size = Self.size(of: subviews, index, width: bounds.width * fraction, cache: &cache)
+            let width = bounds.width * fraction
+            let size = Self.size(of: subviews, index, width: width, cache: &cache)
             let x = Self.originX(in: bounds, width: size.width, alignment: alignment)
-            subviews[index].place(at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(size))
+            // Reuse the measurement proposal. Passing the returned height instead
+            // makes SwiftUI lay out the entire Markdown tree a second time.
+            subviews[index].place(
+                at: CGPoint(x: x, y: bounds.minY),
+                proposal: ProposedViewSize(width: width, height: nil))
         }
     }
 
@@ -115,7 +120,7 @@ struct BubbleColumn: Layout {
 
 /// The user's message: trailing, accent-tinted, shown literally (never as Markdown). Lines
 /// that name an attachment this client sent show as its thumbnail instead. A message someone
-/// else sent (the Supervisor under a grant, `TimelineItem.author`) carries a chip saying so.
+/// else sent (`TimelineItem.author`) carries an identity chip and no bubble.
 struct UserBubble: View {
     let text: String
     let at: Date
@@ -126,35 +131,57 @@ struct UserBubble: View {
 
     var body: some View {
         let split = BubbleAttachmentMatch.split(text, known: known)
-        BubbleColumn(fraction: BubbleText.userWidthFraction, alignment: .trailing) {
-            VStack(alignment: .leading, spacing: Metrics.sm) {
-                if let author {
-                    Chip(text: BubbleText.authorChip(author), tone: .violet, symbol: "key")
-                        .help(BubbleText.authorHelp(author))
-                }
-                if !split.attachments.isEmpty {
-                    BubbleAttachments(attachments: split.attachments)
-                }
-                if !split.text.isEmpty {
-                    Text(verbatim: split.text)
-                        .font(Typography.body)
-                        .lineSpacing(BubbleText.lineSpacing)
-                        .foregroundStyle(Palette.textPrimary)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+        let message = VStack(alignment: .leading, spacing: Metrics.sm) {
+            if let author {
+                Chip(text: BubbleText.authorChip(author), tone: .violet, symbol: "key")
+                    .help(BubbleText.authorHelp(author))
             }
-            .padding(.horizontal, BubbleText.horizontalPadding)
-            .padding(.vertical, BubbleText.verticalPadding)
-            .flatLayer(BubbleShape.user(), fill: Palette.accentSoft, stroke: Palette.accent.opacity(0.25))
-            .modifier(CopyOnHover(text: text, alignment: .topLeading, sentAt: BubbleText.timestamp(at)))
+            if !split.attachments.isEmpty {
+                BubbleAttachments(attachments: split.attachments)
+            }
+            if !split.text.isEmpty {
+                Text(verbatim: split.text)
+                    .font(Typography.body)
+                    .lineSpacing(BubbleText.lineSpacing)
+                    .foregroundStyle(Palette.textPrimary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        Group {
+            if author == nil {
+                BubbleColumn(fraction: BubbleText.userWidthFraction, alignment: .trailing) {
+                    message
+                        .padding(.horizontal, BubbleText.horizontalPadding)
+                        .padding(.vertical, BubbleText.verticalPadding)
+                        .flatLayer(BubbleShape.user(), fill: Palette.accentSoft, stroke: Palette.accent.opacity(0.25))
+                        .modifier(CopyOnHover(text: text, alignment: .topLeading, sentAt: BubbleText.timestamp(at)))
+                }
+            } else {
+                message
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .modifier(ReplyCopy(text: text, at: at))
+            }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(verbatim: BubbleText.userLabel(text, author: author)))
     }
 }
 
-/// The agent's reply: leading, on a panel layer.
+/// Keep the hovered button above the first line, including full-width code and tables.
+private struct ReplyCopy: ViewModifier {
+    let text: String
+    let at: Date
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.top, Metrics.lg)
+            .contentShape(Rectangle())
+            .modifier(CopyOnHover(text: text, alignment: .topTrailing, sentAt: BubbleText.timestamp(at)))
+    }
+}
+
+/// The agent's reply flows directly in the reading column.
 struct AssistantBubble: View {
     let text: String
     let at: Date
@@ -165,10 +192,7 @@ struct AssistantBubble: View {
     var body: some View {
         BubbleColumn(fraction: BubbleText.assistantWidthFraction, alignment: .leading) {
             AssistantText(text: text, rowId: rowId)
-                .padding(.horizontal, BubbleText.horizontalPadding)
-                .padding(.vertical, BubbleText.verticalPadding)
-                .flatLayer(BubbleShape.assistant())
-                .modifier(CopyOnHover(text: text, alignment: .topTrailing, sentAt: BubbleText.timestamp(at)))
+                .modifier(ReplyCopy(text: text, at: at))
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(verbatim: BubbleText.assistantLabel(text, agentName: agentName)))

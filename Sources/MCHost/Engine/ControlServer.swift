@@ -72,7 +72,9 @@ public final class ControlServer: Sendable {
         // What this client is sent later than a reply: timeline pushes and supervisor
         // updates. A client that falls behind it is disconnected. Its id names this
         // connection everywhere else too: port watches, artifact downloads and rate limits.
-        let outbox = ClientOutbox()
+        let outbox = ClientOutbox(studioApp: Bundle.main.executableURL.map {
+            RelayPeerCheck.executable(at: $0).admits(connection) && connection.peerRunsSameCode
+        } == true)
         let writer = ClientWriter(
             write: { try await connection.write($0) }, log: engine.log,
             pushBacklog: { outbox.notePushBacklog($0) }, hangUp: { await connection.close() })
@@ -149,10 +151,17 @@ public final class ControlServer: Sendable {
                     lastWord = .error(ControlServer.relayRefused)
                     return
                 }
+                if let presenceKey, let enrolled = relay.enrolled {
+                    guard let keyFingerprint, let key = PresenceKeyText.decode(presenceKey),
+                          enrolled(keyFingerprint, presenceKey) else {
+                        lastWord = .error(ControlServer.relayRefused)
+                        return
+                    }
+                    outbox.setPresence(.remote(key: key)) { enrolled(keyFingerprint, presenceKey) }
+                } else {
+                    outbox.setPresence(.remote(key: presenceKey.flatMap(PresenceKeyText.decode)))
+                }
                 await engine.noteClient(address: address, keyFingerprint: keyFingerprint)
-                // A laptop: its sensitive requests need proofs from the key its line names
-                // (a key that does not parse is no key: those requests are refused).
-                outbox.setPresence(.remote(key: presenceKey.flatMap(PresenceKeyText.decode)))
                 isRemote = true
                 // A laptop may stop taking bytes without closing: a write stuck that long ends it.
                 await connection.setSendTimeout(limits.stalledWrite)

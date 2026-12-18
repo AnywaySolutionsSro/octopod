@@ -16,6 +16,20 @@ chmod 700 "$work/app"
 
 fail() { printf 'parity self-test: FAIL: %s\n' "$*" >&2; exit 1; }
 
+(
+    # shellcheck source=scripts/parity-lib.sh
+    source scripts/parity-lib.sh
+    PH_NAME=parity-selftest
+    PH_WORK="$work"
+    ph_check_usage_probes
+    printf 'codex usage\n' > "$work/probes.log"
+    if (ph_check_usage_probes) 2>/dev/null; then fail "accepted an unfinished usage check"; fi
+    printf 'codex 3\n' > "$work/usage-exits"
+    if (ph_check_usage_probes) 2>/dev/null; then fail "accepted a failed usage check"; fi
+    printf 'codex 0\n' > "$work/usage-exits"
+    ph_check_usage_probes
+)
+
 # A case that fails: the script must fail, and say which.
 if scripts/terminal-parity.sh --app "$work/app" --workflow 9 > "$work/failing.log" 2>&1; then
     cat "$work/failing.log" >&2

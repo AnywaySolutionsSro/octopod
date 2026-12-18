@@ -49,7 +49,8 @@ What the settings mean together:
 
 - Sparkle checks once a day.
 - **Octopod → Check for Updates…** checks at once.
-- `UpdateCheckGate` may refuse a check before anything is fetched. The app's gate, `AllowUpdateChecks`, allows every check. Tests refuse all.
+- `UpdateCheckGate` may refuse a check before anything is fetched. The installed app uses `StudioUpdateGate` in `Sources/MCUI/App/StudioService.swift`. It refuses checks while a service is registered or awaiting approval. Conversely, registration checks `SPUUpdater.sessionInProgress` and postponed updates. The signed executable and its service must stay on the same build.
+- `UpdateSettingsPage` in `Sources/MCUI/Views/SettingsPages.swift` observes `StudioService.registered` for the pause notice and the manual button. The delegate still checks the live service status. On the laptop, this page and `LaptopKeyCard` in `Sources/MCUI/Views/SettingsSecurityPage.swift` use `AccessSetup.approvalSetupNote` from `Sources/MCUI/App/AccessSetup.swift`. It describes local key setup for the next connection. It neither probes a live Studio nor establishes the remote key’s authority.
 
 ## Updating a host with pending decisions
 

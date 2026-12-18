@@ -32,7 +32,7 @@ readonly ICON="Resources/AppIcon.icns"
 readonly DEV_ICON="Resources/AppIcon-Dev.icns"
 readonly DEV_NAME="Octopod Dev"
 readonly BUNDLE_ID="app.missioncontrol.MissionControl"
-readonly BINARIES=(Octopod mc-relay octopod-agentd)
+readonly BINARIES=(Octopod mc-relay octopod-agentd octopod-mcp)
 readonly KEY_PLACEHOLDER="__SPARKLE_PUBLIC_ED_KEY__"
 readonly FRAMEWORKS_RPATH="@executable_path/../Frameworks"
 readonly LAUNCH_CHECK_SECONDS=2
@@ -132,6 +132,12 @@ staged_app="$staging/$APP_NAME"
 contents="$staged_app/Contents"
 
 mkdir -p "$contents/MacOS" "$contents/Resources" "$contents/Frameworks"
+if is_release; then
+    studio_plist="Resources/$BUNDLE_ID.studio.plist"
+    plutil -lint "$studio_plist" >/dev/null
+    mkdir -p "$contents/Library/LaunchAgents"
+    cp "$studio_plist" "$contents/Library/LaunchAgents/"
+fi
 cp "$INFO_PLIST" "$contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$contents/Info.plist"
 plutil -replace CFBundleVersion -string "$BUILD" "$contents/Info.plist"
@@ -198,6 +204,7 @@ sign "$framework"
 sign --identifier "$BUNDLE_ID.mc-relay" "$contents/MacOS/mc-relay"
 # The per-session broker that outlives the app. No entitlements either.
 sign --identifier "$BUNDLE_ID.octopod-agentd" "$contents/MacOS/octopod-agentd"
+sign --identifier "$BUNDLE_ID.octopod-mcp" "$contents/MacOS/octopod-mcp"
 sign --identifier "$BUNDLE_ID" --entitlements "$ENTITLEMENTS" "$main_binary"
 sign --identifier "$BUNDLE_ID" --entitlements "$ENTITLEMENTS" "$staged_app"
 

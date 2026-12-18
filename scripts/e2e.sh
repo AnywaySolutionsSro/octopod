@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # End-to-end test of the built app: the headless host (--host-only) with a temporary root,
 # a temporary home and a private tmux server, the control socket driven with `nc -U` JSON
-# lines, and scripts/fake-agent.py standing in for `claude` and `codex`.
+# lines and the installed relay, and scripts/fake-agent.py for `claude` and `codex`.
 #
 # Cases: the installed mc-relay (bridges the control socket, refuses a shell command, and
 # its forward mode refuses a listener outside every session and a privileged port), the
 # control socket (a snapshot after hello, the configured projects, an unknown session
 # refused), a start that leaves none of the terminal engine's files in the host folder, a
-# bundle whose Contents/MacOS holds only the app and its two helpers, and sessions over the
+# bundle whose Contents/MacOS holds only the app and its helpers, and sessions over the
 # fake agents: a Claude tool use a rule allows, the conversation opened in a terminal on the
 # private tmux server and returned, and a Codex turn whose first command the user allows and
 # whose second the user denies with a message, with the host restarted in between while the
@@ -172,10 +172,16 @@ start_host() {
 # One persistent connection: commands go in through a FIFO held open on fd 3, and every
 # server line is appended to $work/out.
 connect() {
+    local socket="$work/root/control.sock"
     rm -f "$work/in"
     : > "$work/out"
     mkfifo -m 600 "$work/in"
-    nc -U "$work/root/control.sock" < "$work/in" >> "$work/out" &
+    if [[ "${1:-}" == relay ]]; then
+        SSH_CONNECTION="100.64.0.9 50000 100.64.0.1 22" SSH_ORIGINAL_COMMAND="nc -U '$socket'" \
+            "$work/root/bin/mc-relay" --socket "$socket" < "$work/in" >> "$work/out" &
+    else
+        nc -U "$socket" < "$work/in" >> "$work/out" &
+    fi
     nc_pid=$!
     exec 3> "$work/in"
     send "{\"hello\":{\"protocolVersion\":3,\"features\":$CLIENT_FEATURES}}"
@@ -402,11 +408,11 @@ case_no_old_engine_files() {
     log "PASS no terminal-engine files in the host folder"
 }
 
-# The bundle ships the app, mc-relay and octopod-agentd, and nothing else.
+# The bundle ships the app, relay, broker and restricted MCP bridge.
 case_bundle_programs() {
     local programs
     programs="$(find "$APP_DIR" -mindepth 1 -maxdepth 1 -exec basename {} \; | LC_ALL=C sort | tr '\n' ' ')"
-    [[ "$programs" == "Octopod mc-relay octopod-agentd " ]] \
+    [[ "$programs" == "Octopod mc-relay octopod-agentd octopod-mcp " ]] \
         || fail "the bundle's Contents/MacOS holds: $programs"
     log "PASS the bundle holds only the app and its helpers"
 }
@@ -528,6 +534,16 @@ case_codex_restart_and_decide() {
     # The restored session keeps its request, and the decision the user is shown with it.
     [[ "$(await_pending "$id" "")" == "$first" ]] || fail "the restarted host did not keep decision $first"
     log "PASS the host restarted mid-turn and re-attached broker $broker"
+
+    # A raw process is not the Studio UI. The ordinary decision must survive
+    # its refused allow and reach the installed relay on the next connection.
+    send "$(jq -cn --arg d "$first" '{decide: {id: $d, verdict: "allow"}}')"
+    await ".failure._0 | select(.code == \"refused\" and .subject.request == \"decide\" and .subject.itemId == \"$first\")" \
+        > /dev/null || fail "a raw local client was not refused"
+    disconnect
+    connect relay
+    [[ "$(await_pending "$id" "")" == "$first" ]] || fail "the refused approval changed the pending request"
+    log "PASS raw local allow refused and the same decision reached the laptop relay"
 
     send "$(jq -cn --arg d "$first" '{decide: {id: $d, verdict: "allow"}}')"
     await_resolved "$first" allowed > /dev/null || fail "the user's allow was not recorded"

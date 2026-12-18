@@ -14,24 +14,30 @@ The threat model and what these controls promise are in [SECURITY.md](../../SECU
 
 ## Local and remote connections
 
+`Sources/MCHost/Engine/HostEngine+Wake.swift` uses `ClientOutbox.claimedPresence` to distinguish a laptop from a local client. Revocation keeps the connection remote. This routing step avoids an enrollment file read for routine timeline changes. Proof checks, Manager access and delivery still use live enrollment.
+
 Every control connection has a `ConnectionPresence` (`PresenceGate.swift`):
 
-- `local`: the Studio's own window, connected straight to the socket.
-- `remote(key:)`: a connection that `mc-relay` announced with `relayHello`. The key is the laptop's presence key from its `authorized_keys` line, or `nil`.
+- `local`: a direct socket connection, including the Studio window and `nc` over a personal SSH key.
+- `remote(key:)`: a connection that `mc-relay` announced with `relayHello`. On the SSH forced-command path the key comes from the laptop's `authorized_keys` line, or is `nil`.
 
 `ControlServer` sets it from the connection's first line. A `relayHello` counts only when `RelayPeerCheck` confirms that the connecting process runs the host's own `mc-relay`. It asks the kernel for the peer's pid (`LOCAL_PEERPID`) and that pid's executable (`proc_pidpath`).
 
+`Sources/MCHost/Engine/ControlServer.swift` separately checks the executable path and code identity for `ClientOutbox.studioApp`. With the Studio key reader installed, `HostEngine+Presence.swift` refuses `giveGrant` and every `decide` allow on an unrecognised direct connection, even with Manager disabled. Manager requests also require a recognised client. A laptop using the installed relay follows the remote proof rules below. A process running as the same user can start that relay, so a peer check alone cannot establish user presence.
+
 ## Presence proofs
 
-A presence proof shows that a person was at the laptop when a sensitive request was made. Types are in `Sources/MCProtocol/Presence.swift`.
+For the enrolled SSH forced command, a presence proof shows that a person was at the laptop when a sensitive request was made. Types are in `Sources/MCProtocol/Presence.swift`.
 
 ### The key
 
 - `PresenceKeyStore` (`Sources/MCAccess/PresenceKeyStore.swift`) makes a P-256 key inside the laptop's Secure Enclave. Its access control is `.privateKeyUsage` and `.userPresence`, so it signs only after Touch ID or the account password.
 - The file on disk holds the Enclave's wrapped blob. It is usable on that Mac's Enclave only. It is mode 0600.
 - The public half travels as `PresenceKeyText`: the 64-byte raw point in base64url, 86 characters.
-- It is enrolled by writing it into the Studio's `authorized_keys` line as `mc-relay --presence <key>`. So only someone who could already edit that file can enroll one.
+- On the SSH route it is enrolled by writing it into the Studio's `authorized_keys` line as `mc-relay --presence <key>`.
 - `mc-relay` reports it to the host in `relayHello(presenceKey:)`.
+- `Sources/MCUI/App/HostRuntime.swift` supplies a verifier to `RelayPeerCheck`. A relay claiming a presence key must match a single current Octopod entry in the Studio user's `authorized_keys` before device registration. `Sources/MCAccess/RelayEnrollment.swift` checks the SSH fingerprint, the presence key, the relay and socket paths and the exact options emitted by `AuthorizedKeyLine`. It opens the directory and file read-only without following final symlinks. It rejects foreign ownership, writes by group or others, nonregular files and files over 1 MiB.
+- `ClientOutbox.presence` rechecks that binding on an established connection for proof verification, Manager access and Manager state updates. Removing the line invalidates future approvals from that keyed connection. Older relays that announce no key retain ordinary decisions only. Software running under the Studio account can change that account's files. Keep this account trusted.
 
 ### What needs a proof
 
@@ -224,6 +230,11 @@ Everything else gets Deny alone: a plan, a form, a request with notes, a request
 
 `AppLock` (`Sources/MCUI/App/AppLock.swift`) locks the laptop's window.
 
+- `ActivityMonitor.install` passes key presses, mouse clicks and scroll events
+  through unchanged. `Sources/Octopod/OctopodApp.swift` captures the AppKit
+  monitor token in a cancellation closure. `AppShell` in
+  `Sources/MCUI/App/AppShell.swift` keeps that closure for the life of the
+  app and runs it once during termination.
 - It authenticates with `LAContext` and the policy `deviceOwnerAuthentication`: Touch ID, Apple Watch or the account password. Any failure counts as "no".
 - `LockPreferences` are in `UserDefaults`: whether the lock is on, the idle time (default 15 minutes; choices 1, 5, 15, 30, 60) and `ApprovalAuth`, which says when approving asks for authentication again.
 - The lock keeps someone at an unattended laptop out of the app. It is a preference, not a secret. What limits a stolen key is the Studio's `authorized_keys` line and the presence proof.

@@ -44,8 +44,11 @@ public struct IOKitPowerAssertions: PowerAssertions {
     }
 }
 
-/// Holds one power assertion while it is enabled and any session works or waits on the
-/// user; releases it otherwise.
+public enum AwayMode: Codable, Equatable, Sendable {
+    case off, on, until(Date)
+}
+
+/// Shares one idle sleep assertion between Away mode and normal session activity.
 public actor KeepAwake {
     public static let reason = "Octopod: agent sessions are running"
 
@@ -54,6 +57,39 @@ public actor KeepAwake {
     private var enabled: Bool
     private var busy = false
     private var held: UInt32?
+    private var expiry: Task<Void, Never>?
+    public private(set) var away: AwayMode = .off
+
+    @discardableResult
+    public func setAway(_ mode: AwayMode) -> Bool {
+        if case .until(let date) = mode, date <= Date() { return false }
+        expiry?.cancel()
+        expiry = nil
+        away = mode
+        apply()
+        guard mode != .off else { return true }
+        guard isHolding else {
+            away = .off
+            return false
+        }
+        if case .until(let date) = mode {
+            expiry = Task { [weak self] in
+                while date > Date() {
+                    do { try await Task.sleep(for: .seconds(min(30, max(0, date.timeIntervalSinceNow)))) }
+                    catch { return }
+                }
+                await self?.expireAway(date)
+            }
+        }
+        return true
+    }
+
+    /// A replacement timer or an indefinite selection may have won the race
+    /// while the sleeping task was waiting to re-enter this actor.
+    func expireAway(_ date: Date) {
+        guard away == .until(date), !Task.isCancelled else { return }
+        setAway(.off)
+    }
 
     public init(assertions: any PowerAssertions, enabled: Bool, log: @escaping @Sendable (String) -> Void = { _ in }) {
         self.assertions = assertions
@@ -74,10 +110,11 @@ public actor KeepAwake {
     }
 
     private func apply() {
-        if enabled && busy, held == nil {
+        let needed = away != .off || (enabled && busy)
+        if needed, held == nil {
             held = assertions.create(reason: Self.reason)
             if held == nil { log("host: macOS refused the keep-awake assertion") }
-        } else if !(enabled && busy), let id = held {
+        } else if !needed, let id = held {
             assertions.release(id)
             held = nil
         }

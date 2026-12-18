@@ -249,18 +249,19 @@ extension AppModel {
         }
     }
 
-    /// Items received for `sessionId` take the chips of the messages they show (a reset
-    /// only by id: it resends what may have matched already). A message shown under the
-    /// host's own id loses its echo too; after a reset, so does every echo without a chip.
-    func noteShown(_ items: [TimelineItem], in sessionId: String, reset: Bool) {
+    enum TimelineDelivery { case live, reset, earlier }
+
+    /// Historical messages can only match by id. Only a reset replaces the
+    /// tail, so loading history must leave unrelated settled echoes alone.
+    func noteShown(_ items: [TimelineItem], in sessionId: String, delivery: TimelineDelivery) {
         let before = sentInputs.pending(for: sessionId)
-        let next = sentInputs.shown(by: items, in: sessionId, matchingText: !reset)
+        let next = sentInputs.shown(by: items, in: sessionId, matchingText: delivery == .live)
         if next != sentInputs {
             sentInputs = next
             let kept = Set(next.pending(for: sessionId).map(\.id))
             removeEchoes(before.filter { !kept.contains($0.id) }.map(\.itemId), in: sessionId)
         }
-        if reset {
+        if delivery == .reset {
             removeEchoesWithoutChips(in: sessionId)
         }
     }

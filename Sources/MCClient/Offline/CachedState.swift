@@ -99,17 +99,28 @@ public struct TimelineRecorder: Sendable, Equatable {
     }
 
     /// The recorder after `message`; anything but a timeline leaves it as it was.
-    public func applying(_ message: ServerMessage, at date: Date) -> TimelineRecorder {
+    public func applying(_ message: ServerMessage, at date: Date, activeWatch: UUID? = nil) -> TimelineRecorder {
         var next = self
-        next.apply(message, at: date)
+        next.apply(message, at: date, activeWatch: activeWatch)
         return next
     }
 
     /// Records `message` in place; anything but a timeline changes nothing. A streamed
     /// reply sends a message for every few words: the work is linear in the session's kept
     /// items, and no other session's timeline is copied.
-    public mutating func apply(_ message: ServerMessage, at date: Date) {
-        guard case .timeline(let sessionId, let items, let reset) = message else { return }
+    public mutating func apply(_ message: ServerMessage, at date: Date, activeWatch: UUID? = nil) {
+        // A late answer from a previous selection cannot change or erase the saved tail.
+        if case .timelinePage(_, let watch, _) = message, watch != activeWatch { return }
+        let (sessionId, items, reset): (String, [TimelineItem], Bool)
+        switch message {
+        case .timelinePage(let id, _, .unavailable):
+            timelines.removeAll { $0.sessionId == id }
+            return
+        case .timeline(let id, let batch, let replaces) where activeWatch == nil: (sessionId, items, reset) = (id, batch, replaces)
+        case .timelinePage(let id, _, .tail(_, let batch, _)): (sessionId, items, reset) = (id, batch, true)
+        case .timelinePage(let id, _, .delta(let batch)): (sessionId, items, reset) = (id, batch, false)
+        default: return
+        }
         let previous = reset ? [] : (timelines.first { $0.sessionId == sessionId }?.items ?? [])
         let merged = Self.merge(previous, items)
         let updated = CachedTimeline(sessionId: sessionId, items: Array(merged.suffix(Self.maxItems)), viewedAt: date)

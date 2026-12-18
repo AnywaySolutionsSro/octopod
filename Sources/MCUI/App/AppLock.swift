@@ -347,14 +347,15 @@ public final class AppLock: ApprovalGate {
 /// Reports keys and clicks inside the app, for the idle countdown.
 @MainActor
 public enum ActivityMonitor {
+    public typealias Cancel = @MainActor () -> Void
     static let events: NSEvent.EventTypeMask = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
 
     public typealias AddMonitor = @MainActor (NSEvent.EventTypeMask, @escaping (NSEvent) -> NSEvent?) -> Any?
 
     /// Calls `note` for each such event, which is passed on untouched. `add` installs the
-    /// monitor: the app passes AppKit's local event monitor.
-    public static func install(_ note: @escaping @MainActor () -> Void, add: AddMonitor) {
-        _ = add(events) { event in
+    /// monitor and returns the token that removes it when Octopod quits.
+    public static func install(_ note: @escaping @MainActor () -> Void, add: AddMonitor) -> Any? {
+        add(events) { event in
             MainActor.assumeIsolated { note() }
             return event
         }

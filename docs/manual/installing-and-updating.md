@@ -43,6 +43,10 @@ Octopod used to be called *AI Mission Control*. Nothing needs redoing: on its fi
 
 ## Updates
 
+If you use the [Studio service](health-and-housekeeping.md#studio-service), stop it in **Settings › General**, then quit and reopen Octopod before checking for updates. Update checks pause while the service is registered or waiting for approval. Finish pending updates before enabling it again.
+
+**Settings › Updates** explains the pause and disables **Check Now** while the service is registered. Stopping the service disconnects clients and Telegram. Finish terminal work and direct sessions first. After updating, enable the service again and reopen Octopod. On the laptop, check the [approval key setup](connecting-the-laptop.md) before leaving the Studio.
+
 You install once. Later versions arrive through the built-in updater.
 
 - Octopod checks once a day. Turn this off or on in **Settings › Updates › Check for updates automatically**.
@@ -54,9 +58,15 @@ When an update is ready, Octopod asks **Install the update and restart?**
 - **Install & Restart Now** installs and restarts the app.
 - **Install on Quit** waits until you quit. Until then, **Octopod › Install Update & Restart Now** installs it whenever you are ready.
 
-On the Studio the question also says how many decisions are pending, for example "1 decision is pending — it will survive the restart." Pending decisions and running sessions survive the restart.
+On the Studio the question also shows the number of pending decisions. Sessions running under a helper normally continue through an app restart. When Octopod reconnects, a pending approval returns on the same card. If the helper stops, you may need to resume the conversation and answer a new request.
+
+Before restarting the Studio host, finish work in hosted terminals, shell commands and direct sessions. Those processes stop with the host. A laptop using **Connect to my Studio** can quit without stopping the Studio’s agents. Finish work in [Studio Terminals](studio-terminal.md#closing-and-when-it-ends) opened from that laptop first. They close when the laptop app quits. See [What happens after a restart](sessions.md#after-the-studio-restarts).
 
 A development build (built from source) never updates itself. Settings › Updates then says "Updates are off in this build."
+
+### Before updating a Studio with the background service
+
+Finish interactive terminal work and direct sessions. Choose **Stop Studio service…** before replacing the app. After the update, [enable the service again](health-and-housekeeping.md#studio-service), reopen Octopod and use **Check Now** under **Remote access readiness**. Check **Away mode** again before leaving the Studio.
 
 ### After an update on the Studio
 

@@ -1,3 +1,4 @@
+import AppKit
 import MCProtocol
 import SwiftUI
 
@@ -24,11 +25,9 @@ import SwiftUI
 /// - While the user reads history, the list's `ScrollPosition` names a row (SwiftUI records
 ///   the user's scroll by row id), and SwiftUI keeps that row where it is as rows below
 ///   grow and rows above are added. The position holds the row, not `sizeChangeAnchor`;
-///   the list never scrolls itself while not following.
-/// - While a side panel moves (`conversationWidthChange`, `PanelMotion`), the rows hold one
-///   width (`HeldWidth`): the narrower of the list's width when the move began and its end
-///   width. The list's frame changes on each frame; its rows are measured once at most
-///   during the move (on the first frame, when it narrows), so none is ever cut.
+///   only a keyboard request can retry a missed turn while reading.
+/// - On every resize the same stack takes the width offered by the scroll view.
+///   Its anchors work throughout, with one retry for a displaced row before motion ends.
 struct ConversationList: View {
     /// The reading column fills the window (the user wants the room a wide window gives);
     /// only the session view's side margins hold it in.
@@ -41,6 +40,7 @@ struct ConversationList: View {
     let rows: [TimelineRow]
     let hasEarlier: Bool
     let follow: TailFollowInput
+    var watchID: UUID?
     var agentName = "Claude"
     /// The turn cursor's row (`j`/`k`): marked with an accent hairline and scrolled to the
     /// centre; nil follows the tail again.
@@ -61,7 +61,7 @@ struct ConversationList: View {
     var onToggleStrip: ((String) -> Void)?
     /// A user message's menu (rewind, fork); nil leaves it out (read-only).
     var userRowActions: UserRowActions?
-    /// The user messages someone else sent (`TimelineStore.authors`): their bubbles say who.
+    /// Messages someone else sent (`TimelineStore.authors`) carry an identity chip.
     var authors: [String: MessageAuthor] = [:]
     /// A rewind's question, drawn under the message it goes back to.
     var rewind: RewindBar?
@@ -74,28 +74,20 @@ struct ConversationList: View {
     @State private var position = ScrollPosition(idType: String.self, edge: .bottom)
     @State private var phase: ScrollPhase = .idle
     /// What the list last drew and where it sat, read without redrawing it.
-    @State private var seen = Seen()
+    @State private(set) var seen = Seen()
+    @State private var measurement = 0
 
     /// The rows' ends as last drawn and the last distance from the bottom. A reference, so
     /// writing it on every geometry change never redraws the list.
     final class Seen {
         var ends: TailFollowLogic.Ends?
         var distanceFromBottom: CGFloat = 0
-        /// The list's width as last laid out.
-        var width: CGFloat = 0
-        /// The list's width when the panel's move began.
-        var start: CGFloat?
-        /// Whether the move that began the hold narrowed the list.
-        var startsNarrowing = false
-        /// The width the rows hold while the panel moves.
-        var held: CGFloat?
         /// The row the last move to the bottom went to.
         var bottomTarget: BottomTarget?
         /// Counts the moves to the bottom, for each one's own anchor (`bottomAnchor`).
         var bottomMoves = 0
         /// How many more times the list may go to its bottom on its own (`correctBottom`).
-        /// Refilled by a move something asked for and by a change of width, so the list never
-        /// chases an estimate that keeps changing.
+        /// A requested move refills this budget. Individual resize frames do not.
         var corrections = Seen.correctionBudget
         static let correctionBudget = 3
         /// The list's geometry as last reported, and the content's height at the last move to
@@ -104,6 +96,124 @@ struct ConversationList: View {
         var movedAtHeight: CGFloat?
         /// Moves to the bottom are following one another (`moveToBottom`).
         var settling = false
+        var settleTask: Task<Void, Never>?
+        var recoveryTask: Task<Void, Never>?
+        /// When a check is queued, an explicit request owns its deadline.
+        var recoveryAfterRequest = false
+        /// A turn the list can centre once more if reflow leaves it blank.
+        var retryableCursor: String?
+        /// A new turn request still awaits its first nonempty visibility report.
+        var checkingCursor = false
+        /// A keyboard selection the lazy stack lost during this resize.
+        private var resizingCursor: String?
+        /// A following resize tracks new messages until the reader takes over.
+        private var resizingTail: BottomTarget?
+        private var retriedTail = false
+        private var retriedLine = false
+        var remeasured = false
+        weak var tailView: NSView?
+        var measuredTarget: BottomTarget?
+
+        /// Visibility callbacks can retain IDs from a previous width. At
+        /// settlement, prefer the actual last row's intersection with its clip.
+        @MainActor private func visible(_ target: BottomTarget?) -> Bool? {
+            guard let target, measuredTarget == target else { return nil }
+            guard let tailView, tailView.window != nil else { return false }
+            // The hosting view can report the entire clip in local
+            // coordinates, including regions outside the marker's bounds.
+            let clip = tailView.visibleRect
+            return !clip.isInfinite && !tailView.isHiddenOrHasHiddenAncestor && tailView.bounds.intersects(clip)
+        }
+
+        func cancelCursor() {
+            retryableCursor = nil
+            checkingCursor = false
+            resizingCursor = nil
+        }
+
+        func cancelMoves() {
+            cancelCursor()
+            resizingTail = nil
+            cancelSettling()
+        }
+
+        private func cancelSettling() {
+            awayScrolls += 1
+            settleTask?.cancel()
+            settleTask = nil
+            recoveryTask?.cancel()
+            recoveryTask = nil
+            settling = false
+        }
+
+        /// A reversal can start while a previous resize is still settling.
+        /// Invalidate its queued moves without relinquishing a keyboard selection.
+        func beginResize(following target: BottomTarget?) {
+            cancelSettling()
+            resizingTail = target
+            retriedTail = false
+            retriedLine = false
+            remeasured = false
+        }
+
+        func takesTailRetry(_ target: BottomTarget?) -> Bool {
+            guard !retriedTail, let target, target == resizingTail, target == bottomTarget,
+                  case .row(let id) = target, let shownRows, !shownRows.isEmpty,
+                  !shownRows.contains(id) else { return false }
+            retriedTail = true
+            return true
+        }
+
+        func finishesTailResize(on target: BottomTarget?) -> Bool {
+            defer { resizingTail = nil }
+            return target != nil && target == resizingTail
+        }
+
+        /// A line can wrap below the viewport even with its row still visible.
+        /// Only a small gap beyond the bottom padding merits an edge adjustment.
+        @MainActor func takesLineRetry(at distance: CGFloat) -> Bool {
+            guard !retriedLine, !settling, let resizingTail, resizingTail == bottomTarget,
+                  distance > Metrics.sm + 1,
+                  case .row(let id) = resizingTail, shownRows?.contains(id) == true else { return false }
+            guard TailFollower.isNearBottom(distanceFromBottom: distance)
+                    || (distance < (metrics?.containerHeight ?? 0) && visible(resizingTail) == true) else { return false }
+            retriedLine = true
+            return true
+        }
+
+        /// An estimated zero gap can still leave the requested row far out of view.
+        @MainActor var targetOutOfView: Bool {
+            if let visible = visible(bottomTarget) { return !visible }
+            return switch bottomTarget {
+            case .row(let id): shownRows?.contains(id) == false
+            case .pending(let id): shownPending?.contains(id) == false
+            case nil: false
+            }
+        }
+
+        /// A row anchor lands flush with the text, losing the bottom
+        /// padding. Use it only to recover a missing target.
+        @MainActor var tailMoveAfterResize: BottomMove? {
+            if targetOutOfView { return .row }
+            return abs(distanceFromBottom) <= 1 ? nil : .edge
+        }
+
+        /// A queued recovery belongs to the old target. A move already settling
+        /// would also run its old view's visibility check on completion.
+        func targetChanged(to target: BottomTarget?) {
+            guard target != bottomTarget else { return }
+            // Cancel work for the old ID. A new row or pending chip replaces
+            // the target only if this resize still owns the previous one.
+            if resizingTail == bottomTarget, resizingTail != nil {
+                resizingTail = target
+            }
+            cancelCursor()
+            cancelSettling()
+            bottomTarget = target
+            remeasured = false
+            recoveries = Seen.recoveryBudget
+        }
+
         /// Counts the scrolls away from the bottom (the turn cursor's, the user's): a second
         /// move goes only when none came after the move that asked for it.
         var awayScrolls = 0
@@ -121,9 +231,12 @@ struct ConversationList: View {
         /// view yet, or reported other rows. An empty report alone does not count: SwiftUI
         /// sends one in passing while a panel moves, and may not send the next. A list with
         /// nothing in it has no bottom to miss.
-        func misses(_ target: BottomTarget?) -> Bool {
-            guard let target, metrics.map({ TailFollower.isNearBottom(distanceFromBottom: $0.distanceFromBottom) }) ?? true
-            else { return false }
+        @MainActor func misses(_ target: BottomTarget?) -> Bool {
+            guard let target else { return false }
+            // A clip-view scroll can move into history without changing
+            // SwiftUI's phase. The missing tail is then expected.
+            if let metrics, !TailFollower.isNearBottom(distanceFromBottom: metrics.distanceFromBottom) { return false }
+            if let visible = visible(target) { return !visible }
             guard shownRows != nil || shownPending != nil else { return true }
             let rows = shownRows ?? []
             let pending = shownPending ?? []
@@ -135,37 +248,89 @@ struct ConversationList: View {
 
         /// The list still misses `target` with no scroll since `away` and no move under way,
         /// and may go back to it once more: takes one recovery.
-        func takesRecovery(missing target: BottomTarget?, away: Int) -> Bool {
-            guard misses(target), awayScrolls == away, !settling, recoveries > 0 else { return false }
+        @MainActor func takesRecovery(missing target: BottomTarget?, away: Int, afterRequest: Bool = false) -> Bool {
+            guard awayScrolls == away, !settling, recoveries > 0 else { return false }
+            // An explicit seek or resize can strand a detached tail well
+            // outside the follow distance. Only an empty viewport qualifies.
+            let blank = afterRequest && target == bottomTarget && shownRows?.isEmpty == true
+                && shownPending?.isEmpty != false && visible(target) == false
+            guard blank || misses(target) else { return false }
             recoveries -= 1
             corrections = Seen.correctionBudget
             return true
         }
 
-        /// The rows' width while a panel moves and the list's width changes by `change`: the
-        /// narrower of the start width and the end width, and never wider than it was
-        /// during this hold. A change against the first one's direction is a reversal back
-        /// to where the hold began, so its end width is the start width. At rest, none: the
-        /// rows fill the list. (`HeldWidth` also never lays them out wider than offered.)
-        func heldWidth(change: CGFloat?) -> CGFloat? {
-            guard let change else {
-                start = nil
-                held = nil
-                return nil
+        /// The request belongs to this turn until the user scrolls or navigates away.
+        private func ownsCursor(_ id: String, from position: ScrollPosition) -> Bool {
+            retryableCursor == id && !position.isPositionedByUser && position.viewID(type: String.self) == id
+        }
+
+        /// Retry only the original cursor request, once, on an empty viewport.
+        func takesCursorRetry(_ id: String, from position: ScrollPosition) -> Bool {
+            guard shownRows?.isEmpty == true, ownsCursor(id, from: position) else { return false }
+            cancelCursor()
+            return true
+        }
+
+        @MainActor func retryBlankCursor(_ id: String, position: Binding<ScrollPosition>) {
+            guard takesCursorRetry(id, from: position.wrappedValue) else { return }
+            // Same vertical centre, distinct from the original .center request.
+            position.wrappedValue.scrollTo(id: id, anchor: .leading)
+        }
+
+        /// A large change in line count can put other rows in the viewport while
+        /// SwiftUI still names the selected turn. Retry once per resize, ignoring
+        /// empty reports between layouts and leaving a new key's checks alone.
+        func takesResizeRetry(_ id: String, from position: ScrollPosition) -> Bool {
+            guard resizingCursor == nil, !checkingCursor, let shownRows, !shownRows.isEmpty,
+                  !shownRows.contains(id), ownsCursor(id, from: position) else { return false }
+            resizingCursor = id
+            return true
+        }
+
+        /// If a retry was needed, restore the requested centre once at the final width.
+        func finishesResize(on id: String?, from position: ScrollPosition) -> Bool {
+            defer { resizingCursor = nil }
+            guard let id, resizingCursor == id else { return false }
+            return ownsCursor(id, from: position)
+        }
+
+        /// When stepping through history, the lazy stack can centre a different
+        /// row. Leave transitions at the bottom to the existing tail logic.
+        func requestCursor(_ id: String) {
+            retryableCursor = id
+            checkingCursor = !TailFollower.isNearBottom(distanceFromBottom: distanceFromBottom)
+                && shownRows?.contains(id) != true
+        }
+
+        /// Only the first nonempty report may schedule a correction. The blank
+        /// recovery stays available if a later reflow leaves the viewport empty.
+        func takesCursorCheck(_ id: String) -> Bool {
+            guard checkingCursor, retryableCursor == id, let shownRows, !shownRows.isEmpty else { return false }
+            checkingCursor = false
+            return !shownRows.contains(id)
+        }
+
+        /// Discard a queued check after a scroll, another key, or detaching the page.
+        func stillMissesCursor(_ id: String, away: Int, from position: ScrollPosition) -> Bool {
+            awayScrolls == away && ownsCursor(id, from: position) && shownRows?.contains(id) == false
+        }
+
+        /// Let the current layout finish measuring the newly built rows before
+        /// requesting the same vertical centre with a distinct horizontal anchor.
+        @MainActor @discardableResult
+        func checkCursorAfterLayout(_ id: String, position: Binding<ScrollPosition>) -> Task<Void, Never>? {
+            guard takesCursorCheck(id) else { return nil }
+            let away = awayScrolls
+            return Task { @MainActor in
+                if self.stillMissesCursor(id, away: away, from: position.wrappedValue) {
+                    position.wrappedValue.scrollTo(id: id, anchor: .trailing)
+                }
             }
-            if start == nil, width > 0 {
-                start = width
-                startsNarrowing = change < 0
-            }
-            guard let start else { return nil }
-            let reversed = (change < 0) != startsNarrowing
-            let target = reversed ? start : start + min(0, change)
-            held = min(held ?? target, target)
-            return held
         }
     }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.conversationWidthChange) private var widthChange
+    @Environment(\.conversationResizing) private var isResizing
     @Environment(\.renderProbe) private var probe
 
     var body: some View {
@@ -180,17 +345,34 @@ struct ConversationList: View {
 
     private var list: some View {
         let entries = entries
+        let tail = Self.bottomTarget(entries: entries, pending: pending, localIds: localIds)
         return ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: Self.rowSpacing) {
                 if hasEarlier {
                     showEarlier
                 }
-                ForEach(entries, content: entry)
+                ForEach(entries) { item in
+                    entry(item)
+                        .background {
+                            if tail == .row(item.id) {
+                                TailMarker(seen: seen, target: .row(item.id))
+                            }
+                            if let sampler = probe?.conversation {
+                                BenchmarkMarker(sampler: sampler, content: .row(item.id, seen))
+                            }
+                        }
+                }
                 ForEach(Self.unechoed(pending, localIds: localIds)) { chip in
                     PendingInputBubble(chip: chip, agentName: agentName, actions: pendingActions)
+                        .background {
+                            if tail == .pending(chip.id) {
+                                TailMarker(seen: seen, target: .pending(chip.id))
+                            }
+                        }
                 }
             }
             .scrollTargetLayout()
+            .id(measurement)
             // Only rows arriving at the tail move; a reset or rows loaded above do not.
             .animation(
                 TailFollowLogic.rowAnimation(from: seen.ends, to: entries, reduceMotion: reduceMotion), value: entries.last?.id)
@@ -199,9 +381,7 @@ struct ConversationList: View {
             .padding(.horizontal, Self.gutter)
             .frame(maxWidth: Self.maxContentWidth + 2 * Self.gutter)
             .frame(maxWidth: .infinity)
-            .modifier(HoldsWidth(width: seen.heldWidth(change: widthChange)))
         }
-        .onGeometryChange(for: CGFloat.self, of: \.size.width, action: widthChanged)
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(Self.sizeChangeAnchor(isFollowing: follow.isFollowing), for: .sizeChanges)
@@ -209,13 +389,18 @@ struct ConversationList: View {
         .onScrollTargetVisibilityChange(idType: String.self, threshold: Self.shownThreshold, rowsShown)
         .onScrollTargetVisibilityChange(idType: UUID.self, threshold: Self.shownThreshold, pendingShown)
         .onScrollGeometryChange(for: ListMetrics.self, of: ListMetrics.init, action: geometryChanged)
+        .onChange(of: watchID) {
+            seen.cancelMoves()
+            checkShown()
+        }
         .onChange(of: TailFollowLogic.Ends(entries), initial: true, rowsChanged)
         .onChange(of: TailFollowLogic.tailKey(entries), followTail)
         .onChange(of: pending.map(\.id), followTail)
         .onChange(of: cursorId, cursorMoved)
         .onChange(of: follow.isFollowing, followingChanged)
-        .onChange(of: widthChange == nil, panelSettled)
+        .onChange(of: isResizing, resizeChanged)
         .onAppear(perform: appeared)
+        .onDisappear { seen.cancelMoves() }
         .overlay(alignment: .bottom) {
             if follow.follower.showsJumpToLatest {
                 JumpToLatestDock(
@@ -241,6 +426,24 @@ struct ConversationList: View {
         }
     }
 
+    /// One passive marker, only on the current tail. Layout needs no model
+    /// writes and recycling the row does not keep its view alive.
+    private struct TailMarker: NSViewRepresentable {
+        let seen: Seen
+        let target: BottomTarget
+
+        final class Marker: NSView {
+            override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        }
+
+        func makeNSView(context: Context) -> Marker { Marker() }
+
+        func updateNSView(_ view: Marker, context: Context) {
+            seen.tailView = view
+            seen.measuredTarget = target
+        }
+    }
+
     static func bottomTarget(entries: [ConversationEntry], pending: [PendingChip], localIds: Set<String>) -> BottomTarget? {
         if let chip = unechoed(pending, localIds: localIds).last {
             return .pending(chip.id)
@@ -248,11 +451,45 @@ struct ConversationList: View {
         return entries.last.map { .row($0.id) }
     }
 
+    /// Visibility reports arrive as the user scrolls. Without shell runs or
+    /// pending chips, looking up the target needs only the last row.
+    private var target: BottomTarget? {
+        if shellRuns.isEmpty && pending.isEmpty { return rows.last.map { .row($0.id) } }
+        return Self.bottomTarget(entries: entries, pending: pending, localIds: localIds)
+    }
+
+    private func resizeChanged() {
+        let byUser = TailFollowLogic.isUserDriven(phase)
+        if isResizing {
+            seen.beginResize(following: !byUser && follow.isFollowing && cursorId == nil ? target : nil)
+            return
+        }
+        finishResize(byUser: byUser)
+    }
+
+    func finishResize(byUser: Bool) {
+        let recenter = seen.finishesResize(on: cursorId, from: position)
+        let restoreTail = seen.finishesTailResize(on: target)
+        guard !byUser else { return }
+        if let cursorId {
+            guard recenter || seen.stillMissesCursor(cursorId, away: seen.awayScrolls, from: position) else { return }
+            withAnimation(nil) { position.scrollTo(id: cursorId, anchor: UnitPoint(x: 0.75, y: 0.5)) }
+        } else if restoreTail, follow.isFollowing {
+            seen.corrections = Seen.correctionBudget
+            if let move = seen.tailMoveAfterResize {
+                withAnimation(nil) { moveToBottom(first: move) }
+            } else {
+                checkShown(afterRequest: true)
+            }
+        }
+    }
+
     /// Down to the newest row, for something that asks for it (a row at the tail, a send,
-    /// End, the pill, the cursor cleared, a panel settled): the list may then correct it
+    /// End, the pill, the cursor cleared, a resize ended): the list may then correct it
     /// `Seen.correctionBudget` times on its own.
     func scrollToBottom() {
         seen.corrections = Seen.correctionBudget
+        seen.remeasured = false
         moveToBottom()
     }
 
@@ -260,7 +497,7 @@ struct ConversationList: View {
     func correctBottom() {
         guard seen.corrections > 0 else { return }
         seen.corrections -= 1
-        moveToBottom()
+        moveToBottom(requested: false)
     }
 
     /// How the list goes to its bottom: to the newest row, found where it is, or to the
@@ -293,21 +530,47 @@ struct ConversationList: View {
     /// more moves, `settleDelay` apart (`settlingMove`). Scrolling to what SwiftUI has not
     /// built lands where its estimate puts it; building the rows there corrects the
     /// estimate, and the next move lands nearer.
-    private func moveToBottom(first: BottomMove? = nil) {
-        seen.bottomTarget = Self.bottomTarget(entries: entries, pending: pending, localIds: localIds)
+    private func moveToBottom(first: BottomMove? = nil, requested: Bool = true) {
+        seen.targetChanged(to: target)
         Self.move(first ?? Self.firstMove(from: seen.metrics), seen: seen, position: $position)
         guard !seen.settling else { return }
         seen.settling = true
         let away = seen.awayScrolls
-        Task { @MainActor [seen, position = $position] in
-            for _ in 0..<Self.settlePasses {
-                try? await Task.sleep(for: Self.settleDelay)
-                guard seen.awayScrolls == away,
-                      let next = Self.settlingMove(at: seen.metrics, movedAtHeight: seen.movedAtHeight) else { break }
+        seen.settleTask = Task { @MainActor [seen, position = $position] in
+            for pass in 1...Self.settlePasses {
+                // A cancellation can land after the timer fires, before the
+                // main actor resumes this task. Leave the new task untouched.
+                guard (try? await Task.sleep(for: Self.settleDelay)) != nil,
+                      !Task.isCancelled, seen.awayScrolls == away else { return }
+                let next: BottomMove
+                if pass == 1, seen.targetOutOfView, seen.shownRows?.isEmpty == true {
+                    // A detached lazy row can keep resolving to the same
+                    // stale estimate. Break that attachment before retrying.
+                    next = .edge
+                } else if pass == Self.settlePasses, !seen.remeasured, seen.targetOutOfView,
+                          seen.shownRows?.isEmpty == true, seen.measuredTarget == seen.bottomTarget,
+                          seen.bottomTarget != nil {
+                    // Both a row seek and an edge seek failed. Discard only
+                    // the lazy stack's stale estimates, once for this request.
+                    seen.remeasured = true
+                    withAnimation(nil) { measurement += 1 }
+                    next = .row
+                } else if pass == Self.settlePasses, abs(seen.distanceFromBottom - Metrics.sm) <= 1 {
+                    // A row anchor stops just above the bottom padding, even
+                    // when the visibility callback still reports no rows.
+                    next = .edge
+                } else if seen.targetOutOfView {
+                    next = .row
+                } else if let move = Self.settlingMove(at: seen.metrics, movedAtHeight: seen.movedAtHeight) {
+                    next = move
+                } else {
+                    break
+                }
                 Self.move(next, seen: seen, position: position)
             }
+            seen.settleTask = nil
             seen.settling = false
-            checkShown()
+            checkShown(afterRequest: requested)
         }
     }
 
@@ -321,6 +584,18 @@ struct ConversationList: View {
     /// What SwiftUI reports in view changed (`onScrollTargetVisibilityChange`).
     func rowsShown(_ ids: [String]) {
         seen.shownRows = ids
+        if isResizing, follow.isFollowing, cursorId == nil, !TailFollowLogic.isUserDriven(phase),
+           seen.takesTailRetry(target) {
+            withAnimation(nil) { Self.move(.row, seen: seen, position: $position) }
+        }
+        if let cursorId, isResizing, !TailFollowLogic.isUserDriven(phase),
+           seen.takesResizeRetry(cursorId, from: position) {
+            // Same vertical centre, distinct from the original and the keyboard retries.
+            withAnimation(nil) { position.scrollTo(id: cursorId, anchor: UnitPoint(x: 0.25, y: 0.5)) }
+        }
+        if let cursorId, !TailFollowLogic.isUserDriven(phase) {
+            seen.checkCursorAfterLayout(cursorId, position: $position)
+        }
         checkShown()
     }
 
@@ -337,19 +612,31 @@ struct ConversationList: View {
     /// builds and measures it, then settles at the edge (`moveToBottom`). At most
     /// `recoveryBudget` times until the newest row shows again. Checked on opening, when
     /// what is in view changes, and after each move to the bottom settles; never while a
-    /// panel moves or the turn cursor holds a row.
-    func checkShown() {
-        let target = Self.bottomTarget(entries: entries, pending: pending, localIds: localIds)
-        guard seen.misses(target) else {
+    /// resize is in progress or the turn cursor holds a row.
+    func checkShown(afterRequest: Bool = false) {
+        let target = target
+        seen.targetChanged(to: target)
+        // Row and chip callbacks update the inputs to the same delayed check.
+        // Replacing it with a passive check would lose the blank-viewport retry.
+        if !afterRequest, seen.recoveryTask != nil, seen.recoveryAfterRequest {
+            if !seen.targetOutOfView { seen.recoveries = Seen.recoveryBudget }
+            return
+        }
+        seen.recoveryTask?.cancel()
+        seen.recoveryTask = nil
+        guard afterRequest || seen.misses(target) else {
             seen.recoveries = Seen.recoveryBudget
             return
         }
-        guard follow.isFollowing, cursorId == nil, widthChange == nil else { return }
+        guard follow.isFollowing, cursorId == nil, !isResizing,
+              !TailFollowLogic.isUserDriven(phase), !seen.settling else { return }
         let away = seen.awayScrolls
-        Task { @MainActor [seen] in
-            try? await Task.sleep(for: Self.blankDelay)
-            if seen.takesRecovery(missing: target, away: away) {
-                moveToBottom(first: .row)
+        seen.recoveryAfterRequest = afterRequest
+        seen.recoveryTask = Task { @MainActor [seen] in
+            guard (try? await Task.sleep(for: Self.blankDelay)) != nil, !Task.isCancelled else { return }
+            seen.recoveryTask = nil
+            if seen.takesRecovery(missing: target, away: away, afterRequest: afterRequest) {
+                moveToBottom(first: .row, requested: afterRequest)
             }
         }
     }
@@ -461,9 +748,11 @@ struct ConversationList: View {
     /// The cursor moved: centre its row, or back to the newest row when it was cleared.
     func cursorMoved() {
         if let cursorId {
-            seen.awayScrolls += 1
+            seen.cancelMoves()
+            seen.requestCursor(cursorId)
             position.scrollTo(id: cursorId, anchor: .center)
         } else {
+            seen.cancelCursor()
             scrollToBottom()
         }
     }
@@ -476,15 +765,9 @@ struct ConversationList: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// The list's width, for the next hold (`Seen.heldWidth`).
-    func widthChanged(_ width: CGFloat) {
-        seen.width = width
-        seen.corrections = Seen.correctionBudget
-    }
-
     func phaseChanged(_ old: ScrollPhase, _ new: ScrollPhase) {
         if TailFollowLogic.isUserDriven(new) {
-            seen.awayScrolls += 1
+            seen.cancelMoves()
         }
         phase = new
     }
@@ -512,21 +795,30 @@ struct ConversationList: View {
         probe?.noteScroll()
         seen.distanceFromBottom = new.distanceFromBottom
         seen.metrics = new
-        apply(TailFollowLogic.react(
-            old: old, new: new, follower: follow.follower, userScrolling: TailFollowLogic.isUserDriven(phase)))
+        let byUser = TailFollowLogic.isUserDriven(phase)
+        let reaction = TailFollowLogic.react(old: old, new: new, follower: follow.follower, userScrolling: byUser)
+        apply(reaction, byUser: byUser)
+        if isResizing, !byUser, follow.isFollowing, cursorId == nil,
+           seen.takesLineRetry(at: new.distanceFromBottom) {
+            withAnimation(nil) { Self.move(.edge, seen: seen, position: $position) }
+        }
     }
 
-    func apply(_ reaction: ListReaction) {
+    func apply(_ reaction: ListReaction, byUser: Bool) {
+        // Reflow can briefly put the estimated bottom at the cursor's row.
+        // While the cursor holds a turn, only the user's scroll can rearm following.
         if let distance = reaction.report {
-            follow.onScroll(distance, TailFollowLogic.isUserDriven(phase))
+            if byUser || cursorId == nil {
+                follow.onScroll(distance, byUser)
+            } else if !isResizing, let cursorId, TailFollower.isNearBottom(distanceFromBottom: distance) {
+                seen.retryBlankCursor(cursorId, position: $position)
+            }
         }
         switch reaction.scroll {
-        case .followToBottom where widthChange == nil && cursorId == nil:
+        case .followToBottom where !isResizing && cursorId == nil:
             correctBottom()
         case .followToBottom:
-            // A panel is moving: the rows hold their width and the list its place, and the
-            // list goes to its bottom once the move settles (`panelSettled`). Or the turn
-            // cursor holds the list on its row.
+            // The bottom anchor follows during reflow. A reader keeps their turn.
             break
         case .offsetWithoutAnimation, .none:
             // Rows above moved the offset with them in the same layout pass: the list's
@@ -538,22 +830,18 @@ struct ConversationList: View {
     /// Following again by a key (End, ⌘↓) or a send, not by the user's own scroll: back to
     /// the newest row, unless the list already sits within the follow line.
     func followingChanged(_ old: Bool, _ new: Bool) {
+        if !new, cursorId == nil {
+            seen.cancelMoves()
+            return
+        }
         if TailFollowLogic.scrollsOnRearm(isFollowing: new, phase: phase, distanceFromBottom: seen.distanceFromBottom) {
             scrollToBottom()
         }
     }
 
-    /// A side panel's move settled and the rows take the list's width again: a following
-    /// list goes to its newest row, wherever SwiftUI's new estimate puts it.
-    func panelSettled(_ old: Bool, _ settled: Bool) {
-        if settled {
-            followTail()
-        }
-    }
-
-    /// A row arrived or the last strip grew: stay at the bottom while following.
+    /// New output arrived. A reader keeps their place.
     func followTail() {
-        if follow.isFollowing {
+        if follow.isFollowing, !TailFollowLogic.isUserDriven(phase), cursorId == nil {
             scrollToBottom()
         }
     }

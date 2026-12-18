@@ -90,6 +90,14 @@ struct BoardStore: Sendable {
         }
     }
 
+    /// Management follows one specific plan even when it is outside the visible board.
+    func plan(_ id: UUID) throws -> GoalWithSteps? {
+        try store.withDatabase { db in
+            try Self.makeSchema(db)
+            return try Self.board(db, id: id).first
+        }
+    }
+
     /// Saves the draft, cleaned (`checked`), in one transaction with the checks: a new goal
     /// with id `id`, or a new version of the goal the draft names, whose `baseRevision` must
     /// be the plan's current revision. A new version keeps the steps it names by `stepId`,
@@ -113,20 +121,21 @@ struct BoardStore: Sendable {
 
     /// Links the session started for a step. Its id is 1 to `BoardLimits.idBytes` bytes with
     /// no hidden characters, else `.tooLong`. Raises the goal's revision.
-    func link(step: UUID, sessionId: String) throws {
+    func link(step: UUID, sessionId: String, expecting revision: Int? = nil) throws {
         guard Self.isBoundedId(sessionId, maxBytes: BoardLimits.idBytes) else { throw Failure.tooLong }
-        try changeStep(step, "session_id = ?", .text(sessionId))
+        try changeStep(step, "session_id = ?", .text(sessionId), expecting: revision)
     }
 
     /// Changes a goal's status, its "Follow" switch, or both (nil leaves one as it is). A
     /// different status raises the goal's revision.
     /// Reopening a closed goal is refused (`.full`) while `BoardLimits.goals` are open.
-    func setGoal(_ id: UUID, status: Goal.Status?, follows: Bool?) throws {
+    func setGoal(_ id: UUID, status: Goal.Status?, follows: Bool?, expecting revision: Int? = nil) throws {
         try store.withDatabase { db in
             try Self.makeSchema(db)
             try db.transaction {
-                let current = try db.query("SELECT status FROM supervisor_goals WHERE id = ?", [.text(id.uuidString)]) {
-                    Goal.Status(rawValue: try $0.text(0)) ?? .fallback
+                let current = try db.query("SELECT status, revision FROM supervisor_goals WHERE id = ?", [.text(id.uuidString)]) {
+                    if let revision, $0.int(1) != Int64(revision) { throw Failure.changed }
+                    return Goal.Status(rawValue: try $0.text(0)) ?? .fallback
                 }
                 guard let was = current.first else { throw Failure.unknownGoal }
                 if let status, Self.closed.contains(was), !Self.closed.contains(status), try Self.openGoals(db) >= BoardLimits.goals {
@@ -251,7 +260,7 @@ struct BoardStore: Sendable {
 
     /// Changes one step and raises its goal's revision, so a draft made before the change is
     /// refused (`.changed`). A revision at `Int64.max` stays there; `save` refuses it.
-    private func changeStep(_ step: UUID, _ assignment: String, _ value: SQLValue) throws {
+    private func changeStep(_ step: UUID, _ assignment: String, _ value: SQLValue, expecting revision: Int? = nil) throws {
         try store.withDatabase { db in
             try Self.makeSchema(db)
             try db.transaction {
@@ -259,6 +268,10 @@ struct BoardStore: Sendable {
                     "UPDATE supervisor_steps SET \(assignment) WHERE id = ? RETURNING goal_id", [value, .text(step.uuidString)]
                 ) { try $0.text(0) }
                 guard let goal = goals.first else { throw Failure.unknownStep }
+                if let revision {
+                    let rows = try db.query("SELECT revision FROM supervisor_goals WHERE id = ?", [.text(goal)]) { $0.int(0) }
+                    guard rows.first == Int64(revision), revision < Int.max else { throw Failure.changed }
+                }
                 try db.execute(
                     "UPDATE supervisor_goals SET revision = revision + 1 WHERE id = ? AND revision < ?",
                     [.text(goal), .int(Int64.max)])

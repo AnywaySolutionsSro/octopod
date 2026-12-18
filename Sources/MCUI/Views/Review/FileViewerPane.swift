@@ -171,7 +171,7 @@ struct ReviewMarkdownView: View {
     let blocks: [MarkdownBlock]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.md) {
+        LazyVStack(alignment: .leading, spacing: Metrics.md) {
             ForEach(blocks.indices, id: \.self) { index in
                 ReviewMarkdownBlockView(block: blocks[index])
             }
@@ -182,8 +182,10 @@ struct ReviewMarkdownView: View {
 
 struct ReviewMarkdownBlockView: View {
     let block: MarkdownBlock
+    @Environment(\.renderProbe) private var probe
 
     var body: some View {
+        let _ = probe?.note(.reviewBlock)
         switch block {
         case .paragraph(let text):
             Text(text).font(Typography.body).foregroundStyle(Palette.textPrimary)

@@ -184,6 +184,110 @@ import Testing
         #expect(revoked.allSatisfy { $0.at == at })
     }
 
+    @Test func revokeAllAuditsEveryElapsedGrantOnceEvenAcrossPagesAndClockChanges() throws {
+        let draft = try #require(Self.draft(hours: 1))
+        var ended: [UUID: Date] = [:]
+        for offset in 1...(GrantStore.maxRead + 1) {
+            let grant = try grants.give(draft, id: UUID(), at: t0 - Double(offset * 3_600))
+            ended[grant.id] = grant.expiresAt
+        }
+        let current = try give()
+        #expect(try grants.revoke(nil, at: t0) == 1)
+        #expect(try grants.live(now: t0 - 1).isEmpty)
+        let last = try #require(ended.first { $0.value == t0 }?.key)
+        #expect(try grants.revoke(last, at: t0 - 1) == 0)
+        #expect(try grants.revoke(nil, at: t0 - 1) == 0)
+        let entries = try store.withDatabase { db in
+            try db.query("SELECT grant_id, at FROM supervisor_audit WHERE kind = 'expired'") {
+                (UUID(uuidString: try $0.text(0)), Date(timeIntervalSince1970: $0.real(1)))
+            }
+        }
+        try #require(entries.count == ended.count)
+        for (id, at) in entries {
+            let key = try #require(id)
+            #expect(ended.removeValue(forKey: key) == at)
+        }
+        #expect(ended.isEmpty)
+        #expect(try audit.latest(limit: 1) == [.revoked(grantId: current.id, at: t0)])
+        let fresh = try grants.give(draft, id: UUID(), at: t0 - 1)
+        #expect(try grants.live(now: t0 - 1) == [fresh])
+        #expect(throws: GrantStore.Failure.alreadyLive) { try grants.give(draft, id: UUID(), at: t0 - 1) }
+    }
+
+    @Test(arguments: ["expired", "revoked"])
+    func missingReceiptRollsBackBothKindsOfEnd(kind: String) throws {
+        let short = try give(hours: 1)
+        let long = try give(.controlOwnSessions, id: 2)
+        try store.withDatabase { db in
+            try db.execute("""
+                CREATE TRIGGER skip_end BEFORE INSERT ON supervisor_audit
+                WHEN NEW.kind = '\(kind)' BEGIN SELECT RAISE(IGNORE); END
+                """)
+        }
+        #expect(throws: ManagerIssue.grantsPending) { try grants.revoke(nil, at: short.expiresAt) }
+        #expect(try audit.latest(limit: 10).map(\.kind) == [.given, .given])
+        #expect(try grants.live(now: t0) == [short, long])
+        #expect(throws: ManagerIssue.grantsPending) { try grants.approvalRevision(signedAt: nil) }
+        try store.withDatabase { try $0.execute("DROP TRIGGER skip_end") }
+        #expect(try grants.revoke(nil, at: long.expiresAt) == 1)
+        #expect(try audit.latest(limit: 2) == [
+            .revoked(grantId: long.id, at: long.expiresAt), .expired(grantId: short.id, at: short.expiresAt)
+        ])
+    }
+
+    @Test func revocationPreservesTheLatestChangeAndWaitsForAnUnambiguousWholeSecond() throws {
+        let changed = t0 + 100.25
+        #expect(try grants.revoke(nil, at: changed) == 0)
+        let grant = try give()
+        let first = try grants.approvalRevision(signedAt: nil)
+        #expect(try grants.revoke(grant.id, at: t0 + 50) == 1)
+        let second = try grants.approvalRevision(signedAt: nil)
+        #expect(first != second)
+        #expect(try grants.revoke(nil, at: t0) == 0)
+        #expect(try grants.approvalRevision(signedAt: nil) != second)
+        let boundary = t0 + 100 + PresenceGate.maxSkew
+        for date in [changed, boundary, boundary + 0.99] {
+            #expect(throws: ManagerIssue.stale) { try grants.approvalRevision(signedAt: date) }
+        }
+        #expect(try !grants.approvalRevision(signedAt: boundary + 1).isEmpty)
+    }
+
+    @Test func ignoredSingleRevocationRevisionRollsBackTheGrantAndAudit() throws {
+        let grant = try give()
+        try store.withDatabase { db in
+            try db.execute("""
+                CREATE TRIGGER skip_revision BEFORE INSERT ON supervisor_grant_revocation
+                BEGIN SELECT RAISE(IGNORE); END
+                """)
+        }
+        #expect(throws: ManagerIssue.grantsPending) { try grants.revoke(grant.id, at: t0) }
+        #expect(try grants.live(now: t0) == [grant])
+        #expect(try audit.latest(limit: 5) == [.given(grantId: grant.id, at: t0)])
+    }
+
+    @Test(arguments: [
+        "BEFORE UPDATE OF revoked_at ON supervisor_grants",
+        "BEFORE UPDATE OF pending_since ON supervisor_grant_revocation WHEN NEW.pending_since IS NULL",
+        "BEFORE DELETE ON manager_grant_block"
+    ])
+    func aSkippedCompletionKeepsTheOriginalCutoffAcrossASingleRevoke(step: String) throws {
+        let first = try give()
+        let second = try give(.controlOwnSessions, id: 2)
+        try store.withDatabase { db in
+            try db.execute("CREATE TRIGGER skip_completion \(step) BEGIN SELECT RAISE(IGNORE); END")
+        }
+        #expect(throws: ManagerIssue.grantsPending) { try grants.revoke(nil, at: t0) }
+        try store.withDatabase { try $0.execute("DROP TRIGGER skip_completion") }
+        #expect(try grants.revoke(second.id, at: t0 + 1) == 1)
+        #expect(throws: ManagerIssue.grantsPending) { try grants.approvalRevision(signedAt: nil) }
+        let saved = try store.withDatabase { db in
+            try db.query("SELECT pending_since FROM supervisor_grant_revocation") { $0.optionalReal(0) }
+        }
+        #expect(saved == [t0.timeIntervalSince1970])
+        #expect(try grants.revoke(nil, at: first.expiresAt) == 1)
+        #expect(try grants.live(now: t0, forUse: true).isEmpty)
+    }
+
     @Test func revokingOneLeavesTheOthersAndAnUnknownIdRevokesNothing() throws {
         try give(id: 1)
         let other = try give(.controlOwnSessions, id: 2)
@@ -371,6 +475,7 @@ import Testing
         try store.rawDatabase.execute(insert, [.text("not-a-uuid"), .text(scope), .text(Self.project), .real(start), .real(start + 60)])
         #expect(try grants.expire(now: t0 + 7_200) == [grant.id])
         #expect(try audit.latest(limit: 10).filter { $0.kind == .expired }.map(\.grantId) == [grant.id])
+        #expect(throws: ManagerIssue.grantsPending) { try grants.revoke(nil, at: t0) }
     }
 
 }

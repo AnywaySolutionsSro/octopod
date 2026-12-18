@@ -9,7 +9,29 @@ extension AppModel {
     /// The docked panel is on screen: Home shows, and its window is wide enough; or the
     /// Supervisor page shows, whose thread column it is at every width.
     public var isSupervisorDocked: Bool {
-        (isShowingHome && supervisorPanel.dockFits) || isShowingSupervisorPage
+        (isShowingHome && supervisorPanel.dockFits) || isShowingSupervisorPage || usesSharedAlfred
+    }
+
+    var offersSharedAlfred: Bool {
+        projectPage != nil && hostFeatures.contains(.developmentManager)
+    }
+
+    var usesSharedAlfred: Bool {
+        offersSharedAlfred && projectPage?.showsProjectThread == false
+    }
+
+    func chooseProjectThread(_ local: Bool) {
+        guard offersSharedAlfred, let page = projectPage, page.showsProjectThread != local else { return }
+        page.showsProjectThread = local
+        supervisorDockChanged()
+    }
+
+    func focusProjectAssistant() {
+        if usesSharedAlfred {
+            supervisorPanel.isFocused = true
+        } else {
+            projectPage?.focusComposer()
+        }
     }
 
     /// A page embeds a Supervisor conversation of its own: the docked panel (Home, the

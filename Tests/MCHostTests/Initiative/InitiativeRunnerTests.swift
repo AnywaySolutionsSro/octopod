@@ -91,6 +91,13 @@ enum InitiativeFacts {
         try store.visible(now: now, projectPath: nil).items.map(\.id)
     }
 
+    @Test func releaseRequestedRefreshDistinguishesUnavailableAndFailedChecks() async {
+        let check = ScriptedCheck("fixture", interval: 60, .notReady, .failed("unreachable"))
+        let loop = runner([check])
+        #expect(await loop.refresh(check, now: Self.t0) == nil)
+        #expect(await loop.refresh(check, now: Self.t0) == CheckSchedule.Run(at: Self.t0, failed: true))
+    }
+
     @Test func oneDueCheckRunsPerTickAndOnlyWhenQuiet() async throws {
         let a = ScriptedCheck("a", .facts([InitiativeFacts.formula("ripgrep")], skipped: 0))
         let b = ScriptedCheck("b", kinds: [.npmGlobal], .facts([], skipped: 0))

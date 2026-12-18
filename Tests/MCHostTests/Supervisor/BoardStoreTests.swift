@@ -34,6 +34,21 @@ import Testing
 
     // MARK: - Saving
 
+    @Test func staleManagerWorkCannotOverwriteTheOwnersStepsOrFinishTheirPlan() throws {
+        let initial = try board.save(Self.draft(steps: [Self.step("Implement")]), id: id, at: t0)
+        let step = try #require(initial.steps.first?.id)
+        try board.link(step: step, sessionId: "owner")
+        #expect(throws: BoardStore.Failure.changed) {
+            try board.link(step: step, sessionId: "late-worker", expecting: initial.goal.revision)
+        }
+        #expect(throws: BoardStore.Failure.changed) {
+            try board.setGoal(id, status: .done, follows: nil, expecting: initial.goal.revision)
+        }
+        let current = try #require(try board.plan(id))
+        #expect(current.goal.status == .active)
+        #expect(current.steps.first?.sessionId == "owner")
+    }
+
     @Test func theTablesAreMadeOnFirstUseAndAgainHarmlessly() throws {
         #expect(try BoardStore(store: store).board().isEmpty)
         #expect(try BoardStore(store: store).board().isEmpty)

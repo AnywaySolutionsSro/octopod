@@ -96,7 +96,7 @@ struct ArtifactsPanel: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                VStack(alignment: .leading, spacing: Metrics.sm) {
+                LazyVStack(alignment: .leading, spacing: Metrics.sm) {
                     ForEach(ArtifactText.groups(items), id: \.origin) { group in
                         SectionLabel(title: ArtifactText.title(group.origin)).padding(.top, Metrics.sm)
                         ForEach(group.items) { artifact in
@@ -171,7 +171,10 @@ struct ArtifactRow: View {
     /// In the project's Artifacts tab: the session that listed it, shown first; no Pin.
     var sessionName: String?
 
+    @Environment(\.renderProbe) private var probe
+
     var body: some View {
+        let _ = probe?.note(.artifactRow)
         HStack(spacing: Metrics.md) {
             Image(systemName: ArtifactText.symbol(artifact.kind))
                 .font(.system(size: 15, weight: .medium))

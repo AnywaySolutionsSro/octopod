@@ -24,8 +24,16 @@ struct PipCheck: InitiativeCheck {
 
     static func parse(_ json: Any, python: URL) -> CheckResult {
         guard let list = json as? [Any] else { return PackageCheckRun.unexpectedShape("pip") }
+        // A wheel upgrade can replace a developer's editable checkout. Ignore
+        // all rows with that name, even if a duplicate looks like a normal wheel.
+        let editable = Set(list.compactMap { value -> String? in
+            guard let object = value as? [String: Any], object["editable_project_location"] != nil,
+                  let name = object["name"] as? String else { return nil }
+            return lowercasedASCII(name)
+        })
         return .tally(list, label: "pip") { value in
             let object = value as? [String: Any]
+            if let name = object?["name"] as? String, editable.contains(lowercasedASCII(name)) { return .ignored }
             let package = OutdatedPackage(
                 name: (object?["name"] as? String).map(lowercasedASCII), installed: object?["version"],
                 target: object?["latest_version"], manager: .pip)

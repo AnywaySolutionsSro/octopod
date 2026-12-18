@@ -156,6 +156,23 @@ struct BenchmarkRunTests {
         #expect(result.error == nil && app.opened == ["a"] && result.scroll.rows == 120)
     }
 
+    @Test func stoppingBeforeTheEndOfATurnInvalidatesThePendingSample() async throws {
+        let folder = Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let app = FakeApp()
+        let output = BenchmarkOutput(directory: folder, tag: "pending", date: Fixtures.now) { _ in }
+        let run = BenchmarkRun(options: .failure(.unknown("--benchmark-x")), app: app, output: output,
+                               memory: ProcessMemory.sample, deliver: BenchmarkWindowTests.scrollByHand)
+        let observer = try #require(CFRunLoopObserverCreateWithHandler(
+            nil, CFRunLoopActivity.beforeWaiting.rawValue, false, .max
+        ) { _, _ in Issue.record("A sample outlived its run") })
+        run.turnObserver = observer
+        #expect(CFRunLoopObserverIsValid(observer))
+        let result = await run.run()
+        #expect(result.error != nil && app.quits == 1)
+        #expect(run.turnObserver == nil && !CFRunLoopObserverIsValid(observer))
+    }
+
     /// Each way a run can stop early still writes a result that says why, and quits.
     @Test(.timeLimit(.minutes(15)), arguments: [
         "options", "waiting", "unknown session", "nothing loads", "no rows", "no window", "no screen", "no conversation",

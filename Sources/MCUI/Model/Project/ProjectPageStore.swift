@@ -7,6 +7,9 @@ import Observation
 @MainActor
 @Observable
 public final class ProjectPageStore {
+    /// Dedicated idea discussions and historical cards keep their own thread.
+    /// Ordinary navigation opens the shared assistant on a current host.
+    var showsProjectThread = false
     /// The thread keeps at most this many messages (the host sends the latest 200).
     static let threadLimit = 200
     /// Ideas kept on the page.

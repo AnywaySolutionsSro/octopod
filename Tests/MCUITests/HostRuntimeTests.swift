@@ -1,8 +1,9 @@
 import Darwin
 import Foundation
 import MCClient
-import MCHost
+@testable import MCHost
 import MCProtocol
+import Security
 import ServiceManagement
 import Synchronization
 import Testing
@@ -92,6 +93,111 @@ func makeRuntime(_ root: HostRoot, helpers: URL? = URL(fileURLWithPath: "/usr/bi
 @MainActor
 @Suite(.serialized)
 struct HostRuntimeTests {
+    /// There is no Telegram journal. Neither notification channel may try
+    /// credentials or transmit anything until the owner actually pairs.
+    private struct UnpairedKeys: KeychainBackend {
+        func add(_ attributes: [String: Any]) -> OSStatus { Issue.record("Unexpected add"); return errSecParam }
+        func update(_ query: [String: Any], with changes: [String: Any]) -> OSStatus {
+            Issue.record("Unexpected update")
+            return errSecParam
+        }
+        func copyData(_ query: [String: Any]) -> (status: OSStatus, data: Data?) {
+            Issue.record("Unexpected read")
+            return (errSecItemNotFound, nil)
+        }
+        func delete(_ query: [String: Any]) -> OSStatus { Issue.record("Unexpected delete"); return errSecParam }
+    }
+
+    @Test func unpairedServiceAcceptsNoNotificationsAcrossRestarts() async throws {
+        let root = try HostRoot()
+        defer { root.cleanUp() }
+        let runtime = HostRuntime.fake(paths: root.paths, helpers: nil, telegramKeys: UnpairedKeys())
+        defer { runtime.stop() }
+        for draining in [false, true] {
+            try await runtime.start()
+            let engine = try #require(runtime.runningEngine)
+            #expect(await runtime.telegram(.status) == .disabled)
+            let routine = await engine.managerNotifier
+            let urgent = await engine.managerUrgent
+            #expect(routine != nil && urgent != nil)
+            await routine?("Unpaired briefing")
+            await urgent?("Unpaired decision")
+            if draining {
+                await runtime.drainService()
+            } else {
+                runtime.stop()
+                await runtime.sessionsStopped()
+            }
+            #expect(await runtime.telegram(.status) == .failed("Telegram is unavailable on this host."))
+            #expect(!FileManager.default.fileExists(atPath: root.paths.root.appendingPathComponent("telegram.json").path))
+        }
+    }
+
+    @Test func startupAppliesRecordedTelegramStopsBeforeAutoResumeEvenOffline() async throws {
+        let root = try HostRoot()
+        defer { root.cleanUp() }
+        let store = try Store(path: root.paths.database.path)
+        let manager = ManagerJournal(store: store)
+        try manager.edit(expected: nil, event: "enable", at: .now) { $0.mode = .active }
+        try ResilienceConfig(autoResume: true).save(to: root.paths.resilienceConfig)
+        let owner = TelegramJournal.Owner(revision: UUID(), bot: 2, user: 3, chat: 4, since: .now)
+        var state = TelegramJournal(owner: owner, offset: 7)
+        state.inbox = [
+            .init(update: 5, date: .now, command: .stop, expires: nil),
+            .init(update: 6, date: .now, command: .revoke, expires: nil),
+        ]
+        let url = root.paths.root.appendingPathComponent("telegram.json")
+        try state.write(to: url)
+        let runtime = makeRuntime(root)
+        try await runtime.start()
+        defer { runtime.stop() }
+        #expect(try manager.read().mode == .stopped)
+        #expect(runtime.autoResume == nil)
+        #expect(ResilienceConfig.load(from: root.paths.resilienceConfig).autoResume)
+        let saved = try JSONDecoder().decode(TelegramJournal.self, from: Data(contentsOf: url))
+        #expect(saved.inbox.isEmpty)
+    }
+
+    @Test func damagedTelegramStateStopsManagementButKeepsNativeControl() async throws {
+        let root = try HostRoot()
+        defer { root.cleanUp() }
+        let store = try Store(path: root.paths.database.path)
+        let manager = ManagerJournal(store: store)
+        try manager.edit(expected: nil, event: "enable", at: .now) { $0.mode = .active }
+        try ResilienceConfig(autoResume: true).save(to: root.paths.resilienceConfig)
+        let url = root.paths.root.appendingPathComponent("telegram.json")
+        let damaged = Data("invalid".utf8)
+        try damaged.write(to: url)
+        let runtime = makeRuntime(root)
+        defer { runtime.stop() }
+        try await runtime.start()
+        #expect(runtime.runningEngine != nil && runtime.autoResume == nil)
+        #expect(try manager.read().mode == .stopped)
+        #expect(root.mode(root.paths.controlSocket) == 0o600)
+        #expect(try Data(contentsOf: url) == damaged)
+        #expect(await runtime.reloadConfig())
+    }
+
+    @Test func damagedTelegramStateAndFailedLocalStopBlockAdmission() async throws {
+        let root = try HostRoot()
+        defer { root.cleanUp() }
+        let url = root.paths.root.appendingPathComponent("telegram.json")
+        try Data("invalid".utf8).write(to: url)
+        let store = try Store(path: root.paths.database.path)
+        try ManagerJournal(store: store).edit(expected: nil, event: "enable", at: .now) { $0.mode = .active }
+        try store.withDatabase { db in
+            try db.execute("""
+                CREATE TRIGGER reject_manager_writes BEFORE INSERT ON manager_state
+                BEGIN SELECT RAISE(ABORT, 'fixture write failure'); END
+                """)
+        }
+        let runtime = makeRuntime(root)
+        defer { runtime.stop() }
+        await #expect(throws: HostRuntimeError.self) { try await runtime.start() }
+        #expect(runtime.runningEngine == nil && runtime.autoResume == nil)
+        #expect(!FileManager.default.fileExists(atPath: root.paths.controlSocket.path))
+    }
+
     @Test(arguments: [false, true])
     func startsPrivateSocketsThatServeASnapshot(ntfy: Bool) async throws {
         let root = try HostRoot(ntfyEnabled: ntfy)

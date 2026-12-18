@@ -36,7 +36,10 @@ final class SecurityRig {
         var environment = shellRig.environment()
         environment.authenticator = authenticator
         environment.workspaceEvents = workspace
-        environment.observeActivity = { [weak self] note in self?.activity = note }
+        environment.observeActivity = { [weak self] note in
+            self?.activity = note
+            return { [weak self] in self?.activity = nil }
+        }
         environment.fontFamilies = { SettingsViewTests.families }
         if withAccess {
             var files = access.environment
@@ -52,6 +55,26 @@ final class SecurityRig {
 @MainActor
 @Suite(.serialized)
 struct SecurityShellTests {
+    @Test func theShellStopsObservingIdleActivityExactlyOnceOnQuit() throws {
+        let rig = try SecurityRig()
+        var removals = 0
+        let shell = rig.shell(role: nil) { environment in
+            environment.observeActivity = { note in
+                rig.activity = note
+                return {
+                    removals += 1
+                    rig.activity = nil
+                }
+            }
+        }
+        #expect(rig.activity != nil)
+        #expect(removals == 0)
+        shell.prepareForTermination()
+        #expect(rig.activity == nil)
+        shell.prepareForTermination()
+        #expect(removals == 1)
+    }
+
     @Test func theLaptopLocksAtLaunchAndApprovalsGoThroughTheLock() async throws {
         let rig = try SecurityRig()
         let shell = rig.shell(role: .client)
@@ -205,7 +228,7 @@ struct SecurityShellTests {
         let environment = try ShellRig().environment()
         #expect(environment.workspaceEvents !== NSWorkspace.shared.notificationCenter)
         #expect(environment.access == nil)
-        environment.observeActivity({})
+        #expect(environment.observeActivity({}) == nil)
     }
 }
 

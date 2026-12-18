@@ -62,6 +62,16 @@ A name is at most 60 characters, on one line. An empty name goes back to the gen
 
 Pick a session in **Sessions** (⌘2), on Home, on a project page, or in the sidebar.
 
+Drag the window edge or open the sessions list to change the reading width.
+Replies wrap as the width changes. Short messages you send stay on the right.
+You can keep typing in the composer while the list moves.
+When you follow a long reply, Octopod keeps the end in view as you resize.
+Wide code blocks still scroll sideways.
+
+Long tool diffs, MCP server lists and the **Artifacts** panel draw more
+rows as you scroll. You can start reading at the top while the rest stays
+available below.
+
 The **Sessions** title, the number of sessions, search and **New session** sit on one slim line at the top of the page.
 
 The session header is one line. From left to right:
@@ -86,7 +96,7 @@ Switch sessions without the mouse:
 - ⌘Return: the session's oldest approval, or the next session that needs you;
 - the chevron beside the name lists the project's other sessions.
 
-The button at the left of the session's header hides or shows the sessions list. The session widens into the room the list leaves, or narrows to give it back, in one smooth motion. The **Sessions** title, search and **New session** stay. You keep your place: the message you were reading stays where it was, and a conversation that was following new messages keeps following. While the list moves, the conversation's text stays where it is: the list slides over its left edge, or slides away and leaves empty space there. When the motion ends, the text rewraps once to the new width. The composer follows the edge all the way. With Reduce Motion on, the list simply appears or goes.
+The button at the left of the session's header hides or shows the sessions list. The session widens into the room the list leaves, or narrows to give it back, in one smooth motion. The **Sessions** title, search and **New session** stay. Messages wrap as the list moves, and the composer follows the same edge. You keep your place in the conversation. If you were following new messages, you keep following. With Reduce Motion on, the list simply appears or goes.
 
 ## Interrupt
 
@@ -109,7 +119,7 @@ Above the conversation, notices say what you should know before you type. Each i
 
 ## The inspector
 
-The inspector is a column on the right of the conversation. Show or hide it with the inspector button in the session header, with ⌃⌘I, or with **View › Show or Hide Inspector**. It slides open or shut in one smooth motion, and the conversation keeps your place, as with the sessions list: the text stays put while the column slides over its right edge or away from it, and rewraps once when the column stops. Octopod remembers whether you hid it. On a window under 1,440 points wide it opens over the conversation's right edge instead, above any approval waiting for you and the composer, so their buttons stay in reach; there it stays until you hide it, open another session, or widen the window. Hiding the sessions list or pinning the sidebar never brings the column in or takes it out. Its **×** hides it too. The inspector never takes the keyboard: the composer or the conversation keeps it. With Reduce Motion on, it simply appears or goes.
+The inspector is a column on the right of the conversation. Show or hide it with the inspector button in the session header, with ⌃⌘I, or with **View › Show or Hide Inspector**. As the column slides open or shut, messages wrap to fit and you keep your place. Octopod remembers whether you hid it. On a window under 1,440 points wide it opens over the conversation's right edge instead, above any approval waiting for you and the composer, so their buttons stay in reach; there it stays until you hide it, open another session, or widen the window. Hiding the sessions list or pinning the sidebar never brings the column in or takes it out. Its **×** hides it too. The inspector never takes the keyboard: the composer or the conversation keeps it. With Reduce Motion on, it simply appears or goes.
 
 Its parts fold away with their headers:
 
@@ -241,11 +251,11 @@ Running sessions keep the agent build they started with. When a newer Claude Cod
 
 ## After the Studio restarts
 
-Sessions that were running show **Interrupted by a restart**, and a banner offers to resume them. See [After the Studio restarts](health-and-housekeeping.md#after-the-studio-restarts).
+Quitting the laptop client leaves the Studio’s agent sessions running. It closes [Studio Terminals](studio-terminal.md#closing-and-when-it-ends) opened from that laptop. Save your terminal work first. With the Studio service enabled, quitting the Studio window app also leaves the host running. Restarting the host or the Mac has different effects.
 
 Terminals that an Octopod from before the update started may still run. A banner lists them, and **End** stops one. See [Terminal sessions from before the update](health-and-housekeeping.md#terminal-sessions-from-before-the-update).
 
-When Octopod on the Studio quits, crashes or is updated, sessions keep running: each agent runs under a small helper process that outlives the app. When Octopod starts again, it finds them and picks up where they are.
+When the Studio host quits, it ends hosted terminals, shell commands and sessions running directly in the host. Finish that work first. A session with a working helper can keep running through an app restart. When Octopod starts again, it looks for those helpers and reconnects.
 
 - A turn that ran on while Octopod was away shows everything it did, in order, once. You get no phone pushes for what happened meanwhile.
 - An approval that was waiting is still the same card, waiting for you. Answering it works once.
@@ -256,7 +266,7 @@ When Octopod on the Studio quits, crashes or is updated, sessions keep running: 
 - If the folder that holds all sessions' helpers can't be read, sessions show **Interrupted** with "Octopod cannot read the folder that holds its sessions' helpers, so it can't tell whether this session's agent still runs, and can't end it. Check the folder agents in Octopod's data folder: it must belong to you and be private." **End session** says the same until the folder can be read.
 - If Octopod tried to pick a session up again and failed, the note says "Octopod could not re-attach to this session's agent. It was left as it is." Octopod starts no second agent beside it; **Resume** tries again.
 
-After the Studio itself restarts, agents are gone:
+After the Mac itself restarts, agents are gone. The same recovery applies to a session that lost its helper. See [After the Studio restarts](health-and-housekeeping.md#after-the-studio-restarts).
 
 - A session whose agent was in the middle of a turn shows **Interrupted**. Its conversation is still there, and ends with a note that says the Studio restarted. Approvals that were waiting are closed; the agent asks again after you resume.
 - A session that was waiting for you keeps its status and its conversation. Its agent starts again when you next use the session.

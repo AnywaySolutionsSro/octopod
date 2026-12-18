@@ -16,6 +16,14 @@ struct ReplayGate {
     /// Gated sessions, by how many of their events are still a replay. Nil: no count yet,
     /// every event is a replay. 0: the replay is over and the restore is being settled.
     private var remaining: [String: Int?] = [:]
+    /// A broker can replay a whole turn without a timeline or file history.
+    /// Only the last test and the presence of the recorded tool matter.
+    struct TestReplay {
+        var last: TimelineItem
+        let recordedTool: String?
+        var sawRecordedTool = false
+    }
+    var tests: [String: TestReplay] = [:]
 
     /// The session's events are a replay from now on, until `expect` or `end` says otherwise.
     mutating func begin(_ sessionId: String) {
@@ -40,6 +48,7 @@ struct ReplayGate {
 
     /// The session's events are live again (or it is gone).
     mutating func end(_ sessionId: String) {
+        tests[sessionId] = nil
         remaining[sessionId] = nil
     }
 
@@ -118,10 +127,10 @@ extension HostEngine {
     /// begins, so nothing shows twice and nothing is lost (`historyBefore`).
     func mergeHistory(of sessionId: String) async {
         let replayed = drive.replayedIds.removeValue(forKey: sessionId) ?? []
-        guard let held = drive.attachHistory.removeValue(forKey: sessionId), let timeline,
-              let session = try? session(sessionId)
-        else { return }
-        let earlier = Self.historyBefore(replayed: replayed, history: held.items, replayFrom: held.replayFrom)
+        let held = drive.attachHistory.removeValue(forKey: sessionId)
+        let earlier = held.map { Self.historyBefore(replayed: replayed, history: $0.items, replayFrom: $0.replayFrom) } ?? []
+        reconcileManagerTests(earlier, worker: sessionId, replay: drive.gate.tests[sessionId])
+        guard held != nil, let timeline, let session = try? session(sessionId) else { return }
         let shown = await timeline.items(of: session)
         drive.seeded.insert(sessionId)
         await timeline.seed(sessionId: sessionId, history: earlier + shown)

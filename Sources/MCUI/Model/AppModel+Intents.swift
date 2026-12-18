@@ -523,7 +523,7 @@ extension AppModel {
     /// supervisor; deciding keys do nothing (no card is on screen).
     private func performOnProjectPage(opens: Bool) -> Bool {
         guard opens else {
-            projectPage?.focusComposer()
+            focusProjectAssistant()
             return true
         }
         guard let id = selection.sessionId, projectPageSessions.contains(where: { $0.id == id }) else { return false }

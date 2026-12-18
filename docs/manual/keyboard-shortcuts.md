@@ -23,7 +23,7 @@ Single-letter keys work when no text field has the keyboard. Escape leaves a tex
 | ⇧⌘J | Turn the supervisor's Doctor mode on or off (from a project page, it opens on the Supervisor page) |
 | ⌃⌘G | On the Supervisor page: hide or show the Goals / Memory column (on a narrow window, show it over the thread) |
 | ⌃⌘U | On the Supervisor page, on a narrow window: show or hide the suggestions over the thread |
-| ⌃⌘I | With a session open: hide or show the inspector (on a narrow window, show it over the conversation). Works from the composer too |
+| ⌃⌘I | Show or hide the session inspector. In a narrow window it opens over the conversation. You can keep typing in the composer as you toggle the inspector or resize the window |
 | ⌃⌘. | Revoke every grant you gave the supervisor (while one is live; works even while a text field or a sheet has the keyboard). ⌘K's **Revoke all grants** does the same |
 | ⌃Tab / ⌃⇧Tab (or ⌘] / ⌘[) | Next / previous session, in the sidebar's order |
 | ⌥⌘1 … ⌥⌘9 | The first to ninth session in the sidebar's order |
@@ -36,6 +36,10 @@ Single-letter keys work when no text field has the keyboard. Escape leaves a tex
 | Escape | Close or cancel the front thing (the overlay, the palette, a sheet, search, reply, a rewind question, the project page) |
 
 On a trackpad, a two-finger swipe from right to left brings the supervisor panel out, and a swipe from left to right puts it away, like ⌘J. It does nothing where the supervisor is already on the page: Home in a wide window, the Supervisor page and a project page (see [Swiping the panel in and out](project-page-and-supervisor.md#swiping-the-panel-in-and-out)).
+
+## Manager sidebar
+
+In [Manager](supervisor-manager.md), focus the sidebar. ↑ and ↓ move between sections. → opens **Advanced** and ← closes it. Closing it while viewing an advanced section returns to **Work**.
 
 ## Cards (Inbox and Home) and lists
 
@@ -167,7 +171,7 @@ In the MCP servers sheet (see [MCP servers](mcp-servers.md)):
 
 ## Table view
 
-In the full table view (a table's **Open** in the conversation):
+Click **Open** on a table in the conversation. The full table view fits the current window and follows it as you resize.
 
 | Keys | Does |
 |---|---|

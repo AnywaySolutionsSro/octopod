@@ -47,6 +47,7 @@ Start with [architecture.md](architecture.md).
 | [health-and-housekeeping.md](health-and-housekeeping.md) | The health sample, subscription usage, housekeeping, project sources, project logos |
 | [studio-terminals.md](studio-terminals.md) | Interactive terminals on the Studio (TERM1): the PTY, the wire, Touch ID, ending, the windows |
 | [mcp-servers.md](mcp-servers.md) | Listing, adding, editing and removing MCP servers through the agents' own CLIs, previews and their tokens, signing a server in through its session |
+| [manager-mcp.md](manager-mcp.md) | The signed stdio bridge, enrollment, worker and project scopes, host policy and revocation |
 | [presence-and-phone.md](presence-and-phone.md) | Presence proofs, new devices, ntfy pushes, phone approvals, macOS notifications, the app lock |
 | [updates.md](updates.md) | Sparkle at run time: the policy check, the pinned feed, updating a host with pending decisions |
 
@@ -94,3 +95,9 @@ The two documentation sets are the current truth. Specs, plans and research say 
 - No secrets and no private paths.
 
 A change that adds, removes or alters behaviour updates the affected pages in the same commit.
+
+[Telegram control and transport](telegram.md)
+
+[Supervisor Manager](supervisor-manager.md) · [Manager control reviews](manager-control-reviews.md) · [Studio inventory](studio-inventory.md) · [Project health](project-health.md) · [Health alerts and briefings](alfred-alerts.md) · [Routine updates](routine-updates.md) · [Compose checks](alfred-service-checks.md)
+
+[Studio startup and reconnects](studio-startup-recovery.md) · [Reviewing a proposal in Telegram](telegram-offers.md)

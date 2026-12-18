@@ -56,6 +56,7 @@ public actor SupervisorService {
     var subscribers: [String: [UUID: ClientOutbox]] = [:]
     var busy: Set<String> = []
     var runs: [UUID: Task<Void, Never>] = [:]
+    var remoteIdeaAdmissions: [UUID: StudioResource] = [:]
     var lastBudget: SupervisorBudget?
     /// What each finished session left to review, as last counted (`SupervisorService+Review`).
     var reviewCounts = ReviewCounts()
@@ -86,11 +87,16 @@ public actor SupervisorService {
     /// The briefing running, and the briefings that gave way to a typed message
     /// (`SupervisorService+Briefing`).
     var briefingRun: UUID?
+    var sendingManagerNotices = false
     var yieldedBriefings: Set<UUID> = []
     /// Bumped by every message the user types, before its first suspension. A wake or a
     /// briefing reads it before it decides and starts only if it is unchanged right before
     /// its launch: the user comes first.
     var userClaims = 0
+    var telegramOffer: TelegramOffer?
+    var panelChoice: (client: UUID, reply: UUID, context: AlfredSessionRequest.Context)?
+    var omitProjectAside = false
+    var cachedVitals: (at: Date, text: String)?
     /// The keys (a project's path, the panel's) of the runs the user asked for that are in flight.
     var userRuns: Set<String> = []
     /// How a proposal a grant covers is sent (`GrantExecutor`); never handed to the brain's tools.
@@ -214,14 +220,24 @@ public actor SupervisorService {
 
     /// New budget settings (from Settings). Also clears a billing stop: the user has seen it.
     public func reconfigure(budget: SupervisorBudgetConfig) async {
+        await reconfigure(budget: budget, grantEnableVerified: false)
+    }
+
+    func reconfigure(budget: SupervisorBudgetConfig, grantEnableVerified: Bool) async {
         let grantsWereOn = config.grantsEnabled
         config = budget
         billingStop = nil
+        // Invalidate even a first give waiting for project lookup before suspending.
+        // Idle background sweeps must not move this change time.
+        if grantsWereOn != budget.grantsEnabled && !grantEnableVerified {
+            do {
+                _ = try grantStore.revoke(nil, at: clock())
+            } catch {
+                config.grantsEnabled = false
+                log("supervisor: cannot end grants on a settings change: \(error)")
+            }
+        }
         await broadcastBudget()
-        // Switching grants off ends every live grant; either way every client hears it.
-        if grantsWereOn, !budget.grantsEnabled { endAllGrants(because: "grants were switched off") }
-        // Switched on again: nothing stored before comes back to life.
-        if !grantsWereOn, budget.grantsEnabled { endAllGrants(because: "grants were switched on again") }
         if grantsWereOn != budget.grantsEnabled { broadcastGrants() }
     }
 

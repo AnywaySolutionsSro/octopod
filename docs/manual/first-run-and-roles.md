@@ -18,7 +18,7 @@ You can change the role later with **Octopod › Change Role…**, or with **Cha
 3. Add the folders that hold your projects as sources in **Settings › Projects**, then add the suggested projects you work on (see [Projects and project sources](projects.md)).
 4. Sign Claude Code or Codex in if they aren't yet (see [Agents and sign-in](agents-and-sign-in.md)).
 
-The Studio registers Octopod as a login item, so the host is back after a restart. Settings › General › Studio shows whether that worked, for example "Octopod is a login item." or "Waiting for your approval in System Settings › General › Login Items." See [Health and housekeeping](health-and-housekeeping.md#keep-the-studio-available) for the other Studio switches.
+By default, the Studio registers Octopod as a login item, so the host is back after a restart. Settings › General › Studio shows whether that worked, for example "Octopod is a login item." or "Waiting for your approval in System Settings › General › Login Items." See [Health and housekeeping](health-and-housekeeping.md#keep-the-studio-available) for the other Studio switches. The optional [Studio service](health-and-housekeeping.md#studio-service) keeps hosting after you quit. Stop it before changing roles.
 
 Only one copy of Octopod can host on a Mac. A second copy says **Octopod is already hosting on this Mac.** and changes nothing.
 
@@ -55,12 +55,13 @@ When the link drops, the laptop keeps showing what it last saw. After a second a
 
 ## The app lock (laptop)
 
-On the laptop Octopod locks with Touch ID or your Mac's password:
+On the laptop, you can unlock Octopod with Touch ID or your Mac’s password.
+Octopod locks in these situations.
 
-- when it starts;
-- when the Mac sleeps, wakes or its screen locks;
-- after 15 minutes without a key or click in the app (change this in Settings › Security);
-- when you lock it yourself (see below).
+- When it starts.
+- When the Mac sleeps, wakes or its screen locks.
+- After 15 minutes without typing, clicking or scrolling in Octopod. Change this time in Settings › Security.
+- When you lock it yourself (see below).
 
 Locked, the window, Settings and the menu bar show nothing of your sessions. The lock screen says **Octopod is locked** and offers **Unlock**. Your sessions keep running on the Studio.
 

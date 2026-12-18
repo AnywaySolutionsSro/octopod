@@ -3,6 +3,52 @@ import Foundation
 import Testing
 @testable import MCHost
 
+/// These tests replace spawn itself. No process or process group is created.
+@Suite(.timeLimit(.minutes(1))) struct ProcessLaunchAdmissionTests {
+    @Test func closingLaunchesKeepsRegistrationOpenForAnAlreadyStartedChild() {
+        let groups = ProcessGroups()
+        groups.closeLaunches()
+        #expect(groups.insert(pid_t.max))
+        #expect(groups.count == 1)
+        groups.remove(pid_t.max)
+        groups.killAll()
+        #expect(!groups.insert(pid_t.max))
+        #expect(groups.count == 0)
+    }
+
+    @Test func shutdownBlocksTheAlreadyConfiguredServiceRunner() async throws {
+        let host = try EngineHarness()
+        defer { host.cleanup() }
+        let engine = host.engine
+        await engine.configureDevelopmentServices()
+        var runner = try #require(await engine.serviceRunner as? CheckProcessRunner)
+        let launches = LogCollector()
+        runner.spawn = { spec, _ throws(TransportFailure) in
+            launches.onLog(spec.executable.path)
+            throw .notRunning
+        }
+        await engine.shutdownSessions()
+        await #expect(throws: CancellationError.self) {
+            _ = try await runner.run(URL(fileURLWithPath: "/nonexistent/service"), [], stdin: nil)
+        }
+        #expect(launches.all.isEmpty)
+    }
+
+    @Test func killAllCanStillRunInsideSpawn() async throws {
+        let groups = ProcessGroups()
+        let command = URL(fileURLWithPath: "/nonexistent/check")
+        var runner = CheckProcessRunner(directory: command.deletingLastPathComponent(), environment: [:],
+                                        timeout: .seconds(1), outputLimit: 1024, groups: groups)
+        runner.spawn = { _, _ throws(TransportFailure) in
+            groups.killAll()
+            throw .notRunning
+        }
+        await #expect(throws: TransportFailure.notRunning) { _ = try await runner.run(command, [], stdin: nil) }
+        #expect(groups.isClosed && groups.count == 0)
+        await #expect(throws: CancellationError.self) { _ = try await runner.run(command, [], stdin: nil) }
+    }
+}
+
 /// The runner the initiative checks use. These tests start only `/usr/bin/env`, `/bin/sh`,
 /// `/bin/pwd`, `sleep` and `ps`, never a package manager, in a temporary folder.
 @Suite(.realProcesses, .serialized) struct CheckProcessRunnerTests {

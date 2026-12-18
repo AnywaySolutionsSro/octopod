@@ -154,14 +154,20 @@ struct CopyOnHover: ViewModifier {
     let alignment: Alignment
     /// When the message was sent, for the button's tooltip.
     var sentAt: String?
+    @Environment(\.redactionReasons) private var redaction
 
     func body(content: Content) -> some View {
-        HoverReader { isHovered in
-            content.overlay(alignment: alignment) {
-                CopyButton(text: text, sentAt: sentAt)
-                    .offset(x: alignment == .topLeading ? -Metrics.sm : Metrics.sm, y: -Metrics.sm)
-                    .opacity(isHovered ? 1 : 0)
-                    .allowsHitTesting(isHovered)
+        if redaction.contains(.placeholder) {
+            // Loading bubbles are inert. Leave out their tracking areas and buttons.
+            content
+        } else {
+            HoverReader { isHovered in
+                content.overlay(alignment: alignment) {
+                    CopyButton(text: text, sentAt: sentAt)
+                        .offset(x: alignment == .topLeading ? -Metrics.sm : Metrics.sm, y: -Metrics.sm)
+                        .opacity(isHovered ? 1 : 0)
+                        .allowsHitTesting(isHovered)
+                }
             }
         }
     }

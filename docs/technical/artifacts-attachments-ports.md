@@ -43,6 +43,8 @@ A Codex session has no scratchpad root. Codex keeps no per-session folder of its
 
 ### Mentioned paths
 
+`Sources/MCUI/Views/Artifacts/ArtifactChips.swift` skips matching on the render path while the listing is empty. The refresh path checks the ten-second rate limit first and extracts candidates once per check. A new listing can still reveal files in an existing message. `MentionedPaths` skips prose that cannot contain a candidate and only tries line and anchor suffix patterns when the delimiters are present. Percent-encoded Markdown targets still pass through decoding.
+
 `MentionedPaths.extract` (`Sources/MCProtocol/MentionedPaths.swift`) finds candidates in an assistant message. The host lists those its roots hold; the client matches the same candidates against the listing for chips (`MentionedArtifacts`).
 
 - A word with at least two components and a file extension: absolute, `~/`, or relative to the project.

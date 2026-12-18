@@ -50,6 +50,7 @@ extension AppModel {
     /// Puts the keyboard on the card of record `id` (a key, a click on the card, or the board's
     /// Return); Escape there goes back to `origin`.
     public func focusCard(_ id: UUID, on surface: CardSurface, from origin: AssistantCardStore.FocusOrigin = .composer) {
+        if surface == .project { chooseProjectThread(true) }
         assistantCards.focused = id
         assistantCards.focusedSurface = surface
         assistantCards.focusOrigin = origin

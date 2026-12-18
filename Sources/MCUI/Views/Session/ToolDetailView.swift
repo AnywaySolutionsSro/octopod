@@ -94,7 +94,7 @@ struct DiffView: View {
 
     var body: some View {
         ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: 0) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(lines, content: DiffLineView.init(line:))
             }
             .padding(.vertical, Metrics.sm)
@@ -129,7 +129,10 @@ struct DiffView: View {
 struct DiffLineView: View {
     let line: DiffLine
 
+    @Environment(\.renderProbe) private var probe
+
     var body: some View {
+        let _ = probe?.note(.toolDiffLine)
         Text(verbatim: Self.display(line.text))
             .font(Typography.monoSmall)
             .foregroundStyle(DiffView.ink(line.kind))

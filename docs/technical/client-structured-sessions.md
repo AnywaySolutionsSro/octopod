@@ -211,6 +211,8 @@ link state it keeps between events is `LinkMemory` (`AppModel.link`).
   `queuedAdd`: their answer will not come on the old link.
 - **Tests.** `Tests/MCUITests/Support/FlakyHost.swift` plays a Studio behind a link that
   drops, with the host's own `TimelineStore` and a repeated-`clientId` rule.
+  It advertises a fixed feature set and answers the original chronological watch.
+  `TimelinePageTests` exercises the negotiated paged watch, including a reconnect.
   `LinkResyncTests` runs a long turn with three drops and compares the rows with an
   uninterrupted run; `HeldSendsTests` and `ReconnectChipTests` cover the rest, and
   `ReconnectReplayTests` (MCClientTests) the link itself.
@@ -242,10 +244,14 @@ None of it waits for the host.
     edit, its own placements included.
   - The session view passes these through `DraftKeeping` (`Views/Session/DraftKeeping.swift`),
     which reads nothing under observation.
-- **Measuring.** `ComposerTextView.fittingHeight` measures with a `TextMeasurer`: a second
-  layout manager on the text view's own text storage, with a container of its own. It
-  re-wraps the whole text only when the width asked about changes; an edit re-lays out its
-  own range. `rewrapCount` counts the full re-wraps. Measuring never touches the views:
+- **Measuring.** In `Sources/MCUI/Views/Session/ComposerTextView.swift`,
+  `ComposerTextView.fittingHeight` returns the minimum line height for an empty draft.
+  The first nonempty draft creates a `TextMeasurer` with a second layout manager on
+  the same text storage. Its container stops at the editor's height limit. If the
+  next line cannot fit, the editor takes the full limit. The text view still lays
+  out the entire draft for scrolling and selection. `rewrapCount` counts changes to
+  the measuring container's size. An edit at the same width and line limit leaves
+  the size unchanged. Measuring never touches the views:
   SwiftUI asks about widths it never places the editor at (the window's minimum size, a
   list beside it), and the text view takes its width from its scroll view alone
   (`ComposerScrollView.tile`). Before FEEL2 `fit` gave the text view each width asked about
@@ -852,9 +858,9 @@ environment as `\.renderProbe`; the app has none) counts the `body` evaluations 
   width alone (see [The session header and inspector](#the-session-header-and-inspector-ses1)).
   `GitRefresh` sits on the header's line once.
 - **The offline cache records in place.** `OfflineCacheKeeper.record` calls
-  `TimelineRecorder.apply(_:at:)`, which updates the one timeline in place and merges by id
-  in linear time. Before, every streamed piece copied every kept timeline and searched the
-  session's items once per item.
+  `TimelineRecorder.apply(_:at:activeWatch:)`, which updates one timeline and merges by id
+  in linear time. Paged replies must match the watched session and watch UUID. An
+  `unavailable` reply removes that session from the next offline save.
 
 Targets, all asserted: no `body` evaluation of the watched views from heartbeats, pongs,
 acknowledgements, the clock or Git answers; no window layout pass in an idle second; at
@@ -883,9 +889,8 @@ the viewport to the host. What scrolling did cost, and what changed:
   subviews to find theirs, which still laid the whole window out at the minimum size on
   every pass. `WindowMinimum` implements both `explicitAlignment(of:in:proposal:subviews:cache:)`
   methods (horizontal and vertical) and returns nil, so the stack uses its default guide and
-  nothing is sized or placed. The conversation's own containers (`HeldWidth`, `SizingProbe`)
-  keep the default: they are asked their guides only at the size they were just laid out
-  at, which SwiftUI answers from its cache.
+  nothing is sized or placed. The conversation's `SizingProbe` keeps the default. SwiftUI
+  asks for its guides at the size it just placed and answers from its cache.
 - **A layout pass measures nothing it is not placing (LOOP1).** Measured on the MacBook
   with the laptop benchmark, every layout pass of the window took about 80 ms. Any state
   change starts one (a row's hover, the follower, the clock), and so does every frame of a
@@ -1103,6 +1108,44 @@ the model's `onSend` and answers on the next main-actor turn, as a link would:
 `openProject` with the project's state, `openSupervisor` with the thread. Everything else is
 dropped.
 
+Before measuring session switches, `BenchmarkRun+Transitions.swift` switches the fixture
+to paged watches. It prepares the newest pages of 600, 2,000 and 5,000 mixed items off
+the main actor and cycles through 0, 50 and 150 ms simulated delays on cold watches.
+A warm watch with a matching revision has no changes. The fixture rotates through all
+eight sessions to exercise eviction from the four-session cache. Earlier requests
+return a bounded page immediately before the supplied cursor. The fixture report includes
+`conversationFrames` during switching and live resize, including two seconds after each
+phase. Each display callback records its timestamp, selected synthetic session, watch ID,
+model state, newest row, scroll moves and layout count. In the isolated fixture,
+`Sources/MCUI/Benchmark/BenchmarkConversation.swift` puts transparent AppKit markers
+behind the conversation and its rows. Each tick checks which markers are attached
+and visible. `displayed` contains those pages with their own session, state and watch.
+`visible` contains the rows in reading order. `anchorOffset` measures points clipped
+from the first row. `mountedRows` counts attached row views, including those outside
+the viewport, so an unbuilt list can be distinguished from one scrolled past the
+last row. `rootNeedsLayout` reports pending layout on the window's content view
+when a marker is attached. Neither value filters or postpones a sample. A detached
+list contributes nothing, even when SwiftUI has yet to report the new list's visibility.
+Two overlapping pages both register.
+
+A display callback can interrupt a layout update. The separate `conversationEndOfTurn`
+series takes another reading when the main run loop is about to wait, after its
+layout observers have had a chance to run. The zero-based `tick` identifies the
+last `conversationFrames` entry in that turn. Its `frame` carries a new monotonic
+timestamp and a fresh sample of the same fields. Multiple callbacks in one turn
+share a single late reading. A phase that ends before the observer runs has no
+late reading for that turn. Neither observer requests layout. Keep every raw
+callback when assessing timing and continuity, even if a later sample differs.
+View geometry alone cannot certify which pixels reached the display.
+
+Only the isolated fixture records row IDs. The replay tests compare the same histories
+with oldest-first delivery on a virtual clock. These timings exclude rendering.
+In the 150 ms replay, the 600, 2,000 and 5,000 item fixtures need 6, 20 and 48
+oldest-first messages respectively. The newest reply arrives at 550, 1,600 and
+3,700 ms with the fixture's repeating gaps of 100, 0, 150 and 50 ms. In each
+paged run the first message carries it at 150 ms. The virtual clock
+excludes the real laptop link and host scheduler.
+
 A fixture launch is kept away from the owner's data before the app starts
 (`Sources/Octopod/OctopodApp.swift`, `BenchmarkIsolation`): `BenchmarkOptions.wantsFixture`
 skips the data folder and its migration and gives the launch a temporary host folder that
@@ -1142,6 +1185,18 @@ stray piece.
 
 ### One row per update
 
+`LayoutWithDefaultAlignment` in `Sources/MCUI/Views/FillLayout.swift` lets
+the parent stack align a child without placing its contents to look for
+alignment guides. The conversation sizing probe, bubbles, table grid and
+suggestion headers use it. `SuggestionHeadLayout` still reports the title’s
+first baseline. `RootLayoutTests` counts placements as the width changes.
+
+The tool diff in `Sources/MCUI/Views/Session/ToolDetailView.swift`, the
+session’s server list in `Sources/MCUI/Views/Session/Panels/McpPanel.swift`
+and the grouped artifact rows in `Sources/MCUI/Views/Artifacts/ArtifactsPanel.swift`
+use lazy stacks. Performance diagnostics count `toolDiffLine`, `serverRow`
+and `artifactRow` as those views are built.
+
 - The store builds only the row that changed (`lastBuiltRowIds`); the others are the cached
   values.
 - `ConversationList` draws each row as `TimelineRowView(…).equatable()`.
@@ -1151,11 +1206,16 @@ stray piece.
   differs.
 - No row reads its own geometry.
 - `BubbleColumn` (`Views/Session/Bubbles.swift`) keeps a `RowHeightCache` as its layout
-  cache. A bubble is measured once per width and the answer is reused to place it. SwiftUI
-  empties the cache when the bubble's content changes.
-- A bubble's widest size is a share of the reading column: `BubbleText.userWidthFraction`
-  (0.70, trailing) for the user, `BubbleText.assistantWidthFraction` (1.0, leading) for the
-  agent, its question cards included. The column runs between the side panels
+  cache. It offers the same width and unspecified height at measurement and placement.
+  The measured width positions a short prompt against the trailing edge. The column
+  supplies no alignment guides, so a parent stack can align it without placing the
+  Markdown a second time. SwiftUI empties the cache when the content changes.
+- `UserBubble` draws a trailing tinted bubble only for the user's own messages
+  (`BubbleText.userWidthFraction` is 0.70). Delegated messages keep their identity
+  chip, literal text and attachments. They and `AssistantBubble` use the full
+  reading column without a background. `ReplyCopy` keeps the hover button above
+  the first line so it clears full-width code and tables. Question cards keep
+  their own background. The column runs between the side panels
   (`ConversationList.maxContentWidth` is unbounded), and the list's gutters match the
   composer's, so a reply's edges line up with the composer's (WIDE1).
 - `SettledMentions` shows a reply's artifact chips for its text once the text has rested for
@@ -1203,6 +1263,22 @@ rendering's generation and the block's index); two views with the same stamp are
 without comparing text. A conversation row's text (`AssistantText` with a row id) sets
 `Transaction.animation` to nil (`MarkdownBlocksView.still`), so text that arrives is never
 animated.
+
+When a conversation reply first appears with at least 16 blocks,
+`Sources/MCUI/Views/Session/MarkdownBlocksView.swift` measures its closing
+four blocks directly. Earlier blocks sit in groups of three in a
+`LazyVStack`. If the reply starts with two code blocks, both the closing
+section and the earlier groups use pairs. The first group takes the
+remainder so the stack can estimate the height from full groups. Keeping
+the end outside that estimate lets the final paragraph stay in view when
+text wraps. Each group keeps its original block indices.
+
+A streaming reply keeps the original blocks in place. If it starts with
+fewer than four blocks, it can grow to four before it needs another group.
+Additional blocks go into a second lazy stack. A reply that grows from one
+code fence to a hundred keeps its original selection and builds new panes
+near the viewport. `Tests/MCUITests/Feel/ConversationCodeLayoutTests.swift`
+checks both streaming and resizing in real windows.
 
 ### Tables
 
@@ -1290,13 +1366,36 @@ The rules are `TailFollower`'s (`Sources/MCUI/Model/Timeline/TailFollower.swift`
   pulled down.
 - `showsJumpToLatest` is true while not following.
 
-`ConversationList` runs them on its geometry (`Sources/MCUI/Views/Session/TailFollow.swift`):
+`ConversationList` in `Sources/MCUI/Views/Session/ConversationList.swift` applies
+the geometry rules from `Sources/MCUI/Views/Session/TailFollow.swift`.
 
 - `onScrollGeometryChange` gives `ListMetrics` (content height and distance from the bottom,
-  in whole points), and `geometryChanged` applies `TailFollowLogic.react(old:new:follower:)`.
-- Crossing the follow line is reported through `TailFollowInput.onScroll` with the distance
-  and whether the user scrolled (`isUserDriven(phase)`); the model applies it with
+  in whole points), and `geometryChanged` applies `TailFollowLogic.react(old:new:follower:userScrolling:)`.
+- `apply(_:byUser:)` reports crossings through `TailFollowInput.onScroll` with the distance
+  and whether the user scrolled (`isUserDriven(phase)`). The model applies them with
   `AppModel.conversationScrolled(distanceFromBottom:byUser:in:)`.
+- With the turn cursor on a row, only user scrolling reports a crossing. During reflow
+  SwiftUI can briefly place the estimated bottom above the viewport. Ignoring that
+  crossing keeps following off. Outside a resize, if no rows are visible, `Seen.takesCursorRetry` allows the
+  list to retry the original centred request once. The `.leading` anchor keeps the same
+  vertical centre and distinguishes the retry from the original `.center` request.
+  `Seen.cancelMoves()` clears the retry when the user scrolls or the target changes.
+- When a turn request starts outside the 40 pt follow region and the turn is out of
+  view, `Seen.requestCursor` arms one visibility check. In `rowsShown`, the first
+  nonempty report consumes the check. If it contains only other rows, one main-actor
+  task lets the lazy stack finish the current layout. `Seen.stillMissesCursor` checks
+  that the scroll generation and requested ID still match, the user has not moved
+  the position and the turn remains out of view. The retry uses `.trailing` to keep
+  the same vertical centre. The blank-viewport retry remains available independently.
+  Clearing the cursor, changing watches or leaving the list invalidates queued work.
+- During a resize, the lazy stack can show a different turn while the scroll
+  position still names the keyboard selection. `Seen.takesResizeRetry` allows
+  one unanimated move back to the requested turn when a nonempty visibility
+  report misses it. This uses a distinct horizontal point at the same vertical
+  centre. An empty report during motion leaves the keyboard request intact.
+  At the final width `resizeChanged` recentres a turn that needed the retry or
+  is still missing, provided the scroll position still names that turn and
+  the user has not moved it. A manual scroll or a change of turn cancels both steps.
 - Growth that leaves the distance to the bottom unchanged happened above what the user
   reads, or under a list held at its bottom: `.offsetWithoutAnimation`. The list's
   `ScrollPosition` (by row id, with `scrollTargetLayout`) has already moved the offset in
@@ -1307,8 +1406,7 @@ The rules are `TailFollower`'s (`Sources/MCUI/Model/Timeline/TailFollower.swift`
 - A fresh list starts at its newest row (`defaultScrollAnchor`); `ConversationList.appeared`
   tells a reading follower so (`onJumpToLatest`), so a session left while reading history
   reopens at the bottom with no stale pill. With the turn cursor on a row (the list shown
-  or hidden again), the fresh list scrolls back to that row and keeps reading. Coming back within the cross-fade revives the
-  leaving view, which keeps its place and its pill.
+  or hidden again), the fresh list scrolls back to that row and keeps reading.
 - `sizeChangeAnchor` anchors the list to its bottom only while it follows.
 - SwiftUI estimates the height of the rows it has not built. With replies of very
   different heights the estimate is thousands of points off, and it changes as rows are
@@ -1317,13 +1415,15 @@ The rules are `TailFollower`'s (`Sources/MCUI/Model/Timeline/TailFollower.swift`
   until the user scrolled: after a send, after End or the pill from history, after the
   inspector or the sessions list moved, and on opening a long conversation.
 - `scrollToBottom` (a row at the tail, a pending message, a send, End, the pill, the
-  cursor cleared, a side panel settled) goes to the newest row (`ConversationList.bottomTarget`:
+  cursor cleared) goes to the newest row (`ConversationList.bottomTarget`:
   the last pending message without an echo, else the last entry, a row or a `!` run) when the list is a viewport
   or more away, and to the edge otherwise (`firstMove`). Then up to `settlePasses` (3) more
   moves follow, `settleDelay` (32 ms) apart (`settlingMove`): to the row while still a
   viewport away, to the edge while short of it or after the content's height changed, and
   none once the list is at its bottom with a settled height. They stop when the turn
-  cursor or the user scrolls the list (`Seen.awayScrolls`); one series runs at a time
+  cursor or the user scrolls the list (`Seen.awayScrolls`). A new tail target,
+  a change of `TimelineStore.watchID` or leaving the list cancels the settling
+  and recovery tasks. One series runs at a time
   (`Seen.settling`). Each move asks for a position of its own (`bottomAnchor` along the
   row's bottom edge, `edgeOffset` past the content for the edge): SwiftUI ignores a
   position equal to the one it holds.
@@ -1331,34 +1431,66 @@ The rules are `TailFollower`'s (`Sources/MCUI/Model/Timeline/TailFollower.swift`
   for a list a whole viewport or more off its bottom (`TailFollowLogic.isFarOff`) and for
   one whose content height leaps by half the viewport or more (`leaps`, `leapShare`): an
   estimate SwiftUI corrected. A streamed line, a hovered row or the last row coming and
-  going at the bottom change less. The list does not scroll for these while a side panel
-  moves (`conversationWidthChange`) or the turn cursor holds a row; when a panel's move
-  settles (`panelSettled`), a following list goes to its newest row. In a session the list
-  never sees a move: `ConversationGlide` (RSZ1, below) gives it `conversationWidthChange`
-  nil and keeps its frame still during the move, so it sees one change of width, when the
-  move has settled; the `.sizeChanges` anchor and `react` keep a following list at its
-  bottom then.
+  going at the bottom change less. `ConversationList` skips these corrections while
+  `conversationResizing` is true or the turn cursor holds a row. The `.sizeChanges`
+  anchor follows the tail during reflow. `Seen.beginResize` cancels outstanding
+  settling and recovery tasks. A new message or pending chip cancels the old
+  target’s work. `Seen.targetChanged` transfers an active resize to the new ID.
+  A user scroll, new watch or detach cancels that ownership. During motion,
+  a nonempty report of other rows allows one move to the missing row.
+  When the last row is visible but a wrapped line falls below the viewport,
+  `Seen.takesLineRetry` allows one edge correction. It ignores the bottom
+  padding and one point of rounding. A gap above the 40 pt follow distance
+  also requires a visible marker and a gap smaller than the viewport.
+  At the final width `resizeChanged` requests a missing target by ID and uses
+  the bottom edge for a visible target. A target already aligned within one
+  point gets a delayed visibility check. Turning off following cancels queued
+  tail moves.
+- Only the last row or pending chip carries a `ConversationList.TailMarker`.
+  This passive AppKit view accepts no clicks. `Seen` keeps a weak reference
+  and the target ID. A callback can still list rows from a previous width,
+  so settling checks the marker’s actual bounds against its visible rectangle.
+  A detached or hidden marker or an infinite clip cannot confirm visibility.
+  If a move leaves the target out of sight and the reported rows empty, the
+  first settling pass goes to the edge. This breaks a stale row estimate.
+  Later passes can seek the missing ID even when the estimated gap is zero.
+  If the last of the three passes still finds the tracked target missing
+  and no visible rows, `ConversationList` changes the inner `LazyVStack`
+  identity (`measurement`) once per request. This discards the stale height
+  estimates and seeks the target again inside the same scroll view. A row
+  anchor lands 8 pt above the edge. When only that padding remains, the last
+  pass goes to the edge.
+- AppKit can move the clip view into history without a SwiftUI scroll-phase
+  change. `Seen.misses` checks the 40 pt follow distance before consulting
+  the marker. A hidden last row is expected while reading. After an explicit
+  request or resize, `Seen.takesRecovery` can still retry outside that range
+  if the current target’s marker is missing from the viewport, SwiftUI reports
+  zero rows and no pending chips are visible. During the 64 ms wait, row
+  and chip visibility callbacks for that target update the inputs to the
+  scheduled check without replacing it or restarting its timer. A new scroll
+  or target cancels the retry. Ordinary geometry corrections do not enable
+  this exception.
 - SwiftUI can also hold a list at the bottom of a corrected estimate, past every row it
   built, while its geometry says the list is at its bottom (BUG3): on opening a
   conversation whose rows differ wildly in height, and after the inspector's column hides.
   No geometry change shows it, so the list watches which rows are in view instead
   (`onScrollTargetVisibilityChange` for row ids, `!` run entry ids and pending-message ids, threshold
-  `shownThreshold`, into `Seen.shownRows` and `Seen.shownPending`). `Seen.misses` finds the
+  `shownThreshold`, into `Seen.shownRows` and `Seen.shownPending`). Before the target
+  has a marker, `Seen.misses` finds the
   newest row (`bottomTarget`) out of view when the list's geometry is within the follow
   line and SwiftUI either reported nothing yet (an open) or reported other rows. An empty
   report alone does not count: SwiftUI sends one in passing while a panel moves and may not
   send the next, and acting on it would add a frame under Reduce Motion. `checkShown` runs
   on appearing, on each visibility report, and after each series of moves settles. A
-  following list, with no turn cursor and no panel moving, that still misses its newest row
+  following list, with no turn cursor or resize in progress, that still misses its newest row
   after `blankDelay` (64 ms), with no scroll and no move since, goes to that row by its id
   (`moveToBottom(first: .row)`), which builds and measures it, and the settling moves then
   take it to the edge. `Seen.recoveries` (3) bounds this, refilled whenever the newest row
   is in view. `ConversationShownTests` checks the drawn viewport on opening, sending, End
-  and inspector toggles, with no known issues left.
-- These moves of the list's own (`correctBottom`) spend `Seen.corrections` (3), refilled
-  by a move something asked for and by a change of the list's width, so the list never
-  chases an estimate that keeps changing. Nothing is measured: `ListMetrics` carries the
-  viewport's height from the scroll geometry.
+  and inspector toggles.
+- `correctBottom` spends one of three `Seen.corrections`. A requested bottom move
+  or a recovery refills the budget. Individual resize frames never refill it.
+  `ListMetrics` carries the viewport's height from the scroll geometry.
 - A reset of the timeline (`AppModel.commitTimeline`, a resync after a reconnect) re-arms
   the follower only when it was following; a reader keeps their place and their unseen count.
 
@@ -1394,7 +1526,7 @@ its target moves, so a second change redirects the first instead of restarting i
 | `cardResolve` | 0.2 s | fade, scale 0.97 | a card leaving once answered |
 | `paletteOpen` | 0.16 s | fade, scale 0.98 from the top | palette, argument sheet (`CommandMotion`) |
 | `completionOpen` | 0.16 s | fade, scale 0.98 from the bottom | `MentionPickerView`, `SlashSuggestionList` |
-| `sessionSwitch` | 0.16 s | cross-fade | `SessionView`, animated by `SessionsBoard` |
+| `sessionSwitch` | 0.16 s | selection fade | session list in `SessionsBoard` |
 | `banner` | 0.25 s | fade, drop 8 pt | `SessionBanners` rows (keyed by `SessionBanner.id`, one per kind), `TerminalHandoffBar`, `OpenInTerminalConfirmBar` |
 | `jumpPill` | 0.2 s | fade, scale 0.9 from the bottom | `JumpToLatestPill` |
 
@@ -1412,63 +1544,38 @@ its target moves, so a second change redirects the first instead of restarting i
   `arrivalWindow` (64) rows is an arrival (`.token(.bubbleArrive)`); rows added above are
   `.rowsLoadedAbove`; anything else is `.rowsReplaced`. `MotionPolicy` gives the last two no
   animation, and an echo taken over in place changes neither end.
-- **Session switches.** `SessionView` cross-fades (`crossFadesAsSession`). The view that
-  leaves is `SessionLeaving`: `Inert`, and `sessionIsLeaving` in its environment, so its `ComposerEditor` never asks for the keyboard.
-  `SessionsBoard` animates only a change of the shown session's id, so showing or hiding the
-  session list does not fade. `SessionSwitchFade` makes a switch during the last one's fade
-  (⌃⇥ held down) instant, so at most one fade is in flight.
-- **Side panels** (FEEL1). Showing or hiding the sessions list and changing the sidebar's
-  slot (Keep sidebar open) move the open session smoothly without measuring its
-  conversation again on each frame. Before, the slot's width animated with the
-  conversation laid out at every width in between, and its scroll place jumped between
-  frames. `PanelMotion` (`Sources/MCUI/Views/PanelMotion.swift`) now drives both panels:
+- **Session switches.** `Sources/MCUI/Views/SessionsBoard.swift` scopes the selection
+  animation to the session list. The session slot replaces its keyed view immediately.
+  This keeps the outgoing conversation from showing behind a new page or placeholder.
+  `SessionSwitchFade` skips the fade on rapid changes. Only the next selection reads
+  the last switch time, so saving it does not redraw the board. The loading bubbles
+  omit hover tracking and copy buttons. `SessionLeaving` still disables the old
+  composer if an enclosing page transition animates.
+- **Side panels and window resizing.** `PanelMotion` in
+  `Sources/MCUI/Views/PanelMotion.swift` drives the sidebar slot, sessions list,
+  inspector column and Alfred's goals column.
   - The view keeps its own copy of the panel (`PanelMotion.isOpen`), set by
     `PanelMotion.move(_:to:animation:)` after the model changes. The panels and the
-    sidebar share one spring, `Motion.sidebarSpring` (0.34 s, no bounce, so the edges move
-    one way only and the sidebar's edge and its slot move in step); under Reduce Motion
-    nothing animates. The panel's width animates: the session's leading edge moves a little
-    on each frame, its trailing edge and its top stay, and the composer never moves up or
-    down.
-  - While the move runs (`isMoving`, until `withAnimation`'s `.removed` completion of the
-    latest move), the environment's `conversationWidthChange` carries the signed change of
-    the session's width (`PanelMotion.widthChange(narrowingBy:)`, known from the move's
-    start through `PanelMotion.target`; the board adds the slot's and the list's with
-    `PanelMotion.combined`).
-  - **The conversation keeps its frame (RSZ1).** `SessionView` wraps the conversation's
-    list (`ConversationBody`) in `ConversationGlide`
-    (`Sources/MCUI/Views/Session/ConversationGlide.swift`). While `conversationWidthChange`
-    is non-nil, `GlideFrame` lays the list out at the width it had when the move began
-    (`GlideHold.frozenWidth(isMoving:)`, read from `onGeometryChange` into a reference, so
-    the frames of the move draw nothing again), as tall as offered, pinned to the session's
-    edge that does not move: the trailing edge for the sidebar's slot and the sessions list,
-    the leading edge for the inspector's column (`trailingMoves`, the inspector's
-    `PanelMotion.isMoving`). While the move runs the wrapper is clipped to the session's
-    bounds (`GlideClip`; at rest it cuts nothing, so the turn cursor's hairline outside the
-    list's leading edge shows): the moving edge covers the text or reveals canvas beside it,
-    and the text stays put on screen. The list's scroll view
-    keeps one frame size through the move, so no row is built, measured or laid out on any
-    frame of it. When the move settles, the list takes the session's width once and its text
-    reflows there; the list's row-named `ScrollPosition` keeps the reading row. A reversal
-    or a second panel during a move changes nothing: the frame is the one the move began
-    with until every move has settled. The list gets `conversationWidthChange` nil, so its
-    own hold (`HoldsWidth`, `Seen.heldWidth(change:)`) stays off in a session; the
-    Supervisor page's thread still uses it (`docs/technical/supervisor.md`). The composer,
-    the notices and the approvals are outside the wrapper and follow the moving edge on
-    every frame. The wrapper is AppKit-free: no picture of the conversation is taken (a
-    `cacheDisplay` capture took 25 to 45 ms on the Studio, more than the reflow it would
-    hide). The supervisor panel (⌘J, the two-finger swipe) is an overlay and never changes
-    the session's width.
-  - **A live resize holds it too (PERF2).** While the user drags the window's edge,
-    `RootView` sets the environment's `windowLiveResize`
-    (`Sources/MCUI/Views/LiveResize.swift`): `LiveResizeReader`, an `NSView` behind the root,
-    follows its own window's `NSWindow.willStartLiveResizeNotification` and
-    `didEndLiveResizeNotification`. `ConversationGlide` holds the list's frame for it as for
-    a panel, pinned to the session's leading edge (`ConversationGlide.pinsTrailing`): the
-    window's edge covers the text's right side or reveals canvas there, and the text reflows
-    once when the drag ends. The header, the notices and the composer follow the window on
-    every frame. Before, every frame of a resize laid the list out again, and the scroll
-    view's anchoring wrote its `ScrollPosition` back, which drew `ConversationList` again
-    (about 30 times a second).
+    sidebar share `Motion.sidebarSpring`. The existing API uses a 0.18 s ease-in-out
+    curve so the slot and the edge finish together without extra settling frames.
+    Under Reduce Motion
+    each panel switches at once. The sessions list and sidebar move the session's
+    leading edge. The inspector column moves its trailing edge.
+  - `Sources/MCUI/Views/Session/SessionView.swift` gives `ConversationBody` the width
+    left by the side panels on each layout pass. The same vertical `ScrollView`
+    and `LazyVStack` in `Sources/MCUI/Views/Session/ConversationList.swift` wrap
+    visible messages to that width. The row ids and the reader's `ScrollPosition`
+    survive a change of direction. The composer, notices and approvals follow
+    the same edges. The supervisor panel (⌘J) overlays the session and leaves
+    the layout alone.
+  - During a window drag, `LiveResizeReader` in `Sources/MCUI/Views/LiveResize.swift`
+    observes `NSWindow.willStartLiveResizeNotification` and
+    `NSWindow.didEndLiveResizeNotification` on its own window. `RootView` combines
+    this flag with the sidebar slot's `isMoving`. `SessionsBoard` and `SessionView`
+    combine the inherited flag with their own panel motion through
+    `conversationResizing(_:)`. Only the latest move's `.removed` completion can
+    clear a panel's flag. The conversation uses the combined flag to limit
+    scroll corrections. A height-only drag keeps the same width for the text.
   - **The composer draws only for what it shows (PERF2).** `Composer` keeps its draft and
     focus as `PassedBinding`s (`Sources/MCUI/Views/Session/Composer.swift`), not
     `@Binding`s. SwiftUI updates a view's `Binding` properties on passes of the graph and
@@ -1478,13 +1585,6 @@ its target moves, so a second change redirects the first instead of restarting i
     are still observed, by the composer alone (`ComposerPassTests`). It is never made from
     a `Binding`: a binding read in `body` outside the view's own properties answers the
     value it held when it was made.
-  - **Measured** (Studio, test window, 80 long rows, `RenderProbe` and the hosting view's
-    `layout()` times). Before RSZ1, each frame of a move resized the list's scroll view and
-    measured it 2 to 4 times (0.5 to 2.5 ms a frame); a narrowing move reflowed the rows on
-    its first frame (12 to 20 ms, inside the spring) and a widening one when it settled
-    (24 to 67 ms, building about 20 rows). With `ConversationGlide`, a frame of a move
-    takes 0.4 to 1.5 ms and measures the list 0 times; the one reflow comes after the last
-    frame of the move (4 to 8 ms narrowing, 6 to 77 ms widening).
   - `SessionsBoard` keeps one tree whether the list shows or not, so the `SessionView`
     (`.id(session.id)`) is never built again and keeps its `ConversationList` state and its
     `TailFollower`. (Before, the hidden list was another branch, and a fresh
@@ -1499,26 +1599,15 @@ its target moves, so a second change redirects the first instead of restarting i
     while the pointer is on the sidebar sets `SidebarLayout.holdsSlot`: the sidebar keeps
     its width in the layout until it collapses, so the content never slides under the open
     sidebar, where its titles were cut mid-letter.
-  - `PanelMotionTests` hosts the board and the root view in a window and samples every
-    drawn frame: the composer's leading edge moves one way over at least two frames in
-    between, its trailing edge and top stay, no row reaches past the scroll view's trailing
-    edge, the conversation's content height and offset hold while it moves, the same scroll view and composer remain, the
-    reading row and the follow state hold, the composer keeps the keyboard, a click where
-    a closing list's row was lands on the session, ending the last session with the list
-    hidden still lets the width go, and under Reduce Motion each panel switches in one
-    frame. `PanelReflowTests` (same folder) counts, for each of the three panels both ways,
-    the rows built (`RenderProbe.Site.timelineRow`) and the list's sizings (`SizingProbe`)
-    on every drawn frame: none while the move runs, the scroll view's frame size and pinned
-    edge unchanged, one new width and content height on the settled frame, and the reading
-    place back within one row gap after a round trip. It also checks that a reply streamed
-    during a move shows at the bottom of a following list once it settles, with the
-    composer keeping the keyboard, and that Reduce Motion switches at once.
-    `aLiveResizeNeverReflowsTheConversationUntilTheDragEnds` drags the root view's window
-    narrower in steps between its live-resize notifications: the composer follows each
-    step, the scroll view keeps its frame on the leading edge with its content and place,
-    and it takes the new width once the drag ends. `GlideHoldTests` covers the hold, the
-    frame, the pinned edge and `LiveResizeView`'s reports (its own window only, once each,
-    an end when it leaves the window).
+  - In `Tests/MCUITests/Feel/`, `PanelMotionTests` and `InspectorMotionTests`
+    sample the composer and check travel, clipping, focus, clicks, follow state
+    and Reduce Motion. `PanelReflowTests` measures both edges of the scroll view
+    against the composer and the visible bounds of the selected message
+    (`BenchmarkMarker`). It checks intermediate widths, wrapping before the
+    movement ends, reversals, a drag in both directions, the same viewport and
+    the reading position. A following drag checks the newest row, the draft
+    selection and the number of automatic moves. `LiveResizeReaderTests`
+    checks the window notifications and detachment during a drag.
 - **Banners** are always laid out (an empty `SessionBanners` has no height), so each row
   arrives and leaves with its own transition, once.
 - The front approval card is keyed by its decision id, so the next card arrives as the
@@ -1544,9 +1633,13 @@ its target moves, so a second change redirects the first instead of restarting i
   rows aside until it is at 90% of the budget (`shrink(toBytes:)`, `shrinkTarget`), so it is
   not shrunk again by every row. The rows of the open window, at least 200, always stay.
 - Rows set aside either way are counted in `setAsideCount` and `hiddenCount`. "Show earlier"
-  first pages through the rows held. Then it calls `onReloadEarlier`: the model sends
-  `watchTimeline(after: nil)`, and the reset that answers opens the window 200 rows wider
-  and leaves the scroll position alone.
+  first pages through the rows held. With `timelinePages`, `hiddenCount` includes one
+  extra indicator while the host has earlier pages. `onReloadEarlier` requests one page
+  before the first held row. `TimelineStore.prepend` rebuilds the tool strips in order,
+  keeping the live suffix, echoes and last cursor. Older agent starts precede existing
+  ones before the 64-call cap applies, preserving the newest calls and their original
+  start times. Older hosts still get
+  `watchTimeline(after: nil)` and answer with a reset.
 - Without a connection (or for a session not watched) `AppModel.reloadTimeline` shows the
   toast "Earlier messages load when the Studio is connected." and the store expects no answer.
 
@@ -1710,17 +1803,16 @@ Show or Hide Inspector) flips the one that applies. It runs before the text-edit
 **Motion.** The column moves like the sessions list (FEEL1): `SessionView` keeps a
 `PanelMotion` for it, the slot's width animates with `PanelMotion.animation` and the inspector
 is clipped at its full width, `Inert` from the first frame of its closing, and out of the tree
-once closed. The conversation gets `conversationWidthChange` narrowed by `columnTravel` (316
-pt), combined with any outer panel's by `AddsWidthChange` (`Views/PanelMotion.swift`), which
-reads the outer change itself so the session view is not drawn again on each step of the
-list's or sidebar's move. `ConversationGlide` keeps the list's frame, pinned to its leading edge, until the move settles (RSZ1, above): the column slides over the text or away from it, and the text reflows once at the end. A change caused by a resize across the threshold, or the first layout, snaps.
+once closed. As the column moves through `columnTravel` (316 pt), the conversation
+and composer resize together. A change caused by a resize across the threshold,
+or the first layout, snaps.
 The conversation sits in `FillLayout` (LOOP1), so the column's moving width never asks it for
 its sizes. The overlay comes and goes with `InspectorMotion` (0.2 s, from the trailing edge,
 opaque `Palette.surface`). Reduce Motion: no animation for either. Inspector section headers,
 links and close buttons are `focusable(false)`, and opening or hiding it never moves the
 keyboard; the composer keeps it. `Tests/MCUITests/Feel/InspectorMotionTests.swift` checks the
 glide in a 1,500 pt window: in-between frames, one way, the leading edge and the composer's top
-still, one content height and scroll place on every moving frame, the same views afterwards,
+still, no horizontal overflow, the same views afterwards,
 an instant switch under Reduce Motion, and the list's glide beside an open column.
 
 ### Lingering sessions

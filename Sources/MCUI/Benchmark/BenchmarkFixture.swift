@@ -179,10 +179,114 @@ final class BenchmarkFixtureHost {
         return .timeline(sessionId: id, items: Array(items[(index + 1)...]), reset: false)
     }
 
+    private var pages: [String: TimelinePage] = [:]
+    private var request = 0
+
+    /// Preparation is outside measured transitions. Keep just the bounded replies,
+    /// never full transcripts on the UI actor. Other sessions reuse the three sizes.
+    func prepareReplay() async {
+        pages = await Task.detached {
+            var result: [String: TimelinePage] = [:]
+            for index in BenchmarkFixture.lengths.indices {
+                let lengths = BenchmarkFixture.replayLengths
+                let replay = BenchmarkFixture.replay(
+                    session: index, count: lengths[index % lengths.count], roundTrip: 0, watch: UUID())
+                if case .timelinePage(let id, _, let page)? = replay.first?.message { result[id] = page }
+            }
+            return result
+        }.value
+    }
+
     func receive(_ message: ClientMessage) {
         received += 1
+        if case .watchTimelinePage(let id, let watch, let cursor, let earlier) = message,
+           let page = pages[id], case .tail(let revision, _, _) = page {
+            // A warm watch of an unchanged fixture has no changes. Deliberately keep
+            // in-flight cold answers on switch so the generation guard is exercised.
+            let response: TimelinePage
+            if earlier {
+                guard let cursor, cursor.revision == revision,
+                      let older = BenchmarkFixture.earlierPage(sessionID: id, before: cursor.first) else { return }
+                response = older
+            } else {
+                guard cursor?.revision != revision else { return }
+                response = page
+            }
+            let delay = [0, 50, 150][request % 3]
+            request += 1
+            let deliver = deliver
+            Task { @MainActor in
+                if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
+                deliver(.timelinePage(sessionId: id, watch: watch, page: response))
+            }
+            return
+        }
         guard let answer = Self.answer(to: message) else { return }
         let deliver = deliver
         Task { @MainActor in deliver(answer) }
+    }
+}
+
+extension BenchmarkFixture {
+    /// Synthetic link time in milliseconds. Adjacent batches can arrive in a burst.
+    struct Delivery {
+        let at: Int
+        let message: ServerMessage
+    }
+
+    static let replayLengths = [600, 2_000, 5_000]
+
+    /// Both directions count bytes using the wire format, including its newline.
+    static func encodedSize(of item: TimelineItem) -> Int {
+        (try? LineCodec.encode(item).count) ?? 0
+    }
+
+    /// Generate just the preceding page, using the same stable IDs and byte budget.
+    static func earlierPage(sessionID: String, before: String) -> TimelinePage? {
+        guard let session = lengths.indices.first(where: { sessionId($0) == sessionID }),
+              let end = Int(before.dropFirst("s\(session)-i".count)), before == "s\(session)-i\(end)",
+              (0..<replayLengths[session % replayLengths.count]).contains(end) else { return nil }
+        var batch: [TimelineItem] = []
+        var bytes = 0
+        for index in (0..<end).reversed() {
+            let item = item(index: index, session: session)
+            let size = encodedSize(of: item)
+            if !batch.isEmpty && (batch.count == 256 || bytes + size > 32 * 1_024) { break }
+            batch.append(item)
+            bytes += size
+        }
+        return .earlier(before: before, items: Array(batch.reversed()), hasEarlier: batch.count < end)
+    }
+
+    /// Use exactly the same uneven transcript and delivery clock for both protocols.
+    /// The last reply is taller than a window. No fixture reads a real session.
+    static func replay(session: Int, count: Int, roundTrip: Int, watch: UUID?) -> [Delivery] {
+        let id = sessionId(session)
+        var items = (0..<(count - 1)).map { item(index: $0, session: session) }
+        items.append(TimelineItem(id: "s\(session)-i\(count - 1)", at: epoch,
+                                  kind: .assistantText(text: String(repeating: reply(count), count: 10))))
+        let gaps = [100, 0, 150, 50]
+        var elapsed = roundTrip
+        var result: [Delivery] = []
+        var batch: [TimelineItem] = []
+        var bytes = 0
+        for item in watch == nil ? items : Array(items.reversed()) {
+            let size = encodedSize(of: item)
+            if !batch.isEmpty && (batch.count == 256 || bytes + size > 32 * 1_024) {
+                if watch != nil { break }
+                result.append(Delivery(at: elapsed, message: .timeline(sessionId: id, items: batch, reset: result.isEmpty)))
+                elapsed += gaps[(result.count - 1) % gaps.count]
+                bytes = 0
+                batch = []
+            }
+            batch.append(item)
+            bytes += size
+        }
+        if let watch {
+            let page = TimelinePage.tail(revision: uuid(session, salt: count), items: Array(batch.reversed()), hasEarlier: batch.count < count)
+            return [Delivery(at: elapsed, message: .timelinePage(sessionId: id, watch: watch, page: page))]
+        }
+        result.append(Delivery(at: elapsed, message: .timeline(sessionId: id, items: batch, reset: result.isEmpty)))
+        return result
     }
 }

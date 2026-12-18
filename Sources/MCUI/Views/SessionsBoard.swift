@@ -13,7 +13,7 @@ import SwiftUI
 /// Hiding or showing the list keeps that one view (FEEL1): it sits in the same place of the
 /// same tree either way. The list's column changes width with `PanelMotion`, so the session's
 /// leading edge moves a little on each frame while its trailing edge, its top and its
-/// composer stay put; its conversation keeps its text width until the move settles. The
+/// composer stay level. The conversation rewraps at each new width. The
 /// list rides out with the session's edge, fading and clipped to its column, inert from the
 /// first frame, and leaves the tree once hidden. The header stays.
 struct SessionsBoard: View {
@@ -25,13 +25,16 @@ struct SessionsBoard: View {
     /// The list's column, with its gap, while it shows.
     static let listColumnWidth: CGFloat = Metrics.sessionListWidth + listGap
 
-    /// When the last switch faded: a switch during that fade happens at once.
-    @State private var fade = SessionSwitchFade()
+    /// Only the *next* selection needs this timestamp. Publishing a change
+    /// after a switch rebuilt the board a second time for the same selection.
+    private final class SelectionTiming {
+        var fade = SessionSwitchFade()
+    }
+
+    @State private var timing = SelectionTiming()
     /// The list as drawn: open or closed, and moving.
     @State private var panel: PanelMotion
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// A panel further out (the sidebar's slot) is moving.
-    @Environment(\.conversationWidthChange) private var outerChange
     @Environment(\.renderProbe) private var probe
 
     init(model: AppModel, host: HostAddress?) {
@@ -43,14 +46,12 @@ struct SessionsBoard: View {
     var body: some View {
         let _ = probe?.note(.sessionsBoard)
         board
-            // Only another session cross-fades; the list shown or hidden moves its column.
-            .animation(fade.animation(at: model.clock(), reduceMotion: reduceMotion), value: model.shownSession?.id)
             .onChange(of: model.shownSession?.id, switched)
             .onChange(of: Self.showsList(model), listChanged)
     }
 
     func switched() {
-        fade = fade.switched(at: model.clock())
+        timing.fade = timing.fade.switched(at: model.clock())
         // Nothing stays over the next session's conversation.
         model.closeInspectorOverlay()
     }
@@ -86,9 +87,6 @@ struct SessionsBoard: View {
         .padding(.horizontal, Metrics.contentInset)
         .padding(.vertical, Metrics.lg)
         .clipped()
-        .environment(
-            \.conversationWidthChange,
-            PanelMotion.combined(outerChange, panel.widthChange(narrowingBy: Self.listColumnWidth)))
     }
 
     /// The list at its full width always (it never wraps or squeezes), at the trailing edge
@@ -98,6 +96,9 @@ struct SessionsBoard: View {
         let open = panel.isOpen
         if Self.isListBuilt(panel) {
             list
+                // Fade the selection only. An outgoing conversation must never
+                // appear through the next one or its loading placeholder.
+                .animation(timing.fade.animation(at: model.clock(), reduceMotion: reduceMotion), value: model.shownSession?.id)
                 .frame(width: Metrics.sessionListWidth)
                 .padding(.trailing, Self.listGap)
                 .frame(width: open ? Self.listColumnWidth : 0, alignment: .trailing)
@@ -121,10 +122,14 @@ struct SessionsBoard: View {
 
     @ViewBuilder private var sessionSlot: some View {
         if let session = model.shownSession {
-            // Takes the room beside the list without being measured for it (`FillLayout`).
-            SessionView(model: model, session: session, host: host)
-                .id(session.id)
-                .fillsProposal()
+            // SessionView's initializer reads the header fit and inspector placement.
+            // Keep those changes and the sidebar's motion local to this slot.
+            ObservationScope {
+                SessionView(model: model, session: session, host: host)
+                    .id(session.id)
+            }
+            .fillsProposal()
+            .conversationResizing(panel.isMoving)
         } else {
             EmptyStates.pickSession
         }

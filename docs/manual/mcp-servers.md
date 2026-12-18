@@ -4,6 +4,8 @@ MCP servers give an agent more tools: a program it starts, or a service it reach
 address. Octopod lists, adds, edits and removes them, and signs you in to them, without a
 terminal.
 
+To share Octopod tools with another application on the Studio, see [MCP clients for Manager](manager-mcp.md).
+
 Octopod changes a server only by running Claude Code's or Codex's own command for it
 (`claude mcp …`, `codex mcp …`), and only after you saw that command and pressed **Run**.
 
@@ -180,6 +182,8 @@ says "Remove it for good in claude.ai › Settings › Connectors"; **Open claud
 page in your browser. Nothing opens until you click it.
 
 ## Keys
+
+The list scrolls to keep the selected server in view as you move.
 
 In the sheet's list: j/k or ↓/↑ move, n adds, e edits, ⌫ removes, s signs in, u turns the
 server off in Octopod or back on (Claude), r reads the list again, a shows the other agent's

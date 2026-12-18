@@ -2,6 +2,14 @@ import Foundation
 import MCAccess
 import MCProtocol
 
+/// A separate local approval key. Read only on a manager request and created
+/// exclusively by the signed Studio client after an explicit action.
+extension PresenceKeyStore {
+    static func manager(root: URL) -> PresenceKeyStore {
+        PresenceKeyStore(paths: AppKeyPaths(appDirectory: root.appendingPathComponent("manager-approvals")))
+    }
+}
+
 /// Signs presence statements with this Mac's approval key (W4-SEC2). Tests answer for it.
 @MainActor
 public protocol PresenceSigning: AnyObject {

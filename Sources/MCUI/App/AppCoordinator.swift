@@ -61,6 +61,7 @@ public final class AppCoordinator {
     private let model: AppModel
     private let makeConnection: @MainActor (AppRole) -> HostConnection
     private let host: HostRuntime?
+    let studio: StudioLink?
     private let notifications: NotificationRouter
     private let triggers: AsyncStream<ReconnectTrigger>?
     private let cache: OfflineCacheKeeper?
@@ -71,12 +72,14 @@ public final class AppCoordinator {
     private(set) var unsent = 0
     private var started = false
     private var stopped = false
+    private var hostStartup: Task<HostRuntimeError?, Never>?
 
     public init(
         role: AppRole,
         model: AppModel,
         makeConnection: @escaping @MainActor (AppRole) -> HostConnection,
         host: HostRuntime?,
+        studio: StudioLink? = nil,
         notifications: NotificationRouter,
         triggers: AsyncStream<ReconnectTrigger>? = nil,
         cache: OfflineCacheKeeper? = nil
@@ -84,7 +87,8 @@ public final class AppCoordinator {
         self.role = role
         self.model = model
         self.makeConnection = makeConnection
-        self.host = host
+        self.studio = studio
+        self.host = studio == nil ? host : nil
         self.notifications = notifications
         self.triggers = triggers
         self.cache = cache
@@ -94,22 +98,18 @@ public final class AppCoordinator {
     /// Runs until `stop()`. A host that cannot start is shown as a failed connection and
     /// nothing connects. Calling it again, or after `stop()`, does nothing.
     public func start() async {
-        guard !started else { return }
+        guard !started, !stopped else { return }
         started = true
-        if let host {
-            do {
-                try await host.start()
-            } catch {
-                model.apply(.failed(error.message))
-                return
-            }
+        if let host, let error = await startOnce(host) {
+            model.apply(.failed(error.message))
+            return
         }
-        // stop() may have run while the host was starting.
+        // stop() may have run while the host was starting or the laptop cache was loading.
+        await cache?.restore(into: model)
         guard !stopped else {
             host?.stop()
             return
         }
-        await cache?.restore(into: model)
         let connection = makeConnection(role)
         self.connection = connection
         model.onSend = { [weak self] in self?.enqueue($0) }
@@ -148,17 +148,47 @@ public final class AppCoordinator {
 
     /// Applies the host's edited config in place; false without a running host here.
     public func reloadHostConfig() async -> Bool {
-        await host?.reloadConfig() ?? false
+        if let studio { return await studio.call(.reload) == .ok }
+        return await host?.reloadConfig() ?? false
+    }
+
+    /// Settings are available as soon as the shell appears. An immediate save must
+    /// wait for the same host lock and config load as the connection.
+    private func startOnce(_ host: HostRuntime) async -> HostRuntimeError? {
+        if let hostStartup { return await hostStartup.value }
+        let task = Task<HostRuntimeError?, Never> { @MainActor in
+            do throws(HostRuntimeError) { try await host.start(); return nil }
+            catch { return error }
+        }
+        hostStartup = task
+        return await task.value
+    }
+
+    func saveSettings(_ draft: HostSettingsDraft) async -> HostConfig? {
+        guard !stopped else { return nil }
+        if let studio {
+            guard case .saved(let saved) = await studio.call(.save(draft)) else { return nil }
+            return saved
+        }
+        guard let host, await startOnce(host) == nil, !stopped else { return nil }
+        return await host.applySettings(draft)
     }
 
     /// The devices that have connected to the host here through `mc-relay`.
     public func hostClients() async -> [ClientDevice] {
-        await host?.clients() ?? []
+        if case .clients(let devices) = await studio?.call(.clients) { return devices }
+        return await host?.clients() ?? []
     }
 
     /// The phone test push; `.unavailable` without a running host here.
     public func testPhoneApprovals() async -> PhoneApprovals.TestOutcome {
-        await host?.testPhone() ?? .unavailable
+        if case .phone(let result) = await studio?.call(.phone) { return result }
+        return await host?.testPhone() ?? .unavailable
+    }
+
+    func telegram(_ request: TelegramRequest) async -> TelegramResponse? {
+        if case .telegram(let result) = await studio?.call(.telegram(request)) { return result }
+        return await host?.telegram(request)
     }
 
     /// Ends the connection and the host; `start()` then returns.
@@ -168,6 +198,8 @@ public final class AppCoordinator {
         unsent = 0
         outboxSink.finish()
         await connection?.stop()
+        // An early save can be the only caller that started this host.
+        _ = await hostStartup?.value
         host?.stop()
     }
 
@@ -191,7 +223,7 @@ public final class AppCoordinator {
                 probe.messages.noteApplied(
                     MessageTally.kind(of: message), items: MessageTally.items(in: message), at: .now)
             }
-            cache?.record(message, at: Date())
+            cache?.record(message, at: Date(), model: model)
             await notifications.handle(message)
         }
     }

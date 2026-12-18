@@ -48,6 +48,13 @@ extension HostEngine {
             // Nothing of the session's row changes: a streamed delta never reads the store.
             guard drive.driven.contains(sessionId) else { return }
             noteOutput(event, of: sessionId)
+            if case .item(let item) = event, generation == registry.generation(of: sessionId) {
+                if drive.gate.suppressesSideEffects(sessionId) {
+                    rememberReplayedTest(item, worker: sessionId)
+                } else {
+                    await observeManagerTest(item, worker: sessionId)
+                }
+            }
             return await feedTimeline(event, of: sessionId)
         case .exited(let exit):
             // Asked before the row is read: the answer may take a suspension, and nothing

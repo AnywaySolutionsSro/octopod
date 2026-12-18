@@ -73,6 +73,9 @@ struct SuggestionsFeed: View {
                         .font(Typography.secondary)
                         .foregroundStyle(Palette.textTertiary)
                 } else {
+                    if store === model.suggestions, model.managerState?.mode == .active {
+                        ManagerUpdatesMenu(model: model)
+                    }
                     list
                 }
                 if store.more > 0 {
@@ -80,12 +83,12 @@ struct SuggestionsFeed: View {
                         .font(Typography.small)
                         .foregroundStyle(Palette.textTertiary)
                 }
-            }
+            }.onAppear { if store === model.suggestions { model.followManager() } }
         }
     }
 
     private var list: some View {
-        VStack(alignment: .leading, spacing: Metrics.xxs) {
+        LazyVStack(alignment: .leading, spacing: Metrics.xxs) {
             ForEach(store.rows) { row in
                 SuggestionRow(
                     model: model, store: store, row: row,

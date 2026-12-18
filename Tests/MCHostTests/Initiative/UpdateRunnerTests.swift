@@ -47,6 +47,33 @@ final class LogCollector: Sendable {
 /// Acting on a suggested update (spec §17.4, ruling R38): re-checked at the click, one fixed
 /// command from the host's own table, one at a time, a bounded clean log.
 @Suite(.timeLimit(.minutes(1))) struct UpdateRunnerTests {
+    @Test func managerConfirmationCoversTheCasksAndNothingElse() async throws {
+        let json = Data(#"{"formulae":[],"casks":[{"name":"signal","installed_versions":["1"],"current_version":"2,3"}]}"#.utf8)
+        let runner = UpdateScriptRunner(check: .output(status: 0, stdout: json))
+        let cask = Self.item(kind: .brewCask, subject: "signal", facts: "1->2,3", action: .copyCommand(BrewCheck.upgradeCask("signal")))
+        let mixed = [cask, Self.item(kind: .brewFormula), Self.item(kind: .macOSUpdate)]
+        let preview = try #require(ManagerUpdates(.casks, from: mixed))
+        #expect(preview.items == [cask])
+        #expect(preview.summary.contains("brew upgrade --cask signal"))
+        #expect(UpdateSelection.request("Please update only the Homebrew casks.") == .casks)
+        #expect(UpdateSelection.request("Don't update casks") == nil)
+        #expect(UpdateSelection.request("update casks and macOS") == nil)
+        #expect(UpdateSelection.request("/updates formulae") == .formulae)
+        let updates = Self.updates(runner)
+        let blocked = await updates.run(cask, recheck: BrewCheck(), managerPreflight: { "paused" }) { _ in }
+        #expect(blocked == .refused("paused"))
+        let done = await updates.run(cask, recheck: BrewCheck(), managerPreflight: { nil }) { _ in }
+        #expect(done == .succeeded)
+        #expect(runner.calls.map(\.args) == [BrewCheck.arguments, BrewCheck.arguments, ["upgrade", "--cask", "signal"]])
+        let forged = Self.item(kind: .brewCask, subject: "signal", facts: cask.facts, action: .copyCommand(["sudo", "example"]))
+        #expect(ManagerUpdates(.casks, from: [forged])?.id != preview.id)
+        let refusal = await updates.run(forged, recheck: BrewCheck(), managerPreflight: { nil }) { _ in }
+        #expect(refusal == .refused(UpdateRunner.Refusal.commandChanged))
+        #expect(await CaskSafety.blocker("signal", runner: runner, running: { _ in true }) != nil)
+        #expect(await CaskSafety.blocker("visual-studio-code", runner: runner, running: { _ in false }) == nil)
+        #expect(await CaskSafety.blocker("docker-desktop", runner: runner, running: { _ in false }) != nil)
+        #expect(await CaskSafety.blocker("unknown", runner: runner, running: { _ in false }) != nil)
+    }
     static let brew = "/opt/homebrew/bin/brew"
 
     static func updates(_ runner: any ProcessRunning) -> UpdateRunner {

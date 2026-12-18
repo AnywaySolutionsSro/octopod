@@ -1,0 +1,7 @@
+{"comment":"The unattended five-minute usage probe never starts a thread."}
+{"expect":{"method":"initialize","id":1}}
+{"send":{"id":1,"result":{"userAgent":"octopod/0.172.0"}}}
+{"expect":{"method":"initialized"}}
+{"expect":{"method":"account/rateLimits/read","id":2}}
+{"send":{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":300}}}}}
+{"exit":0}

@@ -39,6 +39,7 @@ extension HostRuntime {
         bootTime: @escaping @Sendable () -> Date? = { HostRuntime.fakeBootTime },
         agentRuntime: AgentRuntime = .unavailable,
         orphanProbe: OrphanReaper.Probe = .none,
+        telegramKeys: (any KeychainBackend)? = nil,
         runsInitiative: Bool = false,
         log: (@Sendable (String) -> Void)? = nil
     ) -> HostRuntime {
@@ -47,7 +48,8 @@ extension HostRuntime {
             home: home ?? paths.root.deletingLastPathComponent().appendingPathComponent("fake-home").path,
             runner: runner, updateRunner: updateRunner, git: git, hookProcesses: NoHookProcesses(), portRunner: runner, http: http, replies: replies, secrets: secrets,
             loginItem: loginItem, loginPath: loginPath, keys: keys, powerAssertions: powerAssertions, bootTime: bootTime,
-            agentRuntime: agentRuntime, orphanProbe: orphanProbe, runsInitiative: runsInitiative, log: log)
+            agentRuntime: agentRuntime, orphanProbe: orphanProbe, telegramKeys: telegramKeys,
+            runsInitiative: runsInitiative, log: log)
     }
 }
 

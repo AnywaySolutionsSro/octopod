@@ -131,6 +131,16 @@ struct HealthMonitorTests {
         return taken
     }
 
+    @Test func releaseManagerReusesOnlyAFreshWatchedReading() async throws {
+        let counter = Counter()
+        let monitor = HealthMonitor(interval: .seconds(60)) { counter.next() }
+        var watcher = await monitor.watch().makeAsyncIterator()
+        let reading = await watcher.next()
+        let date = try #require(reading?.sampledAt)
+        #expect(await monitor.managerReading(at: date.addingTimeInterval(30)).sampledAt == date)
+        #expect(await monitor.managerReading(at: date.addingTimeInterval(31)).sampledAt != date)
+    }
+
     @Test func samplesWhileWatchedAndStopsAfterTheLastWatcher() async throws {
         let counter = Counter()
         let monitor = HealthMonitor(interval: .milliseconds(5)) { counter.next() }

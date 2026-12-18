@@ -150,18 +150,30 @@ import Testing
         usage.outputTokens = 1_000_000
         usage.cacheReadTokens = 1_000_000
         usage.cacheCreationTokens = 1_000_000
-        #expect(abs(ModelPrice.of("claude-haiku-5-5").cost(usage) - (1 + 5 + 0.1 + 1.25)) < 1e-9)
-        #expect(abs(ModelPrice.of("claude-sonnet-5-5").cost(usage) - (3 + 15 + 0.3 + 3.75)) < 1e-9)
+        #expect(abs(ModelPrice.of("claude-haiku-5-5").cost(usage) - (0.50 + 2.50 + 0.05 + 0.625)) < 1e-9)
+        #expect(abs(ModelPrice.of("claude-sonnet-5-5").cost(usage) - (2 + 10 + 0.1 + 2.50)) < 1e-9)
         #expect(ModelPrice.of("unknown") == ModelPrice.fallback)
         let sum = usage + usage
         #expect(sum.inputTokens == 2_000_000 && sum.cacheCreationTokens == 2_000_000)
         #expect(sum.outputTokens == 2_000_000 && sum.cacheReadTokens == 2_000_000)
     }
 
+    @Test func cacheTokensCountTowardTheHaikuTier() {
+        var usage = SupervisorUsage()
+        usage.inputTokens = 50_000
+        usage.cacheReadTokens = 40_000
+        usage.cacheCreationTokens = 10_000
+        usage.outputTokens = 1_000
+        let price = ModelPrice.of("claude-haiku-5-5")
+        #expect(abs(price.cost(usage) - 0.00715) < 1e-10)
+        usage.cacheCreationTokens += 1
+        #expect(abs(price.cost(usage) - 0.035750625) < 1e-10)
+    }
+
     @Test func worstCaseCoversTheWholeBodyAndMaxTokens() {
         let price = ModelPrice.of("claude-sonnet-5-5")
         let worst = price.worstCase(requestBytes: 3_000_000, maxTokens: 1_000_000)
-        #expect(abs(worst - (1_000_001 * 3.75 / 1_000_000 + 15)) < 1e-9)
+        #expect(abs(worst - (1_000_001 * 2.50 / 1_000_000 + 10)) < 1e-9)
     }
 }
 

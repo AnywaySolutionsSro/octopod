@@ -130,6 +130,192 @@ struct ConversationListActionTests {
         view.phaseChanged(.idle, .interacting)
     }
 
+    /// A width change can briefly place the estimated bottom at the cursor's row.
+    @Test func aTransientBottomDoesNotRearmFollowingAtTheTurnCursor() {
+        let reports = Reports()
+        var view = list(following: false, reports: reports)
+        view.cursorId = "u-1"
+        let reading = ListMetrics(contentHeight: 9_000, distanceFromBottom: 3_000, containerHeight: 400)
+        let estimate = ListMetrics(contentHeight: 6_000, distanceFromBottom: 0, containerHeight: 400)
+        view.geometryChanged(reading, estimate)
+        view.geometryChanged(estimate, reading)
+        #expect(reports.scrolls.isEmpty)
+
+        view.cursorId = nil
+        view.geometryChanged(reading, estimate)
+        #expect(reports.scrolls == [ScrollReport(distance: 0, byUser: false)])
+    }
+
+    @Test func aUserScrollStillReportsCrossingsWithTheTurnCursor() {
+        let reports = Reports()
+        var view = list(following: false, reports: reports)
+        view.cursorId = "u-1"
+        view.apply(ListReaction(report: 40, scroll: .none), byUser: true)
+        view.apply(ListReaction(report: 41, scroll: .none), byUser: true)
+        #expect(reports.scrolls == [ScrollReport(distance: 40, byUser: true), ScrollReport(distance: 41, byUser: true)])
+    }
+
+    @Test func aBlankListRetriesOnlyTheOriginalCursorRequestOnce() {
+        let seen = ConversationList.Seen()
+        seen.retryableCursor = "u-1"
+        var position = ScrollPosition(idType: String.self, edge: .bottom)
+        position.scrollTo(id: "u-1", anchor: .center)
+        #expect(!seen.takesCursorRetry("u-1", from: position))
+        seen.shownRows = ["u-1"]
+        #expect(!seen.takesCursorRetry("u-1", from: position))
+        seen.shownRows = []
+        #expect(!seen.takesCursorRetry("a-1", from: position))
+        #expect(!seen.takesCursorRetry("u-1", from: ScrollPosition(id: "a-1")))
+        #expect(seen.takesCursorRetry("u-1", from: position))
+        #expect(!seen.takesCursorRetry("u-1", from: position))
+
+        seen.retryableCursor = "u-1"
+        position.isPositionedByUser = true
+        #expect(!seen.takesCursorRetry("u-1", from: position))
+        seen.cancelMoves()
+        #expect(seen.retryableCursor == nil)
+    }
+
+    @Test func aMissedTurnRecentresAfterLayoutAndCanStillRecoverFromABlankViewport() async throws {
+        let seen = ConversationList.Seen()
+        var position = ScrollPosition(id: "u-1", anchor: .center)
+        // SwiftUI compares the number of requests as well as their anchor.
+        var expected = position
+        let binding = Binding(get: { position }, set: { position = $0 })
+        seen.distanceFromBottom = 3_600
+        seen.shownRows = ["u-2"]
+        seen.requestCursor("u-1")
+        let check = try #require(seen.checkCursorAfterLayout("u-1", position: binding))
+        #expect(position == expected)
+        await check.value
+        expected.scrollTo(id: "u-1", anchor: .trailing)
+        #expect(position == expected)
+        #expect(seen.checkCursorAfterLayout("u-1", position: binding) == nil)
+
+        seen.shownRows = []
+        seen.retryBlankCursor("u-1", position: binding)
+        expected.scrollTo(id: "u-1", anchor: .leading)
+        #expect(position == expected)
+        #expect(seen.retryableCursor == nil)
+        seen.retryBlankCursor("u-1", position: binding)
+        #expect(position == expected)
+    }
+
+    @Test func aScrollBeforeLayoutCancelsTheQueuedTurnCorrection() async throws {
+        let seen = ConversationList.Seen()
+        var position = ScrollPosition(id: "u-1", anchor: .center)
+        let binding = Binding(get: { position }, set: { position = $0 })
+        seen.distanceFromBottom = 3_600
+        seen.shownRows = ["u-2"]
+        seen.requestCursor("u-1")
+        let check = try #require(seen.checkCursorAfterLayout("u-1", position: binding))
+        seen.cancelMoves()
+        await check.value
+        #expect(position == ScrollPosition(id: "u-1", anchor: .center))
+    }
+
+    @Test func resizingRestoresBottomPaddingOnlyWhileTheListStillOwnsTheScroll() throws {
+        let view = list(following: true, reports: Reports())
+        let seen = view.seen
+        defer { seen.cancelMoves() }
+        #expect(!seen.targetOutOfView)
+        let id = try #require(view.rows.last?.id)
+        seen.targetChanged(to: .row(id))
+        seen.shownRows = []
+        #expect(seen.tailMoveAfterResize == .row)
+        seen.shownRows = [id]
+        seen.distanceFromBottom = 1
+        #expect(seen.tailMoveAfterResize == nil)
+        seen.beginResize(following: .row(id))
+        view.finishResize(byUser: false)
+        let recovery = try #require(seen.recoveryTask)
+        seen.recoveries = 0
+        view.pendingShown([])
+        #expect(seen.recoveries == ConversationList.Seen.recoveryBudget)
+        #expect(!recovery.isCancelled && seen.bottomMoves == 0)
+        seen.distanceFromBottom = 24
+        #expect(seen.tailMoveAfterResize == .edge)
+
+        seen.beginResize(following: .row(id))
+        view.finishResize(byUser: true)
+        #expect(seen.bottomMoves == 0 && !seen.settling)
+        #expect(!seen.finishesTailResize(on: .row(id)))
+        seen.beginResize(following: .row(id))
+        view.finishResize(byUser: false)
+        #expect(seen.bottomMoves == 1 && seen.settling)
+    }
+
+    @Test func resizingNeverReclaimsATurnAfterTheReaderScrollsAway() {
+        let seen = ConversationList.Seen()
+        let position = ScrollPosition(id: "u-1", anchor: .center)
+        seen.shownRows = ["u-1"]
+        seen.requestCursor("u-1")
+        #expect(!seen.takesResizeRetry("u-1", from: position))
+        seen.shownRows = []
+        #expect(!seen.takesResizeRetry("u-1", from: position))
+        seen.shownRows = ["u-2"]
+        var manual = position
+        manual.isPositionedByUser = true
+        #expect(!seen.takesResizeRetry("u-1", from: manual))
+        #expect(!seen.takesResizeRetry("u-1", from: ScrollPosition(id: "u-2")))
+        #expect(seen.takesResizeRetry("u-1", from: position))
+        #expect(!seen.takesResizeRetry("u-1", from: position))
+        #expect(!seen.finishesResize(on: "u-1", from: manual))
+
+        #expect(seen.takesResizeRetry("u-1", from: position))
+        // The user scroll phase cancels the request before SwiftUI updates
+        // its position. Even the old programmatic position must lose ownership.
+        seen.cancelMoves()
+        #expect(!seen.takesResizeRetry("u-1", from: position))
+        #expect(!seen.finishesResize(on: "u-1", from: position))
+
+        seen.requestCursor("u-1")
+        #expect(seen.takesResizeRetry("u-1", from: position))
+        #expect(seen.finishesResize(on: "u-1", from: position))
+        #expect(!seen.finishesResize(on: "u-1", from: position))
+    }
+
+    @Test func aMissedTurnChecksOnlyOnceAndOnlyWhileStillRequested() {
+        let seen = ConversationList.Seen()
+        let position = ScrollPosition(id: "u-1", anchor: .center)
+        seen.shownRows = ["u-2"]
+        seen.requestCursor("u-1")
+        #expect(!seen.takesCursorCheck("u-1"))
+        seen.distanceFromBottom = 3_600
+        seen.requestCursor("u-2")
+        #expect(!seen.checkingCursor)
+        seen.requestCursor("u-1")
+        let away = seen.awayScrolls
+        seen.shownRows = []
+        #expect(!seen.takesCursorCheck("u-1"))
+        seen.shownRows = ["u-2"]
+        #expect(!seen.takesCursorCheck("u-2"))
+        #expect(seen.takesCursorCheck("u-1"))
+        #expect(!seen.takesCursorCheck("u-1"))
+        #expect(seen.stillMissesCursor("u-1", away: away, from: position))
+        #expect(!seen.stillMissesCursor("u-1", away: away, from: ScrollPosition(id: "u-2")))
+        var userPosition = position
+        userPosition.isPositionedByUser = true
+        #expect(!seen.stillMissesCursor("u-1", away: away, from: userPosition))
+        seen.shownRows = ["u-1"]
+        #expect(!seen.stillMissesCursor("u-1", away: away, from: position))
+        seen.shownRows = []
+        #expect(seen.stillMissesCursor("u-1", away: away, from: position))
+        #expect(seen.takesCursorRetry("u-1", from: position))
+        #expect(!seen.stillMissesCursor("u-1", away: away, from: position))
+
+        seen.cancelMoves()
+        seen.requestCursor("u-1")
+        seen.shownRows = ["u-2"]
+        #expect(!seen.stillMissesCursor("u-1", away: away, from: position))
+        seen.shownRows = ["u-1"]
+        #expect(!seen.takesCursorCheck("u-1"))
+        seen.shownRows = ["u-2"]
+        #expect(!seen.takesCursorCheck("u-1"))
+        seen.cancelCursor()
+        #expect(!seen.stillMissesCursor("u-1", away: seen.awayScrolls, from: position))
+    }
+
     /// Rows that grew below the viewport while following take the list down to them; the
     /// move is reported once, as crossing the follow line, and never as the user's.
     @Test func growthBelowWhileFollowingScrollsToTheBottom() {
@@ -208,13 +394,11 @@ struct ConversationListActionTests {
         #expect(seen.movedAtHeight == 9_000)
         #expect(ConversationList.edgeOffset(1) != ConversationList.edgeOffset(2))
 
-        // Driven from a list outside a window: the budget runs out; a settled panel follows.
+        // Driven from a list outside a window: the budget runs out.
         let view = list(following: true, reports: Reports())
         for _ in 0...ConversationList.Seen.correctionBudget {
             view.correctBottom()
         }
-        view.panelSettled(true, false)
-        view.panelSettled(false, true)
     }
 
     /// BUG3: at its bottom, the list misses its newest row (or the message pending under

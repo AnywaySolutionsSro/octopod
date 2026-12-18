@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import MCAccess
 import MCClient
 import MCHost
 import MCProtocol
@@ -15,6 +16,7 @@ public struct AppEnvironment {
     public var executable: URL?
     public var launcher: any ProcessLauncher
     public var notificationCenter: (any UserNotificationCentering)?
+    public var studioAgent: (any LoginItemService)?
     public var loginService: (any LoginItemService)?
     public var isAppActive: @MainActor () -> Bool
     public var activateApp: @MainActor () -> Void
@@ -56,8 +58,8 @@ public struct AppEnvironment {
     public var authenticator: any DeviceAuthenticating
     /// Where sleep, wake and screen-lock notifications are observed.
     public var workspaceEvents: NotificationCenter
-    /// Reports keys and clicks in the app, for the lock's idle countdown.
-    public var observeActivity: @MainActor (@escaping @MainActor () -> Void) -> Void
+    /// Reports activity for the lock's idle countdown and returns its cleanup action.
+    public var observeActivity: @MainActor (@escaping @MainActor () -> Void) -> ActivityMonitor.Cancel?
     /// Installs the Undo toast's ⌘Z monitor for the model (`UndoKeyMonitor`); its token
     /// goes to `removeUndoKey` when the app quits. The default installs nothing.
     public var installUndoKey: @MainActor (AppModel) -> Any?
@@ -82,6 +84,7 @@ public struct AppEnvironment {
         launcher: any ProcessLauncher,
         notificationCenter: (any UserNotificationCentering)?,
         loginService: (any LoginItemService)?,
+        studioAgent: (any LoginItemService)? = nil,
         isAppActive: @escaping @MainActor () -> Bool,
         activateApp: @escaping @MainActor () -> Void,
         makeRuntime: @escaping @MainActor (HostPaths, URL?, LoginItem?) -> HostRuntime,
@@ -103,7 +106,7 @@ public struct AppEnvironment {
         offlineCache: OfflineCache? = nil,
         authenticator: any DeviceAuthenticating = LocalDeviceAuthenticator(),
         workspaceEvents: NotificationCenter = NotificationCenter(),
-        observeActivity: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void = { _ in },
+        observeActivity: @escaping @MainActor (@escaping @MainActor () -> Void) -> ActivityMonitor.Cancel? = { _ in nil },
         installUndoKey: @escaping @MainActor (AppModel) -> Any? = { _ in nil },
         removeUndoKey: @escaping @MainActor (Any) -> Void = { _ in },
         access: AccessEnvironment? = nil,
@@ -135,6 +138,7 @@ public struct AppEnvironment {
         self.executable = executable
         self.launcher = launcher
         self.notificationCenter = notificationCenter
+        self.studioAgent = studioAgent
         self.loginService = loginService
         self.isAppActive = isAppActive
         self.activateApp = activateApp
@@ -255,6 +259,7 @@ public final class AppShell {
     @ObservationIgnored public private(set) var terminalWindows: StudioTerminalWindows?
     /// The Undo toast's ⌘Z (`UndoKeyMonitor`), removed when the app quits.
     @ObservationIgnored private(set) var undoKeyMonitor: Any?
+    @ObservationIgnored private var stopObservingActivity: ActivityMonitor.Cancel?
     /// Set by a scene view that can open the main window.
     @ObservationIgnored public var windowOpener: (@MainActor () -> Void)?
     /// The self-updater, or nil when updates are off.
@@ -352,7 +357,7 @@ public final class AppShell {
                 MainActor.assumeIsolated { lock.lock() }
             }
         }
-        environment.observeActivity { lock.noteActivity() }
+        stopObservingActivity = environment.observeActivity { lock.noteActivity() }
         activationObservers = Self.observeActivation(of: lock, on: environment.appEvents)
         startBenchmark()
         if benchmarkUsesFixture {
@@ -426,7 +431,9 @@ public final class AppShell {
     /// The update prompt's line about pending decisions: only where the host runs, since
     /// only there does the update restart the engine that holds them.
     var updateNotice: String? {
-        Self.updateNotice(phase: phase, pending: model.waitingCount)
+        let gate = StudioUpdateGate(agent: environment.studioAgent)
+        guard gate.mayCheck() else { return gate.refusal }
+        return Self.updateNotice(phase: phase, pending: model.waitingCount)
     }
 
     static func updateNotice(phase: Phase, pending: Int) -> String? {
@@ -456,6 +463,10 @@ public final class AppShell {
     /// leaving the role would also leave the lock.
     public func changeRole() {
         guard case .running = phase, !lock.isLocked else { return }
+        guard resilience?.service?.registered != true else {
+            model.showToast(.error, "Stop the Studio service in Settings › General before changing roles.")
+            return
+        }
         environment.store.reset()
         // The cache belongs to the old role's Studio.
         environment.offlineCache?.clear()
@@ -471,6 +482,7 @@ public final class AppShell {
         model.approvalGate = nil
         model.appLock = nil
         model.presenceSigner = nil
+        model.managerSigner = nil
         lock.deactivate()
         lockWatch?.cancel()
         lockWatch = nil
@@ -502,6 +514,8 @@ public final class AppShell {
     /// Quitting: the host's sockets are removed before the app exits (synchronously, as
     /// nothing asynchronous runs after `willTerminate`), then the rest is shut down.
     func prepareForTermination() {
+        stopObservingActivity?()
+        stopObservingActivity = nil
         if let token = undoKeyMonitor {
             environment.removeUndoKey(token)
         }
@@ -534,7 +548,12 @@ public final class AppShell {
               let endpoint = ConnectionFactory.endpoint(
                 role: role, client: client, localSocket: options.paths.controlSocket.path)
         else { return }
-        let host = role.runsHost ? makeRuntime(options.paths) : nil
+        let service = role.runsHost ? environment.studioAgent.map { agent in
+            let link = agent.status == .enabled ? StudioLink(
+                paths: options.paths, executable: environment.executable?.resolvingSymlinksInPath().path ?? "") : nil
+            return StudioService(agent: agent, login: environment.loginService, link: link, updater: updater)
+        } : nil
+        let host = role.runsHost && service?.link == nil ? makeRuntime(options.paths) : nil
         if role == .client {
             loginItem?.disable()
         }
@@ -569,6 +588,7 @@ public final class AppShell {
                     to: endpoint, launcher: launcher, sshOptions: shared, identity: { try identity?.identity() })
             },
             host: host,
+            studio: service?.link,
             notifications: router,
             triggers: remote?.triggers,
             cache: remote?.cache
@@ -576,8 +596,17 @@ public final class AppShell {
         self.coordinator = coordinator
         notifications = router
         hostSettings = role.runsHost ? makeHostSettings(options.paths.config, coordinator: coordinator) : nil
+        if role.runsHost {
+            let keys = host?.managerKeys ?? PresenceKeyStore.manager(root: options.paths.root)
+            model.managerSigner = { statement, reason in
+                await Task.detached {
+                    guard (try? keys.generate()) != nil else { return nil as PresenceProof? }
+                    return keys.sign(statement, reason: reason, at: Date())
+                }.value
+            }
+        }
         supervisorKey = role.runsHost ? makeSupervisorKey(coordinator: coordinator) : nil
-        resilience = host.map { makeResilience(options.paths, runtime: $0) }
+        resilience = role.runsHost ? makeResilience(options.paths, runtime: host, service: service) : nil
         access = environment.access.map { access in
             AccessSetup(
                 environment: access, preferences: environment.store.accessPreferences, loadDevices: coordinator.hostClients,
@@ -605,14 +634,17 @@ public final class AppShell {
     }
 
     private func makeHostSettings(_ config: URL, coordinator: AppCoordinator) -> HostSettings {
-        HostSettings(
+        let settings = HostSettings(
             url: config, home: environment.home,
             reload: coordinator.reloadHostConfig, testPhone: coordinator.testPhoneApprovals)
+        settings.studio = coordinator.studio
+        settings.saveAtHost = coordinator.saveSettings
+        return settings
     }
 
-    private func makeResilience(_ paths: HostPaths, runtime: HostRuntime) -> StudioResilience {
+    private func makeResilience(_ paths: HostPaths, runtime: HostRuntime?, service: StudioService?) -> StudioResilience {
         StudioResilience(
-            url: paths.resilienceConfig, runtime: runtime, agent: environment.relaunchAgent,
+            url: paths.resilienceConfig, runtime: runtime, agent: service?.link == nil ? environment.relaunchAgent : nil, service: service,
             executable: environment.executable, loginItem: loginItem, loginService: environment.loginService)
     }
 

@@ -13,6 +13,8 @@ extension HostEngine {
         let model: String?
         let effort: String?
         let isolation: SessionIsolation
+        /// Internal durable job claim. No ordinary session request can supply it.
+        var assignment: UUID?
         /// The supervisor proposal it starts, if any.
         var origin: StartOrigin?
         /// The name the user gave it, unchecked (`SessionTitle`).
@@ -60,13 +62,20 @@ extension HostEngine {
         }
         if let refusal = Self.parallelRefusal(request.parallelLimit) { return [refusal] }
         // Only a scanned project, matched exactly: never an arbitrary path.
-        guard let project = scanProjects().first(where: { $0.path == request.projectPath }) else {
+        guard let project = managerProject(request) else {
             return [.error(HostErrorText.unknownProject)]
         }
         guard request.isolation != .worktree || project.isGitRepository else { return [.error(Self.worktreeNeedsGit)] }
         if let refusal = briefStartMismatch(request) { return [.error(refusal)] }
         if let refusal = await proposalRefusal(request.origin, projectPath: project.path, grant: request.grant) {
             return [.error(refusal)]
+        }
+        let idea: UUID?
+        do {
+            idea = try startingIdea(request)
+        } catch {
+            await releaseProposalStart(request.origin)
+            return [.error(SupervisorService.alreadyStarted)]
         }
         let id = newSessionId()
         let session = SessionInfo(
@@ -84,7 +93,13 @@ extension HostEngine {
         // Set once an agent may have started: a proposal's claimed start is kept from then on.
         var agentStarting = false
         do {
-            try await begin(session, request, prompt: prompt, choice: choice, projectName: project.name, agentStarting: &agentStarting)
+            if request.assignment != nil || request.grant != nil {
+                try recordManagerSession(session, request: request)
+            } else {
+                try? recordManagerSession(session, request: request)
+            }
+            guard managerMayLaunch(request, session: session) else { throw ManagerIssue.stale }
+            try await begin(session, request, prompt: prompt, choice: choice, projectName: project.name, idea: idea, agentStarting: &agentStarting)
             return [.sessionStarted(sessionId: id, projectPath: project.path)]
         } catch {
             if agentStarting {
@@ -105,7 +120,7 @@ extension HostEngine {
     /// can say anything.
     private func begin(
         _ session: SessionInfo, _ request: NewSession, prompt: String?, choice: LaunchChoice, projectName: String,
-        agentStarting: inout Bool
+        idea: UUID?, agentStarting: inout Bool
     ) async throws {
         try store.setTitle(session.title, sessionId: session.id)
         try store.setParallelLimit(request.parallelLimit, sessionId: session.id)
@@ -116,15 +131,20 @@ extension HostEngine {
             sessionId: session.id, agent: session.agent, conversationId: nil, model: choice.model, effort: choice.effort,
             workingDirectory: cwd.path))
         // A grant revoked while its start was on its way: the agent is never launched.
-        guard await grantStartMayLaunch(request) else { throw GrantStartEnded() }
+        guard await grantStartMayLaunch(request), await initiativeCurrent(request.assignment),
+              managerMayLaunch(request, session: session) else { throw GrantStartEnded() }
         // A grant's prompt is the Supervisor's, marked before any agent starts; unmarked, it is not sent.
         let promptId = UUID()
-        if request.grant != nil, prompt != nil, !(await markGrantAuthored(promptId, sessionId: session.id)) { throw GrantStartEnded() }
+        if request.grant != nil || request.assignment != nil, prompt != nil,
+           !(await markGrantAuthored(promptId, sessionId: session.id)) { throw GrantStartEnded() }
+        guard managerMayLaunch(request, session: session) else { throw ManagerIssue.stale }
         agentStarting = true
         let driver = try await ensureRunning(session)
         // Again once the agent runs, before it is told anything: a grant revoked meanwhile gets
         // no prompt sent; the start is abandoned and its agent stopped.
-        guard await grantStartMayLaunch(request) else { throw GrantStartEnded() }
+        guard await grantStartMayLaunch(request), await initiativeCurrent(request.assignment),
+              await managerMayDeliver(request, session: session) else { throw GrantStartEnded() }
+        if let idea { try managerJournal.reserveIdea(idea, for: request.assignment, session: session, at: clock()) }
         if let prompt {
             _ = try await driver.send(AgentInput(clientId: promptId, text: prompt, mentions: [], queueForNextTurn: false))
             // The agent took a message: its conversation exists from here on.

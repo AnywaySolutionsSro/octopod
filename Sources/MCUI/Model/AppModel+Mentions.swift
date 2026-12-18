@@ -55,7 +55,21 @@ extension AppModel {
     /// for the query it shows, so it never says "Searching files…" with nothing asked.
     public func apply(hostFeatures features: Set<HostFeature>) {
         if hostFeatures != features {
+            let shared = offersSharedAlfred
+            // The link can reconnect before the next snapshot advertises a
+            // different watch protocol, including an older Studio after rollback.
+            let watchChanged = hostFeatures.contains(.timelinePages) != features.contains(.timelinePages)
             hostFeatures = features
+            if shared != offersSharedAlfred {
+                if let page = projectPage, !page.draft.isEmpty || page.discussingIdea != nil {
+                    page.showsProjectThread = true
+                }
+                supervisorDockChanged()
+            }
+            if watchChanged, let id = watchedSessionId, let store = timelines[id] {
+                flushTimeline()
+                requestWatch(store, after: store.lastId)
+            }
         }
         parallel.isOffered = features.contains(.parallelLimit)
         // A board a view opened before the host said it serves one.

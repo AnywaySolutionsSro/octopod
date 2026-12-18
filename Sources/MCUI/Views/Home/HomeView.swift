@@ -74,6 +74,7 @@ struct HomeMain: View {
                 }
                 .padding(.bottom, Metrics.xl)
             }
+            .revealSelectedSuggestion(model.suggestions)
             .scrollIndicators(.never)
         }
         .padding(.top, Metrics.contentInset)

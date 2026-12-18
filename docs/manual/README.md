@@ -32,6 +32,7 @@ This manual describes what you see and do. The [README](../../README.md) covers 
 9. [Questions and plans](questions-and-plans.md)
 10. [Agents and sign-in](agents-and-sign-in.md): signing Claude and Codex in, updates, defaults
     - [MCP servers](mcp-servers.md): listing, adding, editing, removing and signing in to them
+    - [MCP clients for Manager](manager-mcp.md) — grant a Studio client access to a project or a single worker
 11. [The project page and the supervisor](project-page-and-supervisor.md): summary, ideas, chat, proposal cards, budget, the Supervisor page, memory, asking from anywhere
     - [Suggestions](suggestions.md): the quiet list of updates, problems and ideas, its keys, and what an update does
 12. [Git, worktrees and change review](git-and-review.md)
@@ -48,3 +49,9 @@ This manual describes what you see and do. The [README](../../README.md) covers 
 17. [Keyboard shortcuts](keyboard-shortcuts.md)
 18. [Troubleshooting](troubleshooting.md)
 19. [Glossary](glossary.md)
+
+[Telegram pairing and recovery](telegram.md)
+
+[Supervisor Manager](supervisor-manager.md) · [Reviewing Alfred's actions](manager-control-reviews.md) · [Studio inventory](studio-inventory.md) · [Project health](project-health.md) · [Health alerts and briefings](alfred-alerts.md) · [Routine updates](routine-updates.md) · [Compose checks](alfred-service-checks.md)
+
+[Studio startup and reconnects](studio-startup-recovery.md) · [Reviewing a proposal in Telegram](telegram-offers.md)

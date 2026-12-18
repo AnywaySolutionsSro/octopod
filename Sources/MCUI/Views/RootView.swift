@@ -6,7 +6,7 @@ import SwiftUI
 /// The sidebar floats over a slot of its reserved width, so expanding it on hover overlays
 /// the content instead of re-laying it out; only pinning it widens the slot. The slot moves
 /// with `PanelMotion`: the content's leading edge moves a little on each frame, and an open
-/// conversation keeps its text width until the move settles (FEEL1).
+/// conversation rewraps as its width changes.
 public struct RootView: View {
     @Bindable var model: AppModel
     let terminalHost: HostAddress?
@@ -33,9 +33,6 @@ public struct RootView: View {
         self.settings = settings
         _slot = State(initialValue: PanelMotion(isOpen: sidebar.reservesFullWidth))
     }
-
-    /// How much the content narrows when the slot widens.
-    static let slotTravel = Metrics.sidebarWidth - Metrics.sidebarRailWidth
 
     /// The slot's width as drawn.
     static func slotWidth(isFull: Bool) -> CGFloat {
@@ -80,10 +77,12 @@ public struct RootView: View {
                     // Over the content, never in its layout: a drop moves nothing (spec §7a row 3).
                     .overlay(alignment: .top) { ReconnectChipView(chip: model.reconnectChip) }
             }
-            .environment(\.conversationWidthChange, slot.widthChange(narrowingBy: Self.slotTravel))
-            .environment(\.windowLiveResize, isLiveResizing)
+            .conversationResizing(slot.isMoving || isLiveResizing)
         }
-        .background { LiveResizeReader(onChange: liveResizeChanged) }
+        // The observer only needs a window. Keep its AppKit frame fixed during a drag.
+        .background(alignment: .topLeading) {
+            LiveResizeReader(onChange: liveResizeChanged).frame(width: 1, height: 1)
+        }
         .overlay(alignment: .leading) {
             Sidebar(model: model, hostLabel: hostLabel, layout: sidebar, settings: settings)
                 .padding(Metrics.windowInset)
@@ -99,6 +98,8 @@ public struct RootView: View {
             }
         }
         .overlay(alignment: .bottom) { ToastView(model: model) }
+        .sheet(item: $model.managerPreview, content: updateConfirmation)
+        .sheet(item: $model.managerRequest, content: managerConfirmation)
         .overlay { composer }
         .modifier(GitSheets(model: model.git))
         .modifier(McpSheets(model: model))
@@ -125,6 +126,33 @@ public struct RootView: View {
         .onAppear(perform: model.coalesceTimelineFrames)
         // The window's minimum, answered without measuring the window (FEEL3).
         .windowMinimum(width: Self.minimumSize.width, height: Self.minimumSize.height, probe: probe)
+    }
+
+    func updateConfirmation(_ preview: ManagerPreview) -> ManagerUpdateConfirmation {
+        ManagerUpdateConfirmation(model: model, preview: preview)
+    }
+
+    func managerConfirmation(_ preview: ManagerRequest) -> some View {
+        let current = model.canConfirmManagerChange(preview.command, revision: preview.revision)
+        return VStack(alignment: .leading, spacing: Metrics.md) {
+            Text("Review Alfred’s action").font(.title2.bold())
+            ScrollView { Text(verbatim: preview.summary).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+            if !current {
+                Text("The Studio state changed. Cancel and review the action again.").foregroundStyle(.secondary)
+            }
+            HStack {
+                Button("Cancel") {
+                    if model.managerRequest?.id == preview.id { model.managerRequest = nil }
+                }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Confirm") {
+                    guard model.managerRequest?.id == preview.id else { return }
+                    model.managerRequest = nil
+                    model.managerChange(preview.command, revision: preview.revision)
+                }.disabled(!current)
+            }
+            .disabled(model.managerRequest?.id != preview.id)
+        }.padding(24).frame(width: 520, height: 360)
     }
 
     @ViewBuilder private var content: some View {
