@@ -109,10 +109,68 @@ public final class TimelineStore {
         return slots.count + echoes.count
     }
 
+    /// The displayed list cancels queued moves when a reconnect replaces
+    /// the watch, even if the cached rows themselves stay exactly the same.
+    var watchID: UUID?
+    @ObservationIgnored var revision: UUID?
+    private(set) var hasEarlierPage = false
+
+    var pageCursor: TimelineCursor? {
+        guard let revision, let lastId, let slot = slots.first else { return nil }
+        let first = switch slot {
+        case .message(let row): row.id
+        case .tools(let id, _): id
+        case .notice(let row): row.id
+        }
+        return TimelineCursor(revision: revision, first: first, last: lastId)
+    }
+
+    func cancelEarlier() {
+        reloadWindow = nil
+    }
+
+    func startPage(revision: UUID, hasEarlier: Bool) {
+        self.revision = revision
+        hasEarlierPage = hasEarlier
+    }
+
+    /// Rebuild the strip boundary from host order without storing another copy of the
+    /// transcript. The existing suffix takes precedence over any overlapping older item.
+    @discardableResult
+    func prepend(_ items: [TimelineItem], hasEarlier: Bool) -> [TimelineItem] {
+        let suffix = flatten()
+        let newest = lastId
+        let incoming = items.filter { locations[$0.id] == nil }
+        let restored = Set(incoming.map(\.id))
+        trimmed.subtract(restored)
+        trimmedOrder.removeAll { restored.contains($0) }
+        // Ingestion records starts in arrival order. Here the incoming calls predate
+        // every held call, including calls whose status changed after the first page.
+        let newerStarts = agentStarts.filter { locations[$0.id] != nil }
+        agentStarts = []
+        rebuild([])
+        for item in incoming {
+            if case .plan = item.kind { continue }
+            _ = ingest(item)
+        }
+        agentStarts = Array((agentStarts + newerStarts).suffix(Limits.agentCalls))
+        suffix.forEach(place)
+        lastId = newest
+        windowSize = reloadWindow ?? windowSize
+        reloadWindow = nil
+        setAsideCount = 0
+        hasEarlierPage = hasEarlier
+        trimIfNeeded()
+        lastBatchCount = 0
+        version += 1
+        publish()
+        return incoming
+    }
+
     /// Rows above the window, revealed by `showEarlier()`: those held, and those set aside
     /// while the session was idle.
     public var hiddenCount: Int {
-        rowCount - visibleRows.count + setAsideCount
+        rowCount - visibleRows.count + setAsideCount + (hasEarlierPage ? 1 : 0)
     }
 
     /// Rows `keepLastWindow` and `shrink(toBytes:)` set aside: the host still has them.
@@ -217,6 +275,8 @@ public final class TimelineStore {
 
     /// Replaces everything held (the first answer to a watch, or a rewritten transcript).
     public func replaceAll(_ items: [TimelineItem]) {
+        revision = nil
+        hasEarlierPage = false
         slots = []
         locations = [:]
         anchors = [:]
@@ -255,9 +315,9 @@ public final class TimelineStore {
     public func showEarlier() {
         guard hiddenCount > 0 else { return }
         guard rowCount > visibleRows.count else {
-            if onReloadEarlier?() == true {
-                reloadWindow = windowSize + Limits.window
-            }
+            guard reloadWindow == nil else { return }
+            reloadWindow = windowSize + Limits.window
+            if onReloadEarlier?() != true { reloadWindow = nil }
             return
         }
         windowSize += Limits.window

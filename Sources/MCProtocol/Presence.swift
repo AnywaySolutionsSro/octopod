@@ -125,6 +125,7 @@ public enum PresenceStatement: Equatable, Sendable {
     /// Giving the standing grant whose draft hashes to `draftHash` (`giveGrant(_:)`): a proof
     /// for one scope, project, goal or duration never gives another.
     case giveGrant(draftHash: String)
+    case managerChange(digest: String, revision: UUID)
     /// Carrying out proposal record `proposalId` whose stored action hashes to `actionHash`
     /// (`actOnProposal(proposalId:action:)`): saving a plan, saving a note or retiring one. A
     /// proof for one record, or one content, never carries out another.
@@ -248,6 +249,7 @@ public enum PresenceStatement: Equatable, Sendable {
         case .startBriefs(let proposalId, let rows, let listHash):
             ["briefs-start", proposalId.uuidString.lowercased(), String(rows.count), rows.map(String.init).joined(separator: ","), listHash]
         case .giveGrant(let draftHash): ["grant-give", draftHash]
+        case .managerChange(let digest, let revision): ["manager-change", revision.uuidString, digest]
         case .actOnProposal(let proposalId, let actionHash): ["proposal-act", proposalId.uuidString.lowercased(), actionHash]
         case .mcpChange(let token, let commandHash): ["mcp-change", token.uuidString.lowercased(), commandHash]
         case .trustFolder(let agent, let path): ["folder-trust", agent.rawValue, Self.hash(path)]
@@ -338,6 +340,10 @@ public enum PresenceStatement: Equatable, Sendable {
     /// The statement for giving `draft`: the SHA-256 of its JSON with sorted keys.
     public static func giveGrant(_ draft: GrantDraft) -> PresenceStatement {
         .giveGrant(draftHash: hash(sortedJSON(draft, or: unreadableForm)))
+    }
+
+    public static func manager(_ command: ManagerCommand, revision: UUID) -> PresenceStatement {
+        .managerChange(digest: hash(sortedJSON(command, or: unreadableForm)), revision: revision)
     }
 
     /// The statement for carrying out record `proposalId` whose action is `action`: the SHA-256

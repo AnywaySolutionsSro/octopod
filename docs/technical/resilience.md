@@ -13,6 +13,18 @@ The Studio runs unattended. This page covers what happens when the host, the app
 - A second instance gets `HostLockError.alreadyRunning` and stops there. `HostRuntimeError.alreadyRunning` shows "Octopod is already hosting on this Mac."
 - The kernel drops the lock if the process dies.
 
+## Optional Studio service
+
+Release packaging installs `Resources/app.missioncontrol.MissionControl.studio.plist` under `Contents/Library/LaunchAgents` before signing. Ad hoc builds omit it. The user registers the agent in Settings through `StudioService` (`Sources/MCUI/App/StudioService.swift`) and `SMAppService.agent`. The legacy crash relaunch switch must be off first. Registration precedes removal of the UI login item. Registration errors leave the current host running. Approval in System Settings may be required.
+
+`Sources/Octopod/OctopodApp.swift` handles `--studio-service` before opening any scenes. The separate process uses the signed app executable, the stored Studio role, standard paths, Keychain and broker setup. It requires enabled registration. The fixture and `--host-only` paths stay separate. The agent retries a held lock every two seconds until the original UI quits. Its launchd job throttles crash restarts to 30 seconds. On termination it stops the local settings listener, drains sessions and stops the runtime. Unregistering removes the job. Reopen to return to embedded hosting.
+
+For an enabled job, `AppShell` supplies `AppCoordinator` with a `StudioLink` and no embedded runtime. Quit flushes requests and ends this connection. The standard connection loop reconnects over `control.sock` and never starts a second writer on timeout. A role change requires stopping the job first.
+
+`Sources/MCUI/App/StudioLink.swift` handles settings reads and saves, reload, phone tests, devices, resilience changes, readiness and Telegram setup on `studio.sock`. One bounded JSON line per direction. Both ends check user, executable path and signing hash via the kernel audit token (`Sources/MCSocket/UnixSocketClient.swift`). The server checks the build before dispatch. The relay has no access to this endpoint. `ControlServer` also requires the same code hash and executable identity for the local Studio app role. Both embedded and service settings saves use `HostEngine.applyStudioSettings` in `Sources/MCUI/App/HostRuntime.swift` to serialize read, edit and write with project and MCP changes. Calls fail closed without retries. The existing account trust boundary still applies. Before replacing the bundle, stop the service to avoid mismatched builds.
+
+`KeepAwake` in `Sources/MCHost/Resilience/KeepAwake.swift` shares a single idle sleep assertion between the ordinary activity policy and explicit `AwayMode`. A deadline task releases the override, including between jobs. `expireAway` checks the current deadline and cancellation on the actor before clearing it. A superseded timer cannot clear a later selection. Stopping the host clears the in-memory override. The UI can request it through `StudioLink` or the embedded runtime. Service readiness compares the installed relay and broker with the bundled copies and reports whether the host can read the optional Supervisor key.
+
 ## Start order
 
 `HostRuntime.start` (`Sources/MCUI/App/HostRuntime.swift`) runs these steps:
@@ -65,12 +77,13 @@ Without brokers every stored session is cold, as before.
 
 - The app waits for it before it quits: `AppShell.prepareToQuit` calls `AppCoordinator.stopHostSessions` (`HostRuntime.stopSessions`) while `applicationShouldTerminate` holds the quit (`.terminateLater`).
 - `HostRuntime.start()` waits for a shutdown that is still running before it starts a host again.
-- Every live agent is let go of, all at the same time (`release`): an agent under a broker is detached (`DurableSession.detach`) and runs on; any other is stopped. `HostEngine.detachSessions()` does the same.
+- The engine ends shell runs and hosted terminals. `Sources/MCHost/Engine/HostEngine+Terminals.swift` sends termination to every open terminal. Disconnecting a laptop leaves the Studio host running. `endTerminals(ofClient:)` closes only the terminals owned by that connection.
+- `release(_:)` in `Sources/MCHost/Engine/HostEngine+Durability.swift` detaches each `DurableSession` and stops each direct driver. `HostEngine.detachSessions()` uses the same shutdown path.
 - It returns when all have stopped or the limit (10 s) has passed, whichever is first.
 - From its first line on nothing is started. A launch that is under way stops its own agent.
 - `HostRuntime.sessionsStopped()` waits for it. `HeadlessHost.run` calls it before the process exits.
 
-A session that was mid-turn is not changed at the quit. The next start marks it interrupted.
+Shutdown leaves the mid-turn session record in place. At startup `Sources/MCHost/Engine/HostEngine+Reattach.swift` restores live brokers and their pending decisions. Cold recovery marks a mid-turn session interrupted and expires its outstanding decisions.
 
 ## Orphaned agents
 
@@ -107,9 +120,9 @@ Two cases keep running, as they would after a terminal closed:
 
 ## Interrupted sessions
 
-At start no stored session has an agent: a quit stops them, and a crash leaves at most orphans, which were just reaped. `HostEngine.recoverSessions` (`Sources/MCHost/Resilience/HostEngine+Recovery.swift`) therefore does two things.
+`HostEngine.reattachSessions(after:)` (`Sources/MCHost/Engine/HostEngine+Reattach.swift`) passes `plan.claimed` to `recoverSessions(after:keeping:)` (`Sources/MCHost/Resilience/HostEngine+Recovery.swift`). Broker recovery handles claimed sessions and their decisions separately. The following rules apply to the remaining sessions.
 
-- Every pending decision expires with the reason `session interrupted by a restart`, whatever session it was for. Approvals are asked again after a resume.
+- Each pending decision for one of these sessions expires with the reason `session interrupted by a restart`. Approvals are asked again after a resume.
 - A session that was `working` or `waitingOnMe` becomes `interrupted`. Its conversation is read from disk first (`seedColdHistory`), then gets a notice that says whether Octopod or the Studio restarted (`HostEngine.restartNotice`).
 - Every other session keeps its status. It has no agent until it is next used, and its conversation is read from disk when a client first watches it.
 

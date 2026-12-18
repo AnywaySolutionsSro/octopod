@@ -75,6 +75,32 @@ check_bundle() {
     done < <(find "$app" -type l -print0)
 }
 
+# CI and local notarization start with an ad hoc bundle. Use the same tagged
+# resource directory as the entitlements, never a new service for an older tag.
+install_studio_agent() {
+    local app="$1" resources="Resources" source directory
+    [[ "$identity" != "-" ]] || return 0
+    if [[ -n "$entitlements_file" ]]; then resources="$(dirname "$entitlements_file")"; fi
+    source="$resources/$BUNDLE_ID.studio.plist"
+    if [[ ! -e "$source" && "$resources" != "Resources" ]]; then return 0; fi
+    [[ -f "$source" && ! -L "$source" ]] || fail "missing Studio agent plist"
+    [[ "$(plutil -extract Label raw -o - "$source")" == "$BUNDLE_ID.studio" &&
+       "$(plutil -extract BundleProgram raw -o - "$source")" == "Contents/MacOS/$MAIN_EXECUTABLE" &&
+       "$(plutil -extract ProgramArguments.1 raw -o - "$source")" == "--studio-service" ]] \
+        || fail "invalid Studio agent plist"
+    directory="$app/Contents/Library/LaunchAgents"
+    [[ ! -L "$app/Contents" && ! -L "$app/Contents/Library" && ! -L "$directory" ]] \
+        || fail "Studio agent directory cannot be a symlink"
+    mkdir -p "$directory"
+    local target="$directory/$BUNDLE_ID.studio.plist"
+    [[ ! -L "$target" ]] || fail "Studio agent cannot be a symlink"
+    if [[ -e "$target" ]]; then
+        cmp -s "$source" "$target" || fail "unexpected Studio agent contents"
+    else
+        cp "$source" "$target"
+    fi
+}
+
 codesign_item() {
     local path="$1"
     shift
@@ -151,6 +177,7 @@ main() {
     local app="${1%/}"
     check_inputs
     check_bundle "$app"
+    install_studio_agent "$app"
     sign_frameworks "$app"
     sign_executables "$app"
     verify "$app"

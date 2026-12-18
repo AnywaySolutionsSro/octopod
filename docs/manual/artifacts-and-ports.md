@@ -31,6 +31,8 @@ To pin a file that isn't listed, type its path relative to the project in **Pin 
 
 The same files also appear as chips in the conversation, with **Preview**, **Open**, **Download** or **Show in Finder**. Claude and Codex sessions both get chips, whether the agent writes a path, a file name in code (`index.html`), or a link to the file, with or without a line number.
 
+Long replies can appear before the file list arrives. When a reply mentions an unlisted file, Octopod requests a fresh list at most once every ten seconds per session. A chip can appear as soon as the Studio lists the file.
+
 Files a Codex session writes outside its project (for example in `/tmp`) are not listed. Ask Codex to save what you want to keep inside the project folder. A Claude session's own scratchpad folder is the one exception.
 
 ### Downloads

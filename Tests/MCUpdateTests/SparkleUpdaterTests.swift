@@ -239,6 +239,7 @@ struct SparkleUpdaterTests {
         let test = try TestBundle()
         let alerts = FakePrompts(answer: .alertSecondButtonReturn)
         let updater = SparkleUpdater(bundle: test.bundle, notice: { "2 decisions are pending" }, prompts: alerts)
+        #expect(!updater.updateInProgress)
         var installs = 0
         let postponed = updater.delegate.updater(
             updater.updater, shouldPostponeRelaunchForUpdate: SUAppcastItem.empty(), untilInvokingBlock: { installs += 1 }
@@ -246,11 +247,13 @@ struct SparkleUpdaterTests {
         #expect(postponed)
         #expect(alerts.notices.count == 1)
         #expect(updater.hasPostponedUpdate)
+        #expect(updater.updateInProgress)
         #expect(installs == 0)
 
         updater.installPostponedUpdate()
         #expect(installs == 1)
         #expect(!updater.hasPostponedUpdate)
+        #expect(!updater.updateInProgress)
         updater.installPostponedUpdate()
         #expect(installs == 1)
     }

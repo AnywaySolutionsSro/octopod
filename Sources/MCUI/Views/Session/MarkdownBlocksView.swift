@@ -13,14 +13,50 @@ import SwiftUI
 public struct MarkdownBlocksView: View {
     let rendering: MarkdownRendering
     let pasteboard: PasteboardWriter
+    // Choose once on insertion. Switching stacks as a reply streams would
+    // discard selection and the scroll positions of existing code blocks.
+    @State private var groups: Groups?
+
+    private struct Groups {
+        let size: Int
+        let first: Int
+        let tail: Int
+        let limit: Int
+
+        init(_ rendering: MarkdownRendering) {
+            // Keep a small reply intact. If it grows much longer, new blocks
+            // go into a lazy continuation instead of filling the window.
+            limit = max(rendering.count, 4)
+            if rendering.count < 16 {
+                size = 2
+                first = 0
+                tail = 0
+                return
+            }
+            // A pair of code panes already owns two scroll views. For mixed
+            // replies, measure the closing section directly and give earlier
+            // groups enough text to estimate the height of unbuilt sections.
+            if case .code = rendering.block(at: 0), case .code = rendering.block(at: 1) {
+                size = 2
+                tail = rendering.count - 2
+            } else {
+                size = 3
+                tail = rendering.count - 4
+            }
+            first = size + tail % size
+        }
+    }
 
     public init(blocks: [MarkdownBlock], pasteboard: PasteboardWriter = .general) {
         self.init(rendering: MarkdownRendering(blocks: blocks), pasteboard: pasteboard)
     }
 
-    init(rendering: MarkdownRendering, pasteboard: PasteboardWriter = .general) {
+    init(rendering: MarkdownRendering, pasteboard: PasteboardWriter = .general, conversation: Bool = false) {
         self.rendering = rendering
         self.pasteboard = pasteboard
+        // Fit any remainder into the first group. Both ends then give the
+        // stack a full sample when estimating the unbuilt middle.
+        _groups = State(initialValue: conversation ? Groups(rendering) : nil)
     }
 
     /// Renders `markdown` through `cache` (the shared one by default), as finished text.
@@ -33,16 +69,44 @@ public struct MarkdownBlocksView: View {
     public init(
         markdown: String, row: String, cache: MarkdownCache = MarkdownRenderer.cache, pasteboard: PasteboardWriter = .general
     ) {
-        self.init(rendering: cache.rendering(for: markdown, row: row), pasteboard: pasteboard)
+        self.init(rendering: cache.rendering(for: markdown, row: row), pasteboard: pasteboard, conversation: true)
     }
 
     var blocks: [MarkdownBlock] { rendering.blocks }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.md) {
-            ForEach(0..<rendering.count, id: \.self, content: block)
+        // Keep the original boundaries while streaming so a selection or
+        // horizontal code offset never has to move between stacks.
+        let end = min(groups?.tail ?? 0, rendering.count)
+        let limit = min(groups?.limit ?? rendering.count, rendering.count)
+        return VStack(alignment: .leading, spacing: Metrics.md) {
+            if let groups, end > 0 {
+                LazyVStack(alignment: .leading, spacing: Metrics.md) {
+                    group(from: 0, count: groups.first)
+                    runs(from: groups.first, to: end, size: groups.size)
+                }
+            }
+            ForEach(end..<limit, id: \.self, content: block)
+            if let groups, limit < rendering.count {
+                LazyVStack(alignment: .leading, spacing: Metrics.md) {
+                    runs(from: limit, to: rendering.count, size: groups.size)
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func runs(from start: Int, to end: Int, size: Int) -> some View {
+        let remaining = max(0, end - start)
+        return ForEach(0..<((remaining + size - 1) / size), id: \.self) { index in
+            group(from: start + index * size, count: size)
+        }
+    }
+
+    private func group(from start: Int, count: Int) -> some View {
+        VStack(alignment: .leading, spacing: Metrics.md) {
+            ForEach(start..<min(start + count, rendering.count), id: \.self, content: block)
+        }
     }
 
     /// The view of the block at `offset`, compared before it is drawn again.

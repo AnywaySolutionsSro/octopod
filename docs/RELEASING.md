@@ -350,7 +350,7 @@ Pushing a tag alone starts nothing. Don't tag by hand a version that the automat
    1. runs `scripts/build-app.sh` with an ad hoc signature, without running the tests again: `main` only receives commits whose PR head passed `studio-gate` on an up-to-date branch, and nobody can bypass that check;
    2. uploads the bundle, zipped with `ditto`, as a one-day artifact;
    3. records the zip's SHA-256.
-4. **`sign`** (secrets, no project code). The release tooling (`scripts/release.sh`, `scripts/sign-app.sh`) comes from `main`'s dispatched commit; only `Resources/` (the entitlements) comes from the tag's commit. Then:
+4. **`sign`** (secrets, no project code). The release tooling (`scripts/release.sh`, `scripts/sign-app.sh`) comes from `main`'s dispatched commit; only `Resources/` (the entitlements and Studio service property list) comes from the tag's commit. Then:
    1. Downloads the bundle by artifact ID, with GitHub's digest check, and requires the zip's SHA-256 to match the one the `build` job recorded.
    2. `scripts/release.sh pin-sparkle` handles the app's `Sparkle.framework`:
       - It compares the framework with the pinned, hash-verified Sparkle release. Every file must exist there, with identical resources and symlinks, and the same architectures for code.
@@ -361,7 +361,7 @@ Pushing a tag alone starts nothing. Don't tag by hand a version that the automat
       - `Autoupdate`;
       - `Updater.app`;
       - `Sparkle.framework`;
-      - each helper in `Contents/MacOS` (`mc-relay`, `octopod-agentd`);
+      - each helper in `Contents/MacOS` (`mc-relay`, `octopod-agentd`, `octopod-mcp`);
       - the main executable;
       - the bundle.
    5. `scripts/release.sh package` takes over:

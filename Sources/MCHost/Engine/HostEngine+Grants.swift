@@ -118,6 +118,11 @@ extension HostEngine {
               drive.paused[sessionId] == nil, session.status == (working ? .working : .idle),
               let pending = try? store.pendingDecisions(), !pending.contains(where: { $0.sessionId == sessionId })
         else { return [.error(Self.grantSessionState)] }
+        // Automatic supervision alone never extends a standing grant.
+        guard let manager = try? managerJournal.read(),
+              manager.mode == .off || (manager.mode == .active && manager.owners[sessionId] == .managed &&
+                  manager.control(of: flagged(session)) == .managed)
+        else { return [.error(Self.grantSessionState)] }
         // A grant may start only `plan` or `rules` sessions, which ask before they act. One since
         // widened (accept edits, bypass) would carry out a grant's message or compact without
         // asking: refused, read at use time. An interrupt only stops it, and still goes (SEC2).

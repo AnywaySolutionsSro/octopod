@@ -5,8 +5,7 @@ import Testing
 @testable import MCUI
 
 /// LAY1 with FEEL1's motion: hiding or showing the Supervisor page's goals column moves the
-/// thread's leading edge a little on each frame; while it moves the thread's messages keep
-/// their text width (one content height) and rewrap once when it settles. Under Reduce Motion
+/// thread's leading edge a little on each frame. Its messages wrap as the edge moves. Under Reduce Motion
 /// the column simply goes; a resize past the threshold is not animated.
 @MainActor
 @Suite(.testWindows, .serialized)
@@ -14,7 +13,9 @@ struct SupervisorColumnMotionTests {
     /// Wide enough for the goals column, narrow enough that the thread's messages are under
     /// their 760 pt cap until the column goes (so they rewrap).
     static let size = CGSize(width: 1_350, height: 900)
-    static let paragraph = String(repeating: "The supervisor's long answer wraps again at every width it is given. ", count: 6)
+    // Keep the thread above the scroll-view lookup threshold even when the
+    // text uses all 760 pt of the reading column.
+    static let paragraph = String(repeating: "The supervisor's long answer wraps again at every width it is given. ", count: 10)
 
     /// The page with a thread far taller than the window.
     static func model() -> AppModel {
@@ -38,7 +39,10 @@ struct SupervisorColumnMotionTests {
 
     /// One drawn frame: the thread's leading edge and its content's height.
     struct Sample: Equatable {
+        let viewport: ObjectIdentifier
         let minX: CGFloat
+        let width: CGFloat
+        let overflow: CGFloat
         let contentHeight: CGFloat
     }
 
@@ -50,7 +54,10 @@ struct SupervisorColumnMotionTests {
     static func sample(_ window: NSWindow) -> Sample? {
         window.contentView?.layoutSubtreeIfNeeded()
         guard let scroll = thread(in: window) else { return nil }
-        return Sample(minX: scroll.convert(scroll.bounds, to: nil).minX, contentHeight: scroll.documentView?.frame.height ?? 0)
+        return Sample(
+            viewport: ObjectIdentifier(scroll), minX: scroll.convert(scroll.bounds, to: nil).minX, width: scroll.frame.width,
+            overflow: (scroll.documentView?.frame.width ?? 0) - scroll.contentView.bounds.width,
+            contentHeight: scroll.documentView?.frame.height ?? 0)
     }
 
     /// Every distinct frame until the window holds still.
@@ -76,7 +83,7 @@ struct SupervisorColumnMotionTests {
         return try #require(sample(window))
     }
 
-    @Test(.timeLimit(.minutes(15))) func hidingTheGoalsMovesTheThreadAndRewrapsItOnce() async throws {
+    @Test(.timeLimit(.minutes(15))) func theThreadRewrapsAsTheGoalsMove() async throws {
         let model = Self.model()
         let window = Self.window(model)
         defer { window.close() }
@@ -84,44 +91,49 @@ struct SupervisorColumnMotionTests {
         let scroll = try #require(Self.thread(in: window))
 
         // A busy machine can draw a whole move between two samples, so the move is tried a
-        // few times: every try must hold the text width; one must show frames in between.
+        // few times. Sample reflow before the column settles in each direction.
         var sawHide = false
         var sawShow = false
         for _ in 0..<4 where !(sawHide && sawShow) {
             sawHide = try await Self.hide(model, window, from: start) || sawHide
             sawShow = try await Self.show(model, window, back: start) || sawShow
         }
-        #expect(sawHide && sawShow, "no try showed frames in between")
+        #expect(sawHide && sawShow, "neither move may skip intermediate wrapping")
         // The same scroll view all along.
         #expect(Self.thread(in: window) === scroll)
     }
 
-    /// Hides the column: the edge travels left (the messages are centred once capped, so
-    /// less than the column's width); while it moves the messages keep the start's width (one
-    /// height), then rewrap once. True when frames in between were seen.
+    /// Once the messages reach their width cap, the column can keep moving
+    /// without changing the wrap. Sample only widths strictly between the two.
+    static func sawReflow(_ frames: [Sample], from start: Sample, to end: Sample) -> Bool {
+        #expect(frames.allSatisfy { $0.viewport == start.viewport })
+        // AppKit rounds the clip and document to whole points independently
+        // during the transition. They must match exactly when it ends.
+        #expect(frames.allSatisfy { abs($0.overflow) <= 1 }, "overflow: \(frames.map(\.overflow))")
+        #expect(end.overflow == 0)
+        let moving = frames.filter { abs($0.width - start.width) > 1 && abs($0.width - end.width) > 1 }
+        return Set(moving.map(\.width)).count >= 2 && moving.contains {
+            ($0.contentHeight - start.contentHeight) * ($0.contentHeight - end.contentHeight) < 0
+        }
+    }
+
     static func hide(_ model: AppModel, _ window: NSWindow, from start: Sample) async throws -> Bool {
         #expect(model.toggleGoalsColumn())
         let frames = await frames(window)
         let end = try #require(frames.last)
         #expect(start.minX - end.minX > 100)
-        let moving = frames.filter { abs($0.minX - end.minX) > 1 }
-        #expect(moving.allSatisfy { $0.contentHeight == start.contentHeight })
-        #expect(await eventually { (sample(window)?.contentHeight ?? .infinity) < start.contentHeight })
-        return Set(frames.map(\.minX).filter { abs($0 - start.minX) > 0.5 && abs($0 - end.minX) > 0.5 }).count >= 2
+        #expect(end.contentHeight < start.contentHeight)
+        return sawReflow(frames, from: start, to: end)
     }
 
-    /// Shows it again: it narrows, so it takes its end width on the first frame and holds
-    /// it; back at the start, the messages are as tall as at first. True when frames in
-    /// between were seen.
     static func show(_ model: AppModel, _ window: NSWindow, back start: Sample) async throws -> Bool {
         let hidden = try #require(sample(window))
         #expect(model.toggleGoalsColumn())
         let frames = await frames(window)
-        let narrowing = frames.filter { abs($0.minX - start.minX) > 1 }
-        #expect(narrowing.dropFirst().allSatisfy { $0.contentHeight == narrowing[1].contentHeight })
-        #expect(await eventually { abs((sample(window)?.minX ?? 0) - start.minX) < 1 })
-        #expect((sample(window)?.contentHeight ?? 0) > hidden.contentHeight)
-        return narrowing.count >= 2
+        let end = try #require(frames.last)
+        #expect(abs(end.minX - start.minX) < 1)
+        #expect(end.contentHeight > hidden.contentHeight)
+        return sawReflow(frames, from: hidden, to: end)
     }
 
     @Test(.timeLimit(.minutes(15))) func underReduceMotionTheColumnSimplyGoes() async throws {

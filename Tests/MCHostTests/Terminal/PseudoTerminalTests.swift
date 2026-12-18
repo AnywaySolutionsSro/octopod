@@ -80,13 +80,13 @@ import Testing
     @Test func theForegroundProgramIsNamedWhileItRuns() async throws {
         let folder = try HookTestFolder()
         defer { folder.cleanup() }
-        // Job control on: `sleep` gets the terminal for as long as it runs. Then the shell
-        // becomes `sleep` in its own group (`exec`), which is the shell's again: nil, for good,
-        // however late a loaded machine looks.
-        let terminal = try PseudoTerminal.spawn(call("set -m; /bin/sleep 4; exec /bin/sleep 60", in: folder.base))
+        // Keep the child in the foreground until we have observed its name.
+        // The shell then becomes sleep in its own group, reported as nil.
+        let terminal = try PseudoTerminal.spawn(call("set -m; /usr/bin/head -n 1; exec /bin/sleep 60", in: folder.base))
         let seen = Seen()
         let running = Task { await terminal.run(seen.sink) }
-        #expect(await eventually { seen.foreground.contains("sleep") })
+        #expect(await eventually { seen.foreground.contains("head") })
+        #expect(terminal.write(Data("done\r".utf8)))
         #expect(await eventually { seen.foreground.last == .some(nil) })
         terminal.terminate()
         #expect(await running.value == 128 + SIGHUP)
@@ -111,13 +111,18 @@ import Testing
     func whatWaitsOnThePtyGoesWhenItEndsOnlyWhileTheLinkTakesIt(linkTakesIt: Bool) async throws {
         let folder = try HookTestFolder()
         defer { folder.cleanup() }
-        let terminal = try PseudoTerminal.spawn(call("printf hello; exec /bin/sleep 30", in: folder.base))
+        let ready = folder.base.appendingPathComponent("written").path
+        let terminal = try PseudoTerminal.spawn(call("printf hello && : > written; exec /bin/sleep 30", in: folder.base))
         let seen = Seen(sending: false)
         let running = Task { await terminal.run(seen.sink) }
-        try await Task.sleep(for: .milliseconds(300))
-        // The ending is under way (the I/O thread stopped reading) before the link takes more.
-        terminal.terminate()
-        seen.sending.withLock { $0 = linkTakesIt }
+        // A timer cannot establish that the child wrote anything. Publish the
+        // final link state atomically with termination so drain cannot race it.
+        #expect(await eventually { FileManager.default.fileExists(atPath: ready) })
+        #expect(seen.text.isEmpty)
+        seen.sending.withLock { allowed in
+            terminal.terminate()
+            allowed = linkTakesIt
+        }
         #expect(await running.value == 128 + SIGHUP)
         #expect(seen.text == (linkTakesIt ? "hello" : ""))
     }

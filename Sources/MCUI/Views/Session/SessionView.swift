@@ -10,7 +10,7 @@ import SwiftUI
 /// be a column (`SessionWidthClass`): read from the widths alone and written to the model only
 /// when a threshold is crossed, so a gliding panel changes nothing on most frames. The inspector's
 /// column moves like the sessions list (FEEL1's `PanelMotion`): its width animates and the
-/// conversation holds its text width until the move settles.
+/// conversation rewraps at each new width.
 ///
 /// The composer has the keyboard when a session opens (`FocusCoordinator`); ⌘L moves it to
 /// the conversation and back (`j`/`k` turns there). The terminal takes the keyboard while
@@ -72,7 +72,7 @@ struct SessionView: View {
                     conversation
                         .attachmentDropArea(actions: dropActions, isEnabled: acceptsDrops)
                         .fillsProposal()
-                        .modifier(AddsWidthChange(inner: inspectorColumn.widthChange(narrowingBy: SessionInspectorLayout.columnTravel)))
+                        .conversationResizing(inspectorColumn.isMoving)
                     inspectorSlot
                 }
             }
@@ -82,7 +82,8 @@ struct SessionView: View {
         .animation(InspectorMotion.overlay(reduceMotion: reduceMotion), value: isOverlaid)
         .overlay(alignment: .top) { commandTransients }
         .sheet(isPresented: isPanelShown, content: panelSheet)
-        // Each session has its own view: it cross-fades with the next one, inert as it goes.
+        // Keep the outgoing editor inert if an enclosing page transition animates.
+        // A session switch itself only animates the selection in the list.
         .crossFadesAsSession()
     }
 
@@ -282,8 +283,6 @@ struct SessionView: View {
             ConversationBody(model: model, session: session, store: store)
                 .fillsProposal()
                 .padding(.horizontal, -ConversationList.gutter)
-                // Keeps its frame while a side panel moves, and reflows once when it settles (RSZ1).
-                .modifier(ConversationGlide(trailingMoves: inspectorColumn.isMoving))
                 .artifactMentions(model.artifacts, sessionId: session.id, isLocal: host == nil)
                 // On a narrow window the inspector shows over the conversation's list only:
                 // never over the notices, a pending approval or the composer (SES2).
@@ -557,7 +556,18 @@ struct ConversationBody: View {
         let _ = probe?.note(.conversationBody)
         // A `!` run is drawn in the list too, so a conversation with only runs shows the list.
         let hasQueued = !model.pendingInputs(for: session.id).isEmpty || !model.shellCards(for: session.id).isEmpty
-        switch ConversationPhase.of(store, hasQueued: hasQueued) {
+        let phase = ConversationPhase.of(store, hasQueued: hasQueued)
+        presentation(phase)
+            .background {
+                if let sampler = probe?.conversation {
+                    BenchmarkMarker(sampler: sampler, content: .page(.init(
+                        session: session.id, state: phase.benchmarkState, watch: store?.watchID)))
+                }
+            }
+    }
+
+    @ViewBuilder private func presentation(_ phase: ConversationPhase) -> some View {
+        switch phase {
         case .rows:
             if let store {
                 list(store)
@@ -586,6 +596,7 @@ struct ConversationBody: View {
                 onScroll: scrolled,
                 onJumpToLatest: jumpedToLatest
             ),
+            watchID: store.watchID,
             agentName: AgentBadge.style(for: session.agent).label,
             cursorId: model.activeTurnCursor,
             pending: model.pendingChips(for: session.id),

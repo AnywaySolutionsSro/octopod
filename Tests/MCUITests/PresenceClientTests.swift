@@ -282,6 +282,10 @@ struct PresenceAccessSetupTests {
         await noEnclave.generateKey()
         #expect(noEnclave.presenceKey == nil)
         #expect(noEnclave.sharedKeyText == key.text)
+        await noEnclave.scanHost(rig.client.host)
+        await noEnclave.confirmHostKey()
+        #expect(await noEnclave.setUsesAppKey(true))
+        #expect(noEnclave.approvalSetupNote?.contains("no approval key") == true)
     }
 
     @Test func theEnclaveSignerSignsOffTheMainActor() async throws {

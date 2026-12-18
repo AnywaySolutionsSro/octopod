@@ -24,6 +24,19 @@ enum Main {
             : Result { () throws(LaunchOptionsError) in
                 try LaunchOptions.current().withStandardFolder(support: support, log: AppLog.notice)
             }
+        if ProcessInfo.processInfo.arguments.dropFirst().contains("--studio-service") {
+            guard !fixture, case .success(let launch) = options, !launch.hostOnly,
+                  RoleStore(defaults: .standard).role?.runsHost == true,
+                  Startup.studioAgent?.status == .enabled,
+                  let executable = Bundle.main.executableURL else { exit(0) }
+            let runtime = HostRuntime.standard(
+                paths: launch.paths, helpers: HostRuntime.helperFolder(executable: executable), loginItem: nil)
+            Task {
+                exit(await StudioService.run(
+                    runtime: runtime, executable: executable, until: TerminationSignals.waitForTermination))
+            }
+            dispatchMain()
+        }
         Startup.options = options
         Startup.benchmarkFixture = fixture
         if HeadlessHost.launch(
@@ -42,6 +55,12 @@ enum Startup {
     }
     /// A fixture benchmark: the app gets its own emptied settings and none of the system parts.
     static var benchmarkFixture = false
+
+    static var studioAgent: SMAppService? {
+        let plist = Bundle.main.bundleURL.appendingPathComponent("Contents/Library/LaunchAgents/" + StudioService.plist)
+        guard FileManager.default.fileExists(atPath: plist.path) else { return nil }
+        return SMAppService.agent(plistName: StudioService.plist)
+    }
 }
 
 /// Holds quitting until what an Undo toast holds back has reached the host (or 2 s passed).
@@ -97,7 +116,7 @@ extension HostRuntime {
     @MainActor static func standard(paths: HostPaths, helpers: URL?, loginItem: LoginItem?) -> HostRuntime {
         live(
             paths: paths, helpers: helpers, tmuxServer: TerminalCommand.tmuxServer, loginItem: loginItem,
-            keys: KeychainAPIKeyStore(backend: SystemKeychain()), runsInitiative: true)
+            keys: KeychainAPIKeyStore(backend: SystemKeychain()), telegramKeys: SystemKeychain(), runsInitiative: true)
     }
 
     /// The headless host (`--host-only`): the launch names its folder and, in e2e runs, its
@@ -111,7 +130,7 @@ extension HostRuntime {
 
     @MainActor private static func live(
         paths: HostPaths, helpers: URL?, tmuxServer: String, loginItem: LoginItem?, keys: any APIKeyProvider,
-        runsInitiative: Bool
+        telegramKeys: (any KeychainBackend)? = nil, runsInitiative: Bool
     ) -> HostRuntime {
         let log = AppLog.host(writingTo: paths.logsDir)
         let agentEnvironment = AgentEnvironment.scrubbed(ProcessInfo.processInfo.environment, path: nil)
@@ -131,7 +150,7 @@ extension HostRuntime {
                 dataRoot: paths.root, build: HostRuntime.appBuild,
                 keepAwake: ResilienceConfig.load(from: paths.resilienceConfig).keepAwake,
                 isRunning: BrokerScanner.isRunning, signal: { Darwin.kill($0, $1) })),
-            orphanProbe: OrphanReaper.Probe.live, runsInitiative: runsInitiative, log: log)
+            orphanProbe: OrphanReaper.Probe.live, telegramKeys: telegramKeys, runsInitiative: runsInitiative, log: log)
     }
 }
 
@@ -160,13 +179,16 @@ extension AppEnvironment {
                 make: notifications
             ),
             loginService: SMAppService.mainApp,
+            studioAgent: notificationsWanted ? Startup.studioAgent : nil,
             isAppActive: { NSApplication.shared.isActive },
             activateApp: { NSApplication.shared.activate() },
             makeRuntime: makeRuntime,
             apiKeys: KeychainAPIKeyStore(backend: SystemKeychain()),
             downloadRoot: ArtifactDownloader.defaultRoot(home: FileManager.default.homeDirectoryForCurrentUser),
             log: AppLog.notice,
-            makeUpdater: { notice in SparkleUpdater.live(notice: notice, log: AppLog.notice) },
+            makeUpdater: { notice in
+                SparkleUpdater.live(notice: notice, log: AppLog.notice, gate: StudioUpdateGate(agent: Startup.studioAgent))
+            },
             versionLabel: AppVersion.label(info: Bundle.main.infoDictionary),
             applyAppearance: { NSApplication.shared.appearance = $0.appearance },
             relaunchAgent: RelaunchAgent.standard(bundleIdentifier: Bundle.main.bundleIdentifier),
@@ -179,7 +201,9 @@ extension AppEnvironment {
             offlineCache: .standard(),
             workspaceEvents: NSWorkspace.shared.notificationCenter,
             observeActivity: { note in
-                ActivityMonitor.install(note) { NSEvent.addLocalMonitorForEvents(matching: $0, handler: $1) }
+                let token = ActivityMonitor.install(note) { NSEvent.addLocalMonitorForEvents(matching: $0, handler: $1) }
+                guard let token else { return nil }
+                return { NSEvent.removeMonitor(token) }
             },
             installUndoKey: { model in
                 UndoKeyMonitor.install(for: model) { NSEvent.addLocalMonitorForEvents(matching: $0, handler: $1) }

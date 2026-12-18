@@ -30,8 +30,8 @@ extension SupervisorService {
             subscribers[Self.grantsKey, default: [:]][client.id] = client
             await sweepGrants()
             return [.grants(grantsState())]
-        case .giveGrant(let draft, _):
-            return await give(draft)
+        case .giveGrant(let draft, let proof):
+            return await give(draft, signedAt: proof?.signedAt)
         case .revokeGrants(let id, let interrupt):
             return await revokeGrants(id, interruptSessions: interrupt)
         case .auditEntries:
@@ -46,17 +46,23 @@ extension SupervisorService {
     /// The user's grant: refused while grants are off, for a project the host does not list, or
     /// for a goal that is not an active goal of that project; one live grant of each kind per
     /// project (`GrantStore.Failure.alreadyLive`).
-    private func give(_ draft: GrantDraft) async -> [ServerMessage] {
+    private func give(_ draft: GrantDraft, signedAt: Date?) async -> [ServerMessage] {
         guard config.grantsEnabled else { return [.error(Self.grantsOff)] }
-        guard await project(draft.projectPath) != nil else { return [.error(HostErrorText.unknownProject)] }
         do {
+            let revision = try grantStore.approvalRevision(signedAt: signedAt)
+            guard await project(draft.projectPath) != nil else { return [.error(HostErrorText.unknownProject)] }
+            guard config.grantsEnabled else { return [.error(Self.grantsOff)] }
             if let goal = draft.goalId {
                 let found = try boardStore.board().first { $0.goal.id == goal }?.goal
                 guard let found, found.projectPath == draft.projectPath, found.status == .active else {
                     return [.error(Self.grantGoalUnknown)]
                 }
             }
-            _ = try grantStore.give(draft, id: UUID(), at: clock())
+            _ = try grantStore.give(draft, id: UUID(), at: clock(), expectedRevision: revision)
+        } catch ManagerIssue.grantsPending {
+            return [.error(ManagerIssue.grantsPending.rawValue)]
+        } catch ManagerIssue.stale {
+            return [.error("Grants changed. Wait \(Int(PresenceGate.maxSkew) + 1) seconds on a laptop, then confirm this grant again.")]
         } catch GrantStore.Failure.alreadyLive {
             return [.error(Self.grantAlreadyLive)]
         } catch {
@@ -110,8 +116,8 @@ extension SupervisorService {
                 project: project, ownSessions: { Self.ownSessions(of: $0, started: started, goals: goals) },
                 goalOfStep: { goals[$0] }, codexTrusted: false, defaultModel: nil, defaultEffort: nil)
             return GrantGate.evaluate(
-                action, context: context, grants: try grantStore.live(now: now), usage: try grantStore.usage(now: now),
-                budget: budget, enabled: true, now: now)
+                action, context: context, grants: try grantStore.live(now: now, forUse: true), usage: try grantStore.usage(now: now),
+                budget: budget, enabled: config.grantsEnabled, now: now)
         } catch {
             log("supervisor: cannot ask the grant gate: \(error)")
             return .card

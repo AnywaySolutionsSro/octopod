@@ -1,8 +1,8 @@
 import Foundation
 
 /// One line of the remote-access readiness checklist.
-public struct ReadinessItem: Identifiable, Equatable, Sendable {
-    public enum State: Sendable, Equatable {
+public struct ReadinessItem: Codable, Identifiable, Equatable, Sendable {
+    public enum State: Codable, Sendable, Equatable {
         case ok, warning, unknown
     }
 

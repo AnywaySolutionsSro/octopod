@@ -296,6 +296,7 @@ extension CodexEventMapper {
             toolUseId: item.id, name: shellTool, summary: summary.isEmpty ? unnamedCommand : summary,
             detail: (item.aggregatedOutput ?? streamed).flatMap(outputDetail), status: status, durationMs: duration(item.durationMs),
             summaryIsWhole: CommandSummary.isWhole(command, summary: summary))
+            .observedIn((!final && item.status == .inProgress) || (final && item.exitCode == 0) ? item.cwd : nil)
     }
 
     /// A patch as one row, so the approval that names the item points at it: the file when

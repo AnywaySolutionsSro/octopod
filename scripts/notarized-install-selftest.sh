@@ -29,7 +29,8 @@ tree="$(mktemp -d "${TMPDIR:-/tmp}/mc-notarized-selftest.XXXXXX")"
 trap 'rm -rf "$tree"' EXIT
 mkdir -p "$tree/scripts" "$tree/Resources" "$tree/bin" "$tree/home/Desktop" "$tree/apps"
 cp scripts/install.sh scripts/notarize-app.sh scripts/sign-app.sh "$tree/scripts/"
-cp Resources/Octopod.entitlements "$tree/Resources/"
+studio_plist=app.missioncontrol.MissionControl.studio.plist
+cp Resources/Octopod.entitlements "Resources/$studio_plist" "$tree/Resources/"
 
 # The stand-in build: records the environment it got, and makes a bundle shaped like the
 # real one (two executables, Sparkle with Autoupdate and a relative Current symlink).
@@ -158,6 +159,9 @@ check "staples and validates" "1 1" "$(calls 'xcrun stapler staple') $(calls 'xc
 check "Gatekeeper assesses the install" "1" "$(calls 'spctl -a -vvv -t install')"
 check "takes the team from the identity" "0" "$(said 'not signed by team')"
 check "installs the app" "yes" "$(exists "$installed/Contents/.fake-stapled")"
+check "includes the Studio agent before signing" "yes" "$(exists "$installed/Contents/Library/LaunchAgents/$studio_plist")"
+check "installed agent starts the signed host" "Contents/MacOS/Octopod" \
+    "$(plutil -extract BundleProgram raw -o - "$installed/Contents/Library/LaunchAgents/$studio_plist" 2>/dev/null || true)"
 check "writes the zip to the Desktop" "yes" "$(exists "$desktop/$zip_name")"
 check "the zip holds the stapled app" "1" \
     "$(unzip -l "$desktop/$zip_name" | grep -c 'Octopod.app/Contents/.fake-stapled' || true)"

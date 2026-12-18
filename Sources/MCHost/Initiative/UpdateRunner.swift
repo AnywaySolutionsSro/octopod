@@ -2,15 +2,14 @@ import Foundation
 import MCProtocol
 import Synchronization
 
-/// Runs the one fixed update of an outdated-package suggestion, on the user's click (spec
-/// §17.4, ruling R38).
+/// Runs one fixed package update on confirmation or under the routine updates policy.
 ///
 /// The command never comes from the store or the wire: it is built from the item's kind, its
 /// validated name and the target version of a fresh run of the package's check
 /// (`UpdatePlan`). Before anything runs, that check runs again; when the package's versions
 /// changed, or the command the card showed is not the one that would run, nothing runs. Only
-/// Homebrew formulae and global npm, pnpm and pip `--user` packages can be updated: casks and
-/// macOS updates never (ruling R36). One update at a time, no shell, no `sudo`, 15 minutes
+/// Homebrew formulae and global npm, pnpm and pip `--user` packages can be updated directly.
+/// Casks require a separate manager confirmation and preflight. One update at a time, 15 minutes
 /// at most; the runner (`CheckProcessRunner`) runs it in its own process group with the
 /// checks' fixed environment and kills the group on a timeout.
 struct UpdateRunner: Sendable {
@@ -74,46 +73,112 @@ struct UpdateRunner: Sendable {
     /// the end, its output (`LiveLog`: stdout and stderr in the order read, each line cleaned
     /// and with tokens hidden).
     func run(
-        _ suggestion: Suggestion, recheck: any InitiativeCheck, onLog: @escaping @Sendable (String) -> Void
+        _ suggestion: Suggestion, recheck: any InitiativeCheck, routine: Bool = false,
+        managerPreflight: (@Sendable () async -> String?)? = nil,
+        onLog: @escaping @Sendable (String) -> Void
     ) async -> UpdateState {
-        guard let plan = UpdatePlan(kind: suggestion.kind) else { return .refused(Self.refusal(for: suggestion.kind)) }
+        guard let plan = UpdatePlan(kind: suggestion.kind, manager: managerPreflight != nil)
+        else { return .refused(Self.refusal(for: suggestion.kind)) }
+        guard !routine || (managerPreflight != nil && plan.pinsVersion && suggestion.maintenanceRisk == .routine)
+        else { return .refused(Refusal.unsafe) }
         guard suggestion.id == Suggestion.id(kind: suggestion.kind, subject: suggestion.subject),
               recheck.kinds.contains(suggestion.kind)
         else { return .refused(Refusal.notRunnable) }
         guard gate.enter() else { return .refused(Refusal.busy) }
         defer { gate.leave() }
-        let command: [String]
-        switch await prepare(suggestion, plan: plan, recheck: recheck) {
+        var command: [String]
+        switch await prepare(suggestion, plan: plan, recheck: recheck, routine: routine) {
         case .success(let built): command = built
         case .failure(let refusal): return .refused(refusal.text)
+        }
+        if routine {
+            // The recheck validates the foreground command byte-for-byte first. Keep its
+            // executable and exact pin, adding only these host-selected restrictions.
+            command.insert(suggestion.kind == .pipUser ? "--only-binary=:all:" : "--ignore-scripts",
+                           at: command.count - 1)
         }
         do {
             try prepareFolder()
         } catch {
             return .refused(Refusal.folder)
         }
+        if let reason = await managerPreflight?() { return .refused(reason) }
         let log = LiveLog(command: "$ " + Self.shown(command), interval: logInterval, onLog: onLog)
         onLog(log.tail)
-        let state = await execute(command, log: log)
+        var state = await execute(command, log: log)
+        if routine, state == .succeeded, !(await verifiesInstallation(suggestion, executable: command[0])) {
+            log.finish(note: "Could not verify the installed version. Check it before clearing the update hold.")
+            state = .failed(status: Self.notFinishedStatus)
+        }
         onLog(log.tail)
         return state
     }
 
+    /// Keep the update gate until a fresh installed-package listing, using the same
+    /// executable and the checks' time and output limits, confirms the exact target.
+    private func verifiesInstallation(_ item: Suggestion, executable: String) async -> Bool {
+        let args: [String]
+        if item.kind == .pipUser {
+            args = ["-E", "-m", "pip", "list", "--user", "--format=json", "--disable-pip-version-check"]
+        } else if item.kind == .npmGlobal {
+            args = ["ls", "-g", "--depth=0", "--json", "--no-package-lock-only"]
+        } else {
+            args = ["list", "-g", "--depth", "0", "--json", "--no-lockfile-only"]
+        }
+        guard (try? prepareFolder()) != nil,
+              let result = try? await checkRunner.run(URL(fileURLWithPath: executable), args, stdin: nil),
+              result.status == 0, result.stdout.count <= CheckLimits.outputLimit,
+              let json = try? JSONSerialization.jsonObject(with: result.stdout),
+              let target = UpdatePlan.target(of: item.facts) else { return false }
+        typealias Row = [String: Any]
+        if item.kind == .pipUser {
+            guard let list = json as? [Row], list.count <= CheckLimits.maxEntries else { return false }
+            let matches = list.filter { row in
+                guard let name = row["name"] as? String, name.utf8.allSatisfy({ $0 < 128 }) else { return false }
+                return name.lowercased() == item.subject
+            }
+            return matches.count == 1 && matches[0]["version"] as? String == target
+                && matches[0]["editable_project_location"] == nil
+        }
+        let root: Row
+        if item.kind == .pnpmGlobal {
+            guard let list = json as? [Row], list.count == 1 else { return false }
+            root = list[0]
+        } else {
+            guard let listing = json as? Row else { return false }
+            root = listing
+        }
+        guard root["error"] == nil, root["problems"] == nil,
+              let dependencies = root["dependencies"] as? Row, dependencies.count <= CheckLimits.maxEntries,
+              let entry = dependencies[item.subject] as? Row,
+              entry["name"] == nil || entry["name"] as? String == item.subject,
+              entry["missing"] == nil, entry["invalid"] == nil, entry["problems"] == nil else { return false }
+        return entry["version"] as? String == target
+    }
+
     /// The command to run, once the check ran again and agrees with the item.
-    private func prepare(_ suggestion: Suggestion, plan: UpdatePlan, recheck: any InitiativeCheck) async -> Result<[String], RefusalText> {
+    private func prepare(
+        _ suggestion: Suggestion, plan: UpdatePlan, recheck: any InitiativeCheck, routine: Bool
+    ) async -> Result<[String], RefusalText> {
         let fresh: [SuggestionFact]
         switch await recheck.run(checkRunner, tools: tools) {
         case .facts(let facts, _): fresh = facts
         case .notInstalled, .notReady: return .failure(RefusalText(Refusal.notInstalled))
         case .failed(let reason): return .failure(RefusalText(Refusal.checkFailed(reason)))
         }
-        guard let current = fresh.first(where: { $0.kind == suggestion.kind && $0.subject == suggestion.subject }),
+        let matches = fresh.filter { $0.kind == suggestion.kind && $0.subject == suggestion.subject }
+        guard let current = matches.first, !routine || matches.count == 1,
               current.facts.utf8.elementsEqual(suggestion.facts.utf8)
         else { return .failure(RefusalText(Refusal.changed)) }
         guard let command = plan.command(name: suggestion.subject, facts: current.facts, tools: tools) else {
             return .failure(RefusalText(Refusal.unsafe))
         }
         // What the card showed must be exactly what runs.
+        if suggestion.kind == .brewCask {
+            guard suggestion.action == .copyCommand(BrewCheck.upgradeCask(suggestion.subject))
+            else { return .failure(RefusalText(Refusal.commandChanged)) }
+            return .success(command)
+        }
         guard case .runUpdate(let shown) = suggestion.action, shown.count == command.count,
               zip(shown, command).allSatisfy({ $0.utf8.elementsEqual($1.utf8) })
         else {
@@ -204,8 +269,10 @@ struct UpdatePlan: Sendable {
     let pinsVersion: Bool
     let arguments: @Sendable (_ name: String, _ version: String) -> [String]
 
-    init?(kind: Suggestion.Kind) {
+    init?(kind: Suggestion.Kind, manager: Bool = false) {
         switch kind {
+        case .brewCask where manager:
+            self.init("brew", .brew, pins: false) { name, _ in Array(BrewCheck.upgradeCask(name).dropFirst()) }
         case .brewFormula: self.init("brew", .brew, pins: false) { name, _ in BrewCheck.upgrade(name) }
         case .npmGlobal: self.init("npm", .node, pins: true, NpmCheck.install)
         case .pnpmGlobal: self.init("pnpm", .node, pins: true, PnpmCheck.add)
@@ -228,7 +295,7 @@ struct UpdatePlan: Sendable {
     /// nil when the name or version is not one this table runs, or the tool is not installed.
     func command(name: String, facts: String, tools: ToolLocator) -> [String]? {
         guard PackageName.parse(name, for: manager) == name, Self.isSafeName(name, manager: manager),
-              !PackageEntry.isAgentCLI(name), let target = Self.target(of: facts),
+              !PackageEntry.isAgentCLI(name), let target = Self.target(of: facts, allowsComma: tool == "brew" && arguments(name, "").contains("--cask")),
               !pinsVersion || Self.isExact(target), let executable = tools.locate(tool)
         else { return nil }
         return [executable.path] + arguments(name, target)
@@ -236,10 +303,10 @@ struct UpdatePlan: Sendable {
 
     /// The target version of `"<installed>-><target>"`. Versions hold no `>`, so the facts
     /// split in exactly two at it.
-    static func target(of facts: String) -> String? {
+    static func target(of facts: String, allowsComma: Bool = false) -> String? {
         let parts = facts.split(separator: ">", omittingEmptySubsequences: false)
         guard parts.count == 2, parts[0].hasSuffix("-"), parts[0].count > 1 else { return nil }
-        return PackageVersion.parse(String(parts[1]))
+        return PackageVersion.parse(String(parts[1]), allowsComma: allowsComma)
     }
 
     /// An exact version: it starts with a digit and no part is a wildcard (`latest`, `x`,

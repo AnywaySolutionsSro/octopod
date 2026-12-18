@@ -6,7 +6,7 @@ import MCProtocol
 /// The warning and the hard stop are the user's own figures when given, never above the
 /// cap; without them they are fixed shares of the cap ($160 and $190 of $200).
 public struct SupervisorBudgetConfig: Codable, Sendable, Equatable {
-    /// The Ultra plan's monthly API credit.
+    /// Planning ceiling. The provider account determines actual eligibility.
     public static let creditUSD = 200.0
     public static let warnFraction = 0.80
     public static let hardStopFraction = 0.95
@@ -142,6 +142,9 @@ enum BudgetPolicy {
     /// Whether a request that could cost `reservationUSD` may start now. It never may when it
     /// could take the period's spending past the hard stop, however many are in flight.
     static func admit(_ inputs: Inputs, origin: SupervisorRunOrigin, reservationUSD: Double) -> Decision {
+        guard reservationUSD.isFinite, reservationUSD >= 0, inputs.spentUSD.isFinite, inputs.spentUSD >= 0 else {
+            return .refuse("invalid cost estimate")
+        }
         let (state, reason) = state(inputs)
         switch state {
         case .notConfigured, .stopped:

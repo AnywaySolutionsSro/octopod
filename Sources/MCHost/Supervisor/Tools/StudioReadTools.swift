@@ -67,21 +67,25 @@ enum StudioReadTools {
     /// busiest first, at most `maxSessions`: `"Login fix" · cpu 180% · 2.1 GB`. A reading the
     /// sample lacks says `unknown`. Memory is in binary gigabytes (as Activity Monitor shows
     /// it), the disk in decimal ones (as Finder shows it). At most `maxHealthBytes`.
-    static func describe(_ health: StudioHealth, sessions: [SessionInfo]) -> String {
+    static func vitals(_ health: StudioHealth) -> String {
         let cpu = health.cpuPercent.map { String(format: "cpu %.0f%%", $0) } ?? "cpu unknown"
         var memory = "memory unknown"
         if let used = health.memoryUsedBytes, let total = health.memoryTotalBytes {
             memory = String(format: "memory %.0f of %.0f GB", Double(used) / gib, Double(total) / gib)
         }
         let disk = health.diskFreeBytes.map { String(format: "disk %.0f GB free", Double($0) / 1e9) } ?? "disk unknown"
-        let first = [cpu, memory + " (pressure: \(health.memoryPressure.rawValue))", disk, "thermal: " + health.thermal.rawValue]
+        return [cpu, memory + " (pressure: \(health.memoryPressure.rawValue))", disk, "thermal: " + health.thermal.rawValue]
+            .joined(separator: " · ")
+    }
+
+    static func describe(_ health: StudioHealth, sessions: [SessionInfo]) -> String {
         let names = Dictionary(firstOfEachKey: sessions.map { ($0.id, $0.displayName) })
         let loads = health.sessions.compactMap { load in names[load.sessionId].map { (name: $0, load: load) } }.prefix(maxSessions)
         let lines = loads.map { entry in
             [quoted(entry.name), String(format: "cpu %.0f%%", entry.load.cpuPercent), size(entry.load.rssBytes)].joined(separator: " · ")
         }
         let tail = lines.isEmpty ? ["sessions by load: none"] : ["sessions by load:"] + lines
-        return SupervisorText.bounded(([first.joined(separator: " · ")] + tail).joined(separator: "\n"), maxBytes: maxHealthBytes)
+        return SupervisorText.bounded(([vitals(health)] + tail).joined(separator: "\n"), maxBytes: maxHealthBytes)
     }
 
     private static let gib = 1_073_741_824.0

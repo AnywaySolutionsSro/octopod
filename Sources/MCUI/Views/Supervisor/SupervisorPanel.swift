@@ -93,8 +93,8 @@ struct SupervisorEdgeTab: View {
         .flatLayer(
             UnevenRoundedRectangle(topLeadingRadius: Metrics.rowRadius, bottomLeadingRadius: Metrics.rowRadius, style: .continuous),
             fill: Layers.sheet, stroke: Palette.strokeStrong)
-        .help("Supervisor (⌘J)")
-        .accessibilityLabel("Open the supervisor")
+        .help("Alfred (⌘J)")
+        .accessibilityLabel("Open Alfred")
     }
 
     func open() {
@@ -146,7 +146,7 @@ struct SupervisorPanel: View {
             RoundedRectangle(cornerRadius: Metrics.panelRadius, style: .continuous),
             fill: isDocked ? Layers.panel : Layers.sheet, floating: !isDocked)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Supervisor")
+        .accessibilityLabel("Alfred")
     }
 }
 
@@ -158,7 +158,7 @@ struct SupervisorPanelHeader: View {
         HStack(spacing: Metrics.sm) {
             Image(systemName: "sparkles")
                 .foregroundStyle(Palette.accent)
-            Text("Supervisor")
+            Text("Alfred")
                 .font(Typography.title)
                 .foregroundStyle(Palette.textPrimary)
             Spacer(minLength: Metrics.sm)
@@ -169,7 +169,7 @@ struct SupervisorPanelHeader: View {
             NewConversationButton(model: model, thread: ThreadMessage.globalThread)
             if isDocked {
                 KeyCap(label: "⌘J")
-                    .help("⌘J types to the supervisor")
+                    .help("⌘J types to Alfred")
             } else {
                 Button(action: close) {
                     Image(systemName: "xmark")
@@ -179,8 +179,8 @@ struct SupervisorPanelHeader: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Palette.textTertiary)
-                .help("Close the supervisor (⌘J)")
-                .accessibilityLabel("Close the supervisor")
+                .help("Close Alfred (⌘J)")
+                .accessibilityLabel("Close Alfred")
             }
         }
     }
@@ -269,17 +269,10 @@ struct SupervisorContextChip: View {
     }
 }
 
-/// The global thread, bubbles as in the session view; the user's show what they were
-/// looking at when they sent them. While a side column beside it moves
-/// (`conversationWidthChange`, the Supervisor page's goals column), its messages hold one
-/// width, as a session's conversation does (`ConversationList.Seen.heldWidth`), and rewrap
-/// once when the move settles.
+/// Alfred's global thread. Messages wrap at the width of the scroll view.
 struct SupervisorPanelThread: View {
     let model: AppModel
     let panel: SupervisorPanelStore
-    @State private var hold = ConversationList.Seen()
-    @Environment(\.conversationWidthChange) private var widthChange
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Metrics.md) {
@@ -289,15 +282,18 @@ struct SupervisorPanelThread: View {
                         .foregroundStyle(Palette.textTertiary)
                         .padding(.horizontal, Metrics.xs)
                 }
-                ForEach(panel.thread) { message in
-                    SupervisorBubble(message: message)
-                    if let proposal = message.cleanup {
-                        CleanupProposalCard(model: model, messageId: message.id, proposal: proposal)
-                    }
-                    if let card = model.assistantCard(messageId: message.id, action: message.action) {
-                        AssistantCard(model: model, messageId: message.id, kind: card, surface: .panel)
-                    } else if !ThreadActionCards.kinds(message.actions, surface: .panel).isEmpty {
-                        ThreadActionCards(model: model, messageId: message.id, proposals: message.actions, surface: .panel)
+                ThreadHistory(messages: panel.thread) { message in
+                    // One row per message, including all its actions.
+                    VStack(alignment: .leading, spacing: Metrics.md) {
+                        SupervisorBubble(message: message)
+                        if let proposal = message.cleanup {
+                            CleanupProposalCard(model: model, messageId: message.id, proposal: proposal)
+                        }
+                        if let card = model.assistantCard(messageId: message.id, action: message.action) {
+                            AssistantCard(model: model, messageId: message.id, kind: card, surface: .panel)
+                        } else if !ThreadActionCards.kinds(message.actions, surface: .panel).isEmpty {
+                            ThreadActionCards(model: model, messageId: message.id, proposals: message.actions, surface: .panel)
+                        }
                     }
                 }
                 if let draft = model.threadStreams.draft(for: ThreadMessage.globalThread) {
@@ -305,41 +301,39 @@ struct SupervisorPanelThread: View {
                 } else if panel.isAwaitingReply {
                     HStack(spacing: Metrics.sm) {
                         ProgressView().controlSize(.small)
-                        Text("Supervisor is thinking…")
+                        Text("Alfred is thinking…")
                             .font(Typography.small)
                             .foregroundStyle(Palette.textTertiary)
                     }
                     .padding(.horizontal, Metrics.xs)
                 }
             }
+
             .padding(.vertical, Metrics.xxs)
-            .modifier(HoldsWidth(width: hold.heldWidth(change: widthChange)))
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .onGeometryChange(for: CGFloat.self, of: \.size.width, action: widthChanged)
         .scrollIndicators(.never)
         .defaultScrollAnchor(.bottom)
+        .revealFocusedCard(model.assistantCards, on: .panel, among: panel.thread)
         .frame(maxHeight: .infinity)
     }
 
-    /// The thread's width, for the next hold.
-    func widthChanged(_ width: CGFloat) {
-        hold.width = width
-    }
-
     static func placeholder(_ panel: SupervisorPanelStore) -> String {
-        guard panel.hasLoaded else { return "Loading the supervisor’s thread…" }
+        guard panel.hasLoaded else { return "Loading Alfred’s thread…" }
         return panel.isDoctor
             ? "Ask why an agent misbehaves: hooks, MCP servers, settings, sign-in. The doctor reads and advises; it changes nothing."
-            : "Ask about anything on screen: an approval, a session, your decisions. The supervisor only ever advises."
+            : "I’m Alfred. Ask about a session or an approval, or tell me what you need done."
     }
 }
 
 struct SupervisorBubble: View {
     let message: SupervisorBubbleModel
+    @Environment(\.renderProbe) private var probe
 
     private var isUser: Bool { message.role == .user }
 
     var body: some View {
+        let _ = probe?.note(.alfredMessage)
         HStack(spacing: 0) {
             if isUser {
                 Spacer(minLength: Metrics.xxl)
@@ -354,22 +348,17 @@ struct SupervisorBubble: View {
                     .font(Typography.small)
                     .foregroundStyle(Palette.textTertiary)
                 }
-                bubble
+                let body = ProjectMarkdown(
+                    text: message.body, font: Typography.body, color: Palette.textPrimary, rendersMarkdown: !isUser)
+                if isUser {
+                    body
+                        .padding(.horizontal, Metrics.md + 2)
+                        .padding(.vertical, Metrics.sm + 2)
+                        .flatLayer(BubbleShape.user(), fill: Palette.accentSoft, stroke: Palette.accent.opacity(0.25))
+                } else {
+                    body
+                }
             }
-            if !isUser {
-                Spacer(minLength: Metrics.xxl)
-            }
-        }
-    }
-
-    @ViewBuilder private var bubble: some View {
-        let text = ProjectMarkdown(text: message.body, font: Typography.body, color: Palette.textPrimary, rendersMarkdown: !isUser)
-            .padding(.horizontal, Metrics.md + 2)
-            .padding(.vertical, Metrics.sm + 2)
-        if isUser {
-            text.flatLayer(BubbleShape.user(), fill: Palette.accentSoft, stroke: Palette.accent.opacity(0.25))
-        } else {
-            text.flatLayer(BubbleShape.assistant())
         }
     }
 }
@@ -418,10 +407,10 @@ struct SupervisorPanelNotConfigured: View {
                 .foregroundStyle(Palette.textTertiary)
                 .frame(width: 56, height: 56)
                 .background(Palette.neutralSoft, in: Circle())
-            Text("The supervisor isn’t set up")
+            Text("Alfred isn’t set up")
                 .font(Typography.title)
                 .foregroundStyle(Palette.textPrimary)
-            Text("Once it is, ask it about whatever you're looking at: an approval, a session, your decisions. It only ever advises.")
+            Text("Set up Alfred to discuss your work. Enable Manager to let him carry out approved tasks.")
                 .font(Typography.secondary)
                 .foregroundStyle(Palette.textSecondary)
                 .multilineTextAlignment(.center)

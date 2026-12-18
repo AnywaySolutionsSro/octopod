@@ -14,7 +14,7 @@ extension SupervisorPrompts {
     /// The briefing's system prompt: it reads and never proposes, whatever it is offered.
     static func briefingSystem(_ due: BriefingSchedule.Due, fence: UntrustedFence, tools: [String], guidance: [String]) -> String {
         let parts = [
-            "You are the Supervisor in Octopod, writing the user's \(due.rawValue) briefing. You read; you never act or "
+            identity + " Write the user's \(due.rawValue) briefing. You read. You never act or "
                 + "propose, and nothing you write is carried out. " + toolLine(tools),
             untrusted(fence),
         ] + guidance + [task(.briefing)]

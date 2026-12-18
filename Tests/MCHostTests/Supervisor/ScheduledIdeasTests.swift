@@ -134,11 +134,11 @@ private extension Int {
     }
 
     @Test func aRunCapOfThirtyCentsStopsTheRun() async throws {
-        // A first request that costs nearly the whole cap ($0.28 of Haiku input): no second fits,
+        // A first request that costs nearly the whole cap ($0.294 with margin): no second fits,
         // where an on-demand run (Sonnet, $1) would go on.
         let expensive = Responses.message(
             [.object(["type": .string("tool_use"), "id": .string("t1"), "name": .string("list_dir"), "input": .object([:])])],
-            stop: "tool_use", usage: Responses.usage(input: 270_000, output: 0))
+            stop: "tool_use", usage: Responses.usage(input: 560_000, output: 0))
         let git = ScheduledGit()
         let http = FakeHTTP([.reply(expensive)])
         let h = try ServiceHarness(http: http, git: git.fake)

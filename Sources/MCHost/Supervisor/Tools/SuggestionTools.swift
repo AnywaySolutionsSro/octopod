@@ -14,16 +14,21 @@ enum SuggestionTools {
     static let group = SupervisorToolGroup(
         name: "suggestions", tools: all,
         guidance: "When the user asks what needs their attention, call \(listSuggestions): it lists the quiet suggestions "
-            + "feed (updates, disk, clean-up, ideas). Each item has a card the user acts on; you act on none of them.")
+            + "feed (updates, disk, clean-up, ideas). Filter by kind to reach categories missing from the first page. "
+            + "Kinds include brewCask, brewFormula, npmGlobal, pnpmGlobal, pipUser, agentUpdate, agentUnsupported, "
+            + "macOSUpdate, diskPressure, environment, cleanupReview, idea, stepReady, reviewReady and briefing. "
+            + "For package updates, offer a Manager preview using /updates casks, "
+            + "/updates formulae, /updates npm, /updates pnpm or /updates pip on its own final line. "
+            + "Use only the requested category. The owner confirms the exact operations. Never claim execution from a preview.")
 
     static let all: [SupervisorTool] = [
         SupervisorTool(
             name: listSuggestions,
-            description: "The suggestions feed, urgent first (urgency · kind · title): outdated packages, macOS updates, "
-                + "disk pressure, clean-up to review, new ideas. scope: all (the panel's default) or project (the only "
-                + "one in a project's thread).",
+            description: "Visible suggestions. Project threads require project scope. With kind, page starts at 1 (20 items).",
             inputSchema: SupervisorTool.schema([
                 "scope": .object(["type": .string("string"), "enum": .array([.string("all"), .string("project")])]),
+                "kind": .object(["type": .string("string")]),
+                "page": .object(["type": .string("integer"), "minimum": .number(1), "maximum": .number(50_000)]),
             ]),
             kinds: [.chat], needsProject: false, handler: .read(list(_:_:))),
     ]
@@ -39,7 +44,18 @@ enum SuggestionTools {
         case ("all", true): return .failure(ToolRefusal("refused: a project's conversation lists only its own suggestions"))
         default: return .failure(ToolRefusal("refused: scope is all or project"))
         }
-        let feed = await context.reads.suggestions(projectPath)
+        let feed: (items: [Suggestion], more: Int)
+        if input["kind"] != nil || input["page"] != nil {
+            guard let raw = input["kind"]?.stringValue, let kind = Suggestion.Kind(rawValue: raw), kind != .unknown,
+                  case .number(let number) = input["page"] ?? .number(1), let page = Int(exactly: number),
+                  (1...50_000).contains(page) else { return .failure(ToolRefusal("refused: choose a kind and a positive page")) }
+            guard let result = await context.reads.suggestionPage(projectPath, kind, page) else {
+                return .failure(ToolRefusal("the suggestions feed is unavailable"))
+            }
+            feed = (result.items.filter { $0.kind == kind }, result.more)
+        } else {
+            feed = await context.reads.suggestions(projectPath)
+        }
         // The read is the project's already; an item of another project is still never shown.
         let items = projectPath.map { path in feed.items.filter { $0.projectPath == path } } ?? feed.items
         return .success(text(items, more: feed.more))

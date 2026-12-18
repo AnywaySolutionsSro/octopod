@@ -48,8 +48,8 @@ final class ComposerTextView: NSTextView {
     var wantsKeyboard = false
     /// Lays the text out at the widths SwiftUI asks about, apart from the view (`fittingHeight`).
     fileprivate lazy var measurer = TextMeasurer(storage: textStorage!, padding: textContainer!.lineFragmentPadding)
-    /// Times `fittingHeight` re-wrapped the whole text: once per new width asked about,
-    /// never per key, and never because the view itself was laid out at another width.
+    /// Times sizing changed the measuring container. Keystrokes and layout of
+    /// the editor at a different width leave this count alone.
     var rewrapCount: Int { measurer.rewrapCount }
 
     /// Whether the caret is on the first and on the last line as laid out (a wrapped line
@@ -226,43 +226,46 @@ final class ComposerTextView: NSTextView {
         fittingHeight(of: textView, width: width, lines: lines)
     }
 
-    /// The height `textView` needs at `width`, between `lines` lines of its font. Typing
-    /// costs only what changed: the whole text is wrapped again only at a new width.
+    /// Empty drafts use the font's minimum height, without installing a second
+    /// layout manager on every newly opened editor.
     static func fittingHeight(of textView: ComposerTextView, width: CGFloat, lines: ClosedRange<Int>) -> CGFloat {
-        let used = textView.measurer.usedHeight(at: max(width, 1))
         let line = textView.layoutManager!.defaultLineHeight(for: textView.font!)
         let low = line * CGFloat(lines.lowerBound)
+        guard textView.textStorage!.length > 0 else { return low.rounded(.up) }
         let high = line * CGFloat(lines.upperBound)
+        let used = textView.measurer.usedHeight(at: max(width, 1), limit: high)
         return min(max(used, low), high).rounded(.up)
     }
 }
 
 /// A second layout of a text view's own text, in a container of its own: it wraps the text
 /// at any width without touching the view, its frame or its layout. It follows every edit of
-/// the shared text storage by itself, and wraps the whole text again only at a new width.
+/// the shared text storage by itself. Only the measuring container stops at the height cap.
 @MainActor
 final class TextMeasurer {
     private let layout = NSLayoutManager()
     private let container: NSTextContainer
-    private var width: CGFloat?
     private(set) var rewrapCount = 0
 
     init(storage: NSTextStorage, padding: CGFloat) {
-        container = NSTextContainer(size: CGSize(width: 1, height: CGFloat.greatestFiniteMagnitude))
+        container = NSTextContainer(size: .zero)
         container.lineFragmentPadding = padding
         layout.backgroundLayoutEnabled = false
         layout.addTextContainer(container)
         storage.addLayoutManager(layout)
     }
 
-    /// The height the text takes wrapped at `width`.
-    func usedHeight(at width: CGFloat) -> CGFloat {
-        if self.width != width {
-            self.width = width
+    /// Stop wrapping when more lines can no longer make the editor taller.
+    /// The next line might be too tall for the remaining space. In that case
+    /// the used rectangle alone would underestimate the height.
+    func usedHeight(at width: CGFloat, limit: CGFloat) -> CGFloat {
+        let size = CGSize(width: width, height: limit)
+        if container.size != size {
             rewrapCount += 1
-            container.size = CGSize(width: width, height: .greatestFiniteMagnitude)
+            container.size = size
         }
         layout.ensureLayout(for: container)
+        if layout.glyphRange(for: container).length < layout.numberOfGlyphs { return limit }
         return layout.usedRect(for: container).height
     }
 }

@@ -13,6 +13,11 @@ struct HostErrorTableTests {
         "session is not interrupted", "nothing to change", "not a supervisor message", "not a project source message",
         "not a logo message", "conversation already open", "already subscribed",
         "not a suggestions message", "not a config change", "not a grant message",
+        "Use Octopod to control the manager.", "Confirm this exact change in the Studio app.",
+        "Use Octopod on the Studio or a paired Mac to access a session.",
+        "I couldn’t match an available session. Try its project, agent or session ID.",
+        "Choose one pending decision in Octopod.",
+        "For approvals and grants, use the Studio app or set up Octopod’s SSH key in Settings › Security.",
     ]
 
     /// The `.error("…")` literals (without interpolation) in the host's sources.

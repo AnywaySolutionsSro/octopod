@@ -330,12 +330,30 @@ struct TerminalFontPreview: View {
 
 /// Sparkle's daily check and a manual check; both off in builds that do not update.
 struct UpdateSettingsPage: View {
-    @Bindable var settings: AppSettings
+    let shell: AppShell
+
+    var approvalNote: String? {
+        shell.role == .client ? shell.access?.approvalSetupNote : nil
+    }
+
+    var serviceNote: String? {
+        guard shell.resilience?.service?.registered == true else { return nil }
+        return "Update checks are paused. Finish terminal work and direct sessions, then stop the Studio service in Settings › General. Reopen Octopod to update. Enable the service again afterward."
+    }
+
+    var allowsCheck: Bool { serviceNote == nil && shell.settings.canCheckForUpdates }
 
     var body: some View {
+        @Bindable var settings = shell.settings
         VStack(alignment: .leading, spacing: Metrics.xl) {
             SettingsHeader(title: "Updates", subtitle: "Signed releases, from Octopod’s own feed.")
             SettingsCard(title: "Software update") {
+                if let approvalNote {
+                    SettingsNote(symbol: "key", text: approvalNote)
+                }
+                if let serviceNote {
+                    SettingsNote(symbol: "pause.circle", text: serviceNote)
+                }
                 SettingsRow(
                     title: "Check for updates automatically",
                     detail: "Once a day. You’re always asked before anything installs."
@@ -349,7 +367,7 @@ struct UpdateSettingsPage: View {
                         PillLabel(title: "Check Now", symbol: "arrow.clockwise", key: nil)
                     }
                     .buttonStyle(PillStyle(kind: .outline))
-                    .disabled(!settings.canCheckForUpdates)
+                    .disabled(!allowsCheck)
                 }
                 if !settings.updatesAvailable {
                     SettingsNote(

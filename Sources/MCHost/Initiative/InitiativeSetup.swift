@@ -73,6 +73,7 @@ struct InitiativeState: Sendable {
 /// The loop's task and the checks' process groups, kept outside the actor's isolation so
 /// `init` can store them and `deinit` and `stopInitiative()` can end them.
 final class InitiativeLoop: Sendable {
+    private let refresh = Mutex<(stopped: Bool, task: Task<Void, Never>?)>((false, nil))
     private let task = Mutex<Task<Void, Never>?>(nil)
     let groups: ProcessGroups
 
@@ -84,15 +85,25 @@ final class InitiativeLoop: Sendable {
         task.withLock { $0 = Task(priority: .utility, operation: body) }
     }
 
+    func startRefresh(_ body: @escaping @Sendable () async -> Void) -> Bool {
+        refresh.withLock {
+            guard !$0.stopped else { return false }
+            $0.task = Task(priority: .utility, operation: body)
+            return true
+        }
+    }
+
     /// Cancels the loop and kills every check process still running.
     func stop() {
         task.withLock { $0?.cancel() }
+        refresh.withLock { $0.stopped = true; $0.task?.cancel() }
         groups.killAll()
     }
 
     /// Waits until the loop has ended.
     func ended() async {
         await task.withLock { $0 }?.value
+        await refresh.withLock { $0.task }?.value
     }
 }
 

@@ -12,9 +12,24 @@ enum CheckPriority {
 /// `killAll()` has run the set is closed: no check starts after it.
 final class ProcessGroups: Sendable {
     private let state = Mutex<(live: Set<pid_t>, closed: Bool)>(([], false))
+    private let acceptingLaunches = Mutex(true)
 
     var count: Int { state.withLock { $0.live.count } }
     var isClosed: Bool { state.withLock { $0.closed } }
+
+    /// Serialize shutdown with the synchronous launch only. Keep the PID lock
+    /// separate so killAll can still run while a child is starting.
+    fileprivate func launch(_ spawn: () throws -> Spawn.Child) throws -> Spawn.Child {
+        try acceptingLaunches.withLock { accepting in
+            guard accepting, !isClosed else { throw CancellationError() }
+            return try spawn()
+        }
+    }
+
+    /// A child that already started can still register and report its result.
+    func closeLaunches() {
+        acceptingLaunches.withLock { $0 = false }
+    }
 
     /// Adds a group that just started. False when the set was closed meanwhile: the caller
     /// then kills the group at once.
@@ -124,10 +139,8 @@ struct CheckProcessRunner: StreamingProcessRunning {
 
     /// As `run(_:_:stdin:)`, with `onOutput` given each chunk as it is read (an update's live log).
     func run(_ executable: URL, _ args: [String], stdin: Data?, onOutput: OutputHandler?) async throws -> ProcessResult {
-        guard !groups.isClosed else { throw CancellationError() }
-        let child = try spawn(
-            TransportSpec(executable: executable, arguments: args, environment: environment, workingDirectory: directory),
-            CheckPriority.isBackground)
+        let spec = TransportSpec(executable: executable, arguments: args, environment: environment, workingDirectory: directory)
+        let child = try groups.launch { try spawn(spec, CheckPriority.isBackground) }
         // Closed while it started: it is killed at once, then collected as usual.
         if !groups.insert(child.pid) { killpg(child.pid, SIGKILL) }
         close(child.stdin)

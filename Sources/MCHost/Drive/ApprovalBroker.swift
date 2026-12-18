@@ -181,6 +181,7 @@ public enum ApprovalBroker {
             // session is never offered for it (spec §7.1).
             case .escalate(let reason): return ask(reason, headline: headline)
             case .undecided:
+                if mustAsk { return ask(reaskedReason, headline: headline) }
                 return ask(HostEngine.undecidedReason, headline: headline, sessionScope: sessionNote(request) != nil)
             }
         case .question(let prompt, _):

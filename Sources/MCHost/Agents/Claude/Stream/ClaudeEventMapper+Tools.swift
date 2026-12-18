@@ -17,6 +17,7 @@ struct PendingCall: Sendable {
     let summaryIsWhole: Bool?
     /// A subagent's call: the tokens its subagent used, as last reported.
     var tokens: Int?
+    var foregroundDirectory: String? = nil
 
     func item(
         id: String, status: ToolCall.Status, detail: String? = nil, durationMs: Int? = nil,
@@ -25,7 +26,8 @@ struct PendingCall: Sendable {
         .item(TimelineItem(id: id, at: startedAt, kind: .toolCall(ToolCall(
             toolUseId: id, name: name, summary: summary, detail: detail, status: status, durationMs: durationMs,
             filePath: filePath, linesAdded: lines?.added, linesRemoved: lines?.removed, question: answered ?? question,
-            parentToolUseId: parentToolUseId, userModified: userModified, summaryIsWhole: summaryIsWhole, tokens: tokens))))
+            parentToolUseId: parentToolUseId, userModified: userModified, summaryIsWhole: summaryIsWhole, tokens: tokens)
+            .observedIn(foregroundDirectory))))
     }
 }
 
@@ -121,12 +123,16 @@ extension ClaudeEventMapper {
         // A subagent's task list is its own, not the session's plan.
         guard kind.isCall || message.parentToolUseId == nil else { return [] }
         let summary = ClaudeToolSummary.summary(toolName: name, input: fields)
-        let call = PendingCall(
+        var call = PendingCall(
             startedAt: now, rawName: name, name: ClaudeToolSummary.displayName(name), summary: summary,
             filePath: ClaudeToolSummary.filePath(toolName: name, input: fields), kind: kind,
             question: name == QuestionLimits.toolName ? QuestionPrompt.parse(toolInput: input) : nil,
             parentToolUseId: message.parentToolUseId,
             summaryIsWhole: ClaudeToolSummary.summaryIsWhole(toolName: name, input: fields, summary: summary), tokens: nil)
+        if name == "Bash", summary.hasPrefix(HostEngine.directoryProbe),
+           input["run_in_background"] == nil || input["run_in_background"] == .bool(false) {
+            call.foregroundDirectory = lastCwd
+        }
         calls.set(id, call)
         switch kind {
         case .call: return [call.item(id: id, status: .running)]
@@ -152,6 +158,17 @@ extension ClaudeEventMapper {
         switch call.kind {
         case .call:
             call.tokens = Self.resultTokens(of: call, fields: fields) ?? call.tokens
+            // Bash can change its working directory during a turn. Require the
+            // command's own first line and a foreground result, even if the
+            // original request did not ask for background execution.
+            if let expected = call.foregroundDirectory {
+                let result = fields as? ClaudeJSON.Object
+                let first = (result?["stdout"] as? String)?.prefix(while: { !$0.isNewline })
+                if result?["backgroundTaskId"] != nil || ClaudeJSON.isTrue(result?["interrupted"]) ||
+                    first?.utf8.elementsEqual(expected.utf8) != true {
+                    call.foregroundDirectory = nil
+                }
+            }
             // A skipped question fails; its answers come with a result that did not.
             let question = failed ? nil : call.question.map { ClaudeQuestion.answered($0, toolUseResult: fields) }
             return [call.item(

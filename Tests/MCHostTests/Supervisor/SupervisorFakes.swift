@@ -246,6 +246,7 @@ struct ServiceHarness {
         http: FakeHTTP = FakeHTTP(), keys: FakeKeys = FakeKeys(),
         budget: SupervisorBudgetConfig = SupervisorBudgetConfig(billingDay: 1),
         git: SupervisorFakeGit = SupervisorFakeGit(), store: Store? = nil, projects: [ProjectInfo]? = nil,
+        app: SupervisorAppAccess = SupervisorAppAccess(),
         timeline: @escaping @Sendable (String) async -> [String] = { _ in [] }
     ) throws {
         project = try TempProject()
@@ -259,7 +260,7 @@ struct ServiceHarness {
         let logs = logs
         try FileManager.default.createDirectory(at: project.base.appendingPathComponent("home"), withIntermediateDirectories: true)
         service = SupervisorService(
-            store: self.store, keys: keys, budget: budget, projects: { listed }, timeline: timeline, runner: git, git: .fake,
+            store: self.store, keys: keys, budget: budget, projects: { listed }, timeline: timeline, app: app, runner: git, git: .fake,
             http: http, clock: { clock.now }, calendar: TestCalendar.utc, log: { line in logs.withLock { $0.append(line) } },
             home: project.base.appendingPathComponent("home").path)
     }

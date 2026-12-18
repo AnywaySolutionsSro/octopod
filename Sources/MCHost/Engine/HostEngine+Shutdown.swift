@@ -107,6 +107,10 @@ extension HostEngine {
     /// sees that. An agent of the host's own that outlives the limit is found and killed by
     /// the next run (`reapOrphans`).
     public func shutdownSessions(within limit: Duration = .seconds(10)) async {
+        // A package or Compose command can be between authorization and spawn.
+        // Close both runners before publishing the stop to the rest of the host.
+        supervisor?.initiativeLoop.groups.closeLaunches()
+        (serviceRunner as? CheckProcessRunner)?.groups.closeLaunches()
         drive.stopping = true
         endAllShellRuns()
         endAllTerminals()

@@ -306,11 +306,12 @@ struct ActivityMonitorTests {
         var noted = 0
         var handler: ((NSEvent) -> NSEvent?)?
         var mask: NSEvent.EventTypeMask?
-        ActivityMonitor.install({ noted += 1 }, add: { events, callback in
+        let token: Any? = ActivityMonitor.install({ noted += 1 }, add: { events, callback in
             mask = events
             handler = callback
-            return nil
+            return "idle-monitor"
         })
+        #expect(token as? String == "idle-monitor")
         #expect(mask == [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel])
         let event = try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,

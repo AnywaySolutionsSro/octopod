@@ -108,7 +108,7 @@ The picker at the top compares the working files with:
 - **Wrap long lines** wraps or unwraps.
 - The chevron on a hunk folds it (**Fold this hunk**) or shows it again.
 - **Copy path** copies the file's path.
-- **Open file** shows the whole file. **Diff** goes back. A Markdown file can be shown **Rendered**. **Find** (⌘F) searches in the file.
+- **Open file** shows the whole file. **Diff** goes back. Choose **Rendered** for a Markdown file. Octopod draws more sections as you scroll. **Find** (⌘F) searches in the file.
 - A binary file or a very large diff isn't shown as text: open the file instead.
 - When only a file's mode changed (for example it became executable), the line above the empty diff says **The file's mode changed; its content did not.**
 - When a file was replaced by a folder of the same name, its diff shows only that file's own change, under the line **Changes to other files under this path are not shown.** Select the files in that folder in the list to see them.

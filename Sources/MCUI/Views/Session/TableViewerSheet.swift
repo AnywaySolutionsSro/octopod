@@ -30,7 +30,12 @@ struct TableViewerHost: ViewModifier {
     /// The opened table, once the window is measured: a sheet takes its size when it is
     /// presented, so it waits for the window's.
     var shown: Binding<TableViewerModel?> {
-        Binding(get: { windowSize == .zero ? nil : viewer }, set: { viewer = $0 })
+        // The binding reads its initial value during body evaluation. Reading
+        // windowSize with no viewer republishes the opener on every resize step.
+        Binding(get: {
+            guard let viewer, windowSize != .zero else { return nil }
+            return viewer
+        }, set: { viewer = $0 })
     }
 
     func measured(_ size: CGSize) {

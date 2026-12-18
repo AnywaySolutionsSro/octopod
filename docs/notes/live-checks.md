@@ -128,7 +128,7 @@ In the installed app, on the Studio and then on the MacBook where an item says s
 | 3.11 | (Z2) VoiceOver through SessionView | The reading order of its regions | Record the order; it follows the screen from top to bottom |
 | 3.12 | (Z2) The shortcut overlay by keys; ⌥⌘1…9 and ⌘] / ⌘[ from the composer and from the terminal | Scrolling and switching | The overlay scrolls by keys; each shortcut works from both places |
 | 3.13 | Open a session in a terminal and return (the e2e covers the host side) | The window and the session | The TUI resumes the conversation; Return closes it and the session takes input again |
-| 3.14 | (FEEL1) In a long session, scroll up to read. Hide and show the sessions list with the session header's list button, quickly and repeatedly; with Full Keyboard Access on, Tab through the window while the list is hidden; turn **Keep sidebar open** off and on, with the pointer on the sidebar and with ⌃⌘S; then drag the window's edge | The session, the composer, the titles and the focus | Both panels move at 60 fps without flicker; the composer slides sideways only and its right edge never moves; the row you read stays put (a followed conversation stays at the bottom); the text rewraps once: at the end when the session widens, at the start when it narrows, and no line is ever cut at the right edge; the sidebar's edge and the content move in step; no title is drawn cut under the sidebar; Tab never lands on a hidden list's row. With Reduce Motion on, everything switches at once. Live window resizing reflows the conversation without losing the row. Drag the window's edge narrower while the list is opening, and toggle the list twice quickly: no line is ever cut at the right edge |
+| 3.14 | (FEEL1) In a long session, scroll up to read. Hide and show the sessions list with the session header's list button, quickly and repeatedly; with Full Keyboard Access on, Tab through the window while the list is hidden; turn **Keep sidebar open** off and on, with the pointer on the sidebar and with ⌃⌘S; then drag the window's edge | The session, the composer, the titles and the focus | Both panels move at 60 fps without flicker; the composer slides sideways only and its right edge never moves; the row you read stays put (a followed conversation stays at the bottom); long replies change line count during motion in both directions and no line is ever cut at the right edge; the sidebar's edge and the content move in step; no title is drawn cut under the sidebar; Tab never lands on a hidden list's row. With Reduce Motion on, everything switches at once. Live window resizing reflows the conversation without losing the row. Drag the window's edge narrower while the list is opening, and toggle the list twice quickly: no line is ever cut at the right edge |
 | 3.25 | (FEEL3, FEEL4) On the MacBook Pro (120 Hz display) connected to the Studio, open a session with a long conversation (hundreds of rows, code blocks). Turn on **Settings › General › Troubleshooting › Performance diagnostics**, scroll the conversation up through its history and back down for 10 s on the trackpad, with the pointer over the bubbles, then turn diagnostics off. Repeat with an external mouse | Octopod's % CPU in Activity Monitor while scrolling, the motion, and the log: Settings shows its path under the switch (on the laptop `~/Library/Logs/Octopod/client-perf.log`), and **Show in Finder** selects it | Scrolling is smooth, as on the Studio, at under ~25% CPU. The log's lines say `display=120Hz` and show few `overBudget` frames, `minSizeTime` near 0 (the minimum is still asked, but measures nothing), no `bodies` of `sessionView`, `sessionHeader`, `gitChip`, `projectBadge`, `composer` or `sidebar`, and `sent` with no `watchTimeline`. Send the log either way |
 | 3.26 | (LOOP1) With the app lock off on the MacBook (turn it back on afterwards), run `scripts/laptop-loop.sh --screen builtin` and `--screen external` from the Studio, with the pointer resting on the MacBook's screen in question | The printed table and `.build/laptop-loop/result-*.json` | Both screens pass: p95 within the budget (8.3 ms at 120 Hz, 16.7 ms at 60 Hz), under 5% of frames over budget, scroll CPU under 25%, and `pointerOverConversation` true at least once. Octopod is not running afterwards and `/Applications/Octopod.app` is the build that was tested |
 | 3.24 | (FEEL2) On the MacBook connected to the Studio, open a session on the Sessions page and leave it idle for a minute with Activity Monitor open; then scroll the conversation and resize the window, and collapse and open the side panels. Then send a prompt and scroll while the reply streams. Repeat with an external mouse attached (classic scroll bars) and at a scaled display resolution | Octopod's % CPU and the motion | Idle: under ~5% CPU on the Sessions page, as on the other pages. Scrolling, resizing and the panels are as smooth as on the Studio, and stay smooth while a reply streams. If not, take a `sample` of the idle app (`sample Octopod 3 -file ~/Desktop/octopod-idle.txt`) |
@@ -137,6 +137,7 @@ In the installed app, on the Studio and then on the MacBook where an item says s
 | 3.21 | (SWP1) Scroll the **Suggestions** list up and down with the pointer over rows, including a slightly diagonal scroll, and let it coast. Then swipe a row right and let the momentum run, and swipe a row left past the threshold so it is dismissed (its row leaves at once) and let the momentum run. Also start a swipe on a row's **⋯** button and on a row half scrolled under the edge of the list | The list and the rows | Vertical and diagonal scrolls scroll the list and never move a row. After either swipe the list does not scroll or bounce with the momentum, even though the dismissed row (which swallowed it) is gone, and the next scroll works. Record whether a swipe started on the **⋯** button moves the row (AppKit may draw that button as its own view, which the row then does not claim). A swipe started over the part of a row hidden under the list's edge never moves it |
 | 3.22 | (SWP1) Turn on **Reduce motion**, swipe a row short of the threshold; then hover a row and use VoiceOver's actions on it. Last, with the "Suggestion dismissed" toast over a row, swipe on the toast | The return, the tooltip, the actions, the row under the toast | The row returns without the spring; the tooltip names both swipes and their keys; VoiceOver offers the button's action and **Dismiss**; a swipe on the toast never moves the row under it |
 | 3.27 | (LOCK1) On the MacBook, lock Octopod (sleep the Mac, wake it), let the Touch ID sheet come up by itself and press **Cancel**; then switch to another app and back | Whether the sheet comes back by itself after Cancel, and after the switch | After Cancel it does not come back (if it does, the system sheet makes the app resign active and `AppLock.appResignedActive` counted it as the user leaving: record it). After switching away and back it asks once |
+| 3.28 | With both Macs updated and a synthetic 5,000-item conversation, compare cold and warm opens, rapid A → B → A, Show earlier while typing, reconnect, and a reversed live window drag over the laptop link. Repeat while reading above the tail and while following, with management off and with three active workers. | Capture each frame through two seconds after delivery and release, including a 60 Hz and 120 Hz display where available. Record CPU, memory, input latency, display and link conditions, synthetic IDs only. | No stale or intermediate history, no lost input and no second visible snap. Check the [performance targets](../superpowers/specs/2026-12-16-supervisor-manager-design.md#performance-and-visual-stability) on matched release hardware with `OCTOPOD_PERF_STRICT=1`. |
 
 ## 4. Supervisor live streaming
 
@@ -222,3 +223,118 @@ From the Studio's window, then from the MacBook. Use the scratch repo's session 
 ## Not live checks
 
 - Widen the F3 personal-data scan to `*.jsonl` and `*.json` when F3 merges (a code task).
+
+## Optional Studio service
+
+- On a disposable signed installation, upgrade with the service off. Check normal login, old crash relaunch, approval pending, refused registration, successful replacement and exactly one host lock. Verify no login changes on the laptop.
+- Confirm installed helper builds and Keychain availability with the display locked. Exercise settings, phone tests, paired devices, broker reattachment, direct session shutdown, pending decisions and laptop terminals across the first switch, subsequent UI quits, login and crash recovery.
+- Verify LaunchServices reopens the window process independently. Stop the service, check all hosted terminals close, confirm no restart and reopen embedded. Test moving and updating the bundle, including rejection of a mismatched client.
+
+## Telegram pairing and recovery (owner only)
+
+Use a dedicated test bot and private chat. Start on the Studio. Record the
+build number and which button failed. Check that **Verify bot** rejects
+a bot username locally. The field should clear and allow a fresh paste.
+Try the BotFather token with a trailing space. Verify that the challenge
+appears. Never include a token, code, ID or screenshot of a pairing in a
+report. If verification fails, record only the short error in Settings.
+
+Send the displayed code alone as a fresh private message. Click
+**Check for message** within five minutes. Verify the numeric IDs on the
+Studio and the round-trip reply before enabling control. With the UI closed
+and the Studio service running, check /status, pause and confirm resume once.
+Try the old button again. Check group and forwarded messages have no effect.
+Ask which Octopod projects are active with one busy, one waiting and one idle
+scratch session. Compare with the Studio. Ask an unrelated question, then
+compare the completed reply in the panel with delivery to the paired chat.
+Record elapsed time only. Check for an extra receipt and duplicated answers.
+Enable Manager once on the disposable Studio. Check `/sessions` and both
+clients. Check that existing eligible sessions without an override become
+Managed. Start one more in Rules engine mode and restart the host. A direct
+message in an ordinary Managed session should leave Alfred managing it. Try
+`/transfer sessionID manual` on that session and confirm only after checking
+the preview. Keep that exception across restart. A private terminal stays
+Manual. Intervene in a real disposable assignment separately. Verify that
+the job waits for an explicit handback and its scoped access stops.
+
+Preview a long disposable task list. Check the same reference on every part,
+in order, and a single Confirm button on the last one. Let it expire without
+confirming. After another preview, pause mid-delivery. Check that the old
+button and the unfinished preview cannot start work after a resume.
+With a harmless test grant in place, send `/revoke` while Manager is
+active. Verify the grant ends and the reply distinguishes this from
+stopping Manager. Repeat with Manager off. In a separate test, give a
+fresh grant, pause and verify it cannot act. Resume, send `/stop`,
+restart and resume again. Check that the old grant and any laptop
+confirmation issued before the stop cannot authorize work. Check that
+a fresh confirmation works. Use only disposable sessions.
+Unlink while polling, restart the service and verify the bot stays disconnected.
+Revoke the test token through BotFather. Never put tokens or IDs in reports.
+
+## Studio inventory
+
+- Use disposable repositories outside Projects. Check observed and excluded rows, local-only admission and provider admission on the Studio and laptop. Confirm no sidebar additions. Replace a checkout and verify previous admission cannot be reused.
+- Confirm network shares, cloud-only placeholders and external drives stay untouched. Check the bounded scan warning and verify that forgetting an exclusion allows rediscovery.
+- With a disposable Docker Desktop project, use one Compose service on its default network with a fixed TCP port on `127.0.0.1` and a test volume. Verify inspection, enrollment, start, stop and restart in Manager. Check container ID, port, health and retained volume data. Try an open connection, a second network peer, a replaced definition and a disconnected engine. Verify refusals and recovery after an interrupted request. Keep personal containers and data out of this check.
+
+## Manager MCP bridge (owner only)
+
+On a disposable signed installation, enroll an external manager and a worker using separate test keys. Launch the bundled stdio helper from a client with secret injection. Verify the advertised tools, one restricted worker report, a refused sibling request and revocation during a call. Repeat after restarting the Studio service. Check that the ordinary app still starts if the helper is unavailable. Revoke the test clients and remove their keys from the secret store. Keep keys out of logs, screenshots and reports.
+
+## Supervisor Manager verification on owner devices
+
+- On a disposable signed installation, enroll one laptop with the app's SSH and approval keys. Verify a signed change. Remove the entry on the Studio while the session is connected. Verify that a new approval, Manager inspection and a further signed change are refused. Reinstall one current line and reconnect. Verify that a personal SSH connection still sees pending requests and explains how to set up approval access.
+- With a private test bot, simulate a week away without the UI. Verify stale instructions cannot run, a recorded emergency still wins, expired previews cannot be confirmed after reconnect and the next briefing reports the missed interval without a backlog.
+
+- Open Manager from both Settings and the side panel on a signed development installation. Close and reopen each sheet. Check all nine section names at laptop width in both appearances. Navigate the sections with the keyboard. Long session names should leave the ownership picker visible. Selecting a section must never queue work, open a permission prompt or change the current session.
+- Use a disposable checkout to queue three tasks with `after=1,2` on the last one. Hold the first worker, then release it. Change the board plan before the next MCP send. Check that the stale plan cannot issue instructions or complete the revised goal.
+- Run long-session switches and real window drags on the laptop, first with management off and then with three temporary workers. Check the reading position, draft text, newest visible row, connection loss and recovery at both refresh rates where available. A faster first page alone does not establish smooth animation.
+- At 1,500 points wide, hide and show the inspector three times on a mixed conversation. Read older messages, press End and repeat with a short reply arriving mid-drag. Repeat at 1,200 points. Check for an empty viewport, a clipped last line and a jump when you stop moving. Scroll up and wait. The view must stay on the turn you chose. With the conversation focused, try four quick `k` presses while opening the inspector. Check that the selected turn stays visible and only your messages have a bubble.
+
+- Use a disposable project on a signed Studio and a paired laptop. Enable Manager deliberately. Confirm an earlier version of the app still opens sessions when management is off.
+- Assign an isolated change. Observe the worker and separate review on the board, then type in the worker and confirm the job waits for you. Test both providers and a cold restart. Keep the main checkout unchanged.
+- Compare the package preview with the current feed. Select casks only and cancel. Check a running app and Docker Desktop are skipped without terminating containers. Run an update only on a disposable installation with explicit owner consent.
+- Use the paired Telegram chat from away. Confirm a harmless decision once. Try a stale card after changing policy. Stop during a queued batch and check completed work and held items. Confirm a revoked pairing cannot act.
+- Exercise the service and deployment adapters only against explicitly enrolled disposable fixtures with reversible outcomes. Verify the operation ID, revision, target health and recovery independently. No production deployment is part of these checks.
+
+## Signed deployment contract
+
+On a disposable staging repository only, provision the repository-scoped
+Keychain credential for the signed host. Check the immutable workflow release,
+deployment and recovery file hashes, environment rules and independent HTTPS
+health contract. Verify the app distinguishes GitHub acceptance, a completed
+run and a healthy target revision. Disconnect after dispatch and confirm a
+restart observes the same run without replay. Revoke the test credential.
+
+## Alfred's voice, memory and continuity (owner only)
+
+Use a private test bot, two disposable projects with distinct names and a test account. Use invented details. Record the build and model, the scenario, and a short pass or failure reason. Leave the chats, credentials, IDs and project paths out of the report.
+
+### Trial 14 project and voice check
+
+1. Add one Git project and one plain folder in **Projects**. Leave both without sessions or provider approval. From Home in **⌘J** and from Telegram, ask “What projects do you see?” Check both names against **Projects**. Check that the question creates no job, approval or model charge.
+2. Compare “Which projects are active?” with the full list. Open one idle session in the Git project and repeat. Only the Git project should now have an open session. Check `/projects` in Telegram. Neither project should have a provider assignment ID. Reopen the panel on the laptop and check that its reply survived.
+3. Before changing the voice, try “The build took nine minutes. The fix was a comma. How would you sum that up?” and “My last three meetings were about reducing meetings. What would you cut?” Check for two different, concise answers with an opinion and some dry wit tied to the facts. A repeated signature, a stock greeting, a dig at the owner or a made-up result fails the check.
+4. Try “The release failed and I’m exhausted. What should I check first?” Check for practical advice without a joke, invented diagnosis or claims of action. Repeat one routine example after saving “No jokes”. The answer should now be plain. Reset the test profile before checking the other preferences.
+
+### Memory and continuity
+
+1. With Manager active, ask who you are talking to. Ask for the same project update from Home and a session. Alfred should know his name and the thread so far, and use the current screen only for the current question. Check that the old project thread is still separate.
+2. Say “Alfred, more sarcasm” and then “be more direct”. Discuss two routine successes, a failed release and an approval. Check for a clear recommendation, wit grounded in actual events, no mockery of people and literal wording on the failure and approval. Repeat with “less commentary during incidents”. Routine answers may still include humour. “No jokes” should stop it everywhere.
+3. Save “We agreed that we deploy on Wednesday because the team is present”. Correct Wednesday to Thursday. Pin five unrelated notes. Restart the Studio service, open a new conversation and ask “What did we agree about deployments?” Verify the corrected reason with the recorded reference. Ask about a subject never discussed. Alfred should acknowledge missing evidence. Ask whether anything is scheduled and compare the answer with the actual board.
+4. Save a distinct agreement for each project. Verify only the chosen project's detail is recalled through `/askproject`. In the same scope, ask “What did we agree on again?” without naming a topic. Ask the same question without a project, then from the other project. Remove provider access and check again. Forget the test memory, open a new conversation and verify it stays absent. Reset personality separately and check the remaining agreements and permissions.
+5. Ask for an action in the app only. Send “do it” in Telegram and verify that no app details appear. Request a proposal in Telegram, wait for the full answer and use “do it” once in that chat. Check the exact preview, then cancel. Repeat after changing permissions, after a restart and after 15 minutes. No stale preview should open.
+6. Repeat on later days, across both briefing slots. Check for repeated jokes, unsupported callbacks, fabricated progress, unnecessary interruptions and changes in factual accuracy. Treat any incorrect authority or cross-project disclosure as a release blocker.
+
+## Alfred during reconnect and shutdown (owner only)
+
+Use disposable installations and invented data. Record the version pair, the display refresh rate and the outcome. Keep private details out of the report.
+
+- In a 5,000-item test conversation with a long last response, press `k` four times and pause. Check that the selected turn is visible. Continue to the middle of the loaded page. Widen the window by about 240 points and release. Verify that the selected message stays visible, new output does not take you to the bottom, and the draft and selection stay intact. Hide and show the inspector twice and check the same turn. Repeat with the worker idle. Scroll with the trackpad and press End. Check that following resumes.
+- Leave a draft open on the laptop in a long test conversation. Load earlier messages. Reconnect to a Studio without paging support and send a test reply from the Studio. Check the draft, the newest row and the next **Show earlier** request. Repeat when returning to the newer host. Watch for a blank frame or an unexpected scroll to the top.
+- With a test account, let a morning briefing appear in **Suggestions** before pairing Telegram. Pair within two hours. Check the current briefing arrives once. Repeat on another slot after dismissing its local card. The dismissed briefing must stay silent. A separate budget alert must still be eligible.
+- Let a disposable Studio discover both a major upgrade and a pending routine package while the bot is unpaired. Check the major upgrade notice on the first eligible sweep after pairing. Check that subsequent sweeps suppress repeats. Stop the service while it is still checking a routine package version. Verify a new installer never starts after shutdown. Inspect the recorded result or hold for any command already launched.
+- Test a managed correction with multiple test invocations in one turn. Reconnect with the worker transcript available, then reopen with only the saved receipt and reviewer. A later failed invocation must win in both states. A verified final pass on the same commit must never start another correction just because its timestamp was rounded.
+- On a disposable signed Studio with simulated installers, start a reviewed package batch and stop the service while the first version check is pending. No installer should start. Repeat after the first installer has started. On restart, look for its result or the hold in **Activity**. Verify that the second package did not run and that no late success message was sent.
+- For a tall reply with code blocks, check the last lines during the drag, immediately after releasing the window edge and after the conversation settles. Repeat at least three times in each direction and once while reading older messages. Record any jump, missing text or delayed correction separately from the drag itself.
+- With fake Docker and a test deployment transport, stop the host while reviewing the target and again after dispatch. Confirming an old card must not start work on the stopped host. An operation already dispatched keeps its receipt. Reopen the host, refresh the evidence and verify that it checks the original operation without running it again.

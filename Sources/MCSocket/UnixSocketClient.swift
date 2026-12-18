@@ -3,6 +3,7 @@ import Dispatch
 import Foundation
 import MCProtocol
 import Synchronization
+import Security
 
 /// Connects to a `UnixSocketServer`.
 public enum UnixSocketClient {
@@ -49,6 +50,65 @@ public actor LineConnection {
     /// (`LOCAL_PEERPID`, then `proc_pidpath`); `nil` when that process is gone.
     public nonisolated var peerExecutable: String? {
         PeerCredentials.pid(of: handle.fd).flatMap(ProcessIdentity.executable)
+    }
+
+    /// Sensitive local RPCs require our signed binary on both ends. Bind the
+    /// dynamic signing check to the kernel audit token, which includes PID generation.
+    public nonisolated var peerRunsSameCode: Bool {
+        let own: SecCode? = Self.signingResult { SecCodeCopySelf(SecCSFlags(), &$0) }
+        return matchesPeer(own.flatMap(Self.codeHash))
+    }
+
+    /// Missing credentials never match, even when both hashes are unavailable.
+    nonisolated func matchesPeer(_ expected: Data?) -> Bool {
+        guard let expected else { return false }
+        return peerCodeHash == expected
+    }
+
+    /// A signed sibling helper has its own code directory hash. Check the
+    /// kernel peer's image against this exact copy, including ad hoc builds.
+    public nonisolated func peerMatchesExecutable(at url: URL) -> Bool {
+        var image: SecStaticCode?
+        guard let path = realpath(url.path, nil) else { return false }
+        defer { free(path) }
+        guard let expectedPath = String(validatingCString: path), peerExecutable == expectedPath,
+              SecStaticCodeCreateWithPath(url as CFURL, SecCSFlags(), &image) == errSecSuccess,
+              let image, let expected = Self.staticHash(image) else { return false }
+        return peerCodeHash == expected
+    }
+
+    private nonisolated var peerCodeHash: Data? {
+        var token = audit_token_t()
+        var size = socklen_t(MemoryLayout.size(ofValue: token))
+        guard getsockopt(handle.fd, SOL_LOCAL, LOCAL_PEERTOKEN, &token, &size) == 0,
+              size == MemoryLayout.size(ofValue: token) else { return nil }
+        return Self.guestHash(token)
+    }
+
+    static func guestHash(_ token: audit_token_t) -> Data? {
+        let attributes = [kSecGuestAttributeAudit as String: withUnsafeBytes(of: token) { Data($0) }]
+        var peer: SecCode?
+        let flags = SecCSFlags()
+        guard SecCodeCopyGuestWithAttributes(nil, attributes as CFDictionary, flags, &peer) == errSecSuccess,
+              let peer, SecCodeCheckValidity(peer, flags, nil) == errSecSuccess else { return nil }
+        return Self.codeHash(peer)
+    }
+
+    private nonisolated static func codeHash(_ code: SecCode) -> Data? {
+        let binary: SecStaticCode? = signingResult { SecCodeCopyStaticCode(code, SecCSFlags(), &$0) }
+        return binary.flatMap(staticHash)
+    }
+
+    private nonisolated static func staticHash(_ binary: SecStaticCode) -> Data? {
+        let info: CFDictionary? = signingResult { SecCodeCopySigningInformation(binary, SecCSFlags(), &$0) }
+        return (info as? [String: Any])?[kSecCodeInfoUnique as String] as? Data
+    }
+
+    /// Security.framework outputs are usable only when the call succeeded.
+    static func signingResult<T>(_ copy: (inout T?) -> OSStatus) -> T? {
+        var result: T?
+        guard copy(&result) == errSecSuccess else { return nil }
+        return result
     }
 
     /// The next line without its newline, or `nil` at end of stream or after `close()`.

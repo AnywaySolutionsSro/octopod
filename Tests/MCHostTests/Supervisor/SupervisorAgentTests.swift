@@ -58,9 +58,9 @@ private func withAgent(
             ])])])]))
             #expect(!request.text.contains(testKey))
             #expect(request.headers["x-api-key"] == testKey)
-            // Haiku: 1000 in × $1 + 100 out × $5 per MTok, plus 5 %.
+            // Haiku short context: 1000 in × $0.10 + 100 out × $0.50 per MTok, plus 5 %.
             #expect(gate.settled.count == 1)
-            #expect(abs(gate.settled[0].1 - 0.0015 * 1.05) < 1e-12)
+            #expect(abs(gate.settled[0].1 - 0.00015 * 1.05) < 1e-12)
             #expect(gate.reserved[0] == gate.settled[0].0)
         }
     }
@@ -178,7 +178,7 @@ private func withAgent(
     @Test func runCapStopsBeforeTheNextRequest() async throws {
         let expensive = Responses.message(
             [.object(["type": .string("tool_use"), "id": .string("t"), "name": .string("list_dir"), "input": .object(["path": .string(".")])])],
-            stop: "tool_use", usage: Responses.usage(input: 150_000, output: 0))
+            stop: "tool_use", usage: Responses.usage(input: 300_000, output: 0))
         try await withAgent([.reply(expensive), .reply(expensive), .reply(expensive)]) { result, http, _, _ in
             #expect(result == .failure(.runCap))
             #expect(http.requests.count == 2)

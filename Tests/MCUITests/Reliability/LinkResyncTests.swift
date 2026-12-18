@@ -31,6 +31,7 @@ import Testing
         #expect(dropped.rows == control.rows)
         // Each reconnect asked only for what came after the newest row held.
         let watches = dropped.sent.filter { if case .watchTimeline = $0 { true } else { false } }
+        #expect(!dropped.sent.contains { if case .watchTimelinePage = $0 { true } else { false } })
         #expect(watches.count == 4)
         #expect(watches.dropFirst().allSatisfy { if case .watchTimeline(_, .some) = $0 { true } else { false } })
     }
@@ -68,7 +69,7 @@ import Testing
         store.showEarlier()
         host.model.conversationScrolled(distanceFromBottom: 4_000, byUser: true, in: session)
         #expect(!store.follower.isFollowing)
-        let anchor = store.rows[20].id
+        let anchor = try #require(store.rows.dropFirst(20).first?.id)
         #expect(store.visibleRows.contains { $0.id == anchor })
         // The host restarted: it no longer holds the client's newest id, so it resets.
         host.restore(announcing: [.ping], resetTo: Array(items.dropLast()))

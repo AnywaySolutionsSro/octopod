@@ -34,8 +34,9 @@ readonly MAX_JOURNAL_MB="${SOAK_MAX_JOURNAL_MB:-72}"
 readonly MAX_ROWS="${SOAK_MAX_ROWS:-5000}"
 SAMPLES=""
 SWIFT=1
-SEEN_LINES=0
+SEEN_BYTES=0
 LAST_STATUS=""
+WORKED=0
 
 # An agentscript of `turns` turns: the handshake of the recorded fixture, then per turn the
 # message, `init`, twelve streamed replies and the result, paced with delayMs.
@@ -73,23 +74,59 @@ for step in out:
 PY
 }
 
-# The rows the host holds for the session: the items a fresh watch is sent. That answer is
-# whole items in `timeline` messages (`reset` first); appends only follow later growth.
+# Sample exactly one idle replay. Counting new live rows during replay
+# would double count a row evicted while the reset was in flight.
 host_rows() {
     local mark
-    mark="$(wc -l < "$PH_WORK/out" | tr -d ' ')"
+    mark="$(wc -c < "$PH_WORK/out" | tr -d ' ')"
     ph_send "$(jq -cn --arg s "$SESSION" '{unwatchTimeline: {sessionId: $s}}')"
     ph_send "$(jq -cn --arg s "$SESSION" '{watchTimeline: {sessionId: $s, after: null}}')"
-    sleep 3
-    tail -n +"$((mark + 1))" "$PH_WORK/out" | jq -cR --arg s "$SESSION" 'fromjson? | select(.timeline.sessionId == $s) | .timeline.items[].id' \
-        | sort -u | wc -l | tr -d ' '
+    python3 -I - "$PH_WORK/out" "$mark" "$SESSION" "msg_${1}_11:t0" <<'PY'
+import json, sys, time
+path, offset, session, last = sys.argv[1:]
+deadline = time.monotonic() + 15
+rows = None
+with open(path, "rb") as stream:
+    position = int(offset)
+    partial = False
+    if position:
+        stream.seek(position - 1)
+        partial = stream.read(1) != b"\n"
+    while time.monotonic() < deadline:
+        stream.seek(position)
+        line = stream.readline()
+        if not line.endswith(b"\n"):
+            time.sleep(0.02)
+            continue
+        position = stream.tell()
+        if partial:
+            partial = False
+            continue
+        event = json.loads(line).get("timeline")
+        if not event or event["sessionId"] != session:
+            continue
+        if event["reset"]:
+            rows = set()
+        if rows is not None:
+            rows.update(item["id"] for item in event["items"])
+            if last in rows:
+                print(len(rows))
+                sys.exit(0)
+sys.exit("incomplete idle timeline reset")
+PY
 }
 
 sample() {
-    local minute=$1 rss journal rows
+    local minute=$1 target_turn=$2 rss journal rows deadline
     rss=$(( $(ps -o rss= -p "$PH_HOST_PID" | tr -d ' ') / 1024 ))
     journal=$(( $(du -sk "$PH_ROOT/agents" 2>/dev/null | awk '{print $1}') / 1024 ))
-    rows="$(host_rows)"
+    deadline=$((SECONDS + 35))
+    while [[ "$LAST_STATUS" != idle || "$WORKED" != 1 ]]; do
+        (( SECONDS < deadline )) || ph_fail "session did not settle for the row sample"
+        sleep 0.1
+        poll_status
+    done
+    rows="$(host_rows "$target_turn")" || ph_fail "missing reset or last reply for turn $target_turn"
     printf '%s,%s,%s,%s\n' "$minute" "$rss" "$journal" "$rows" | tee -a "$SAMPLES"
     (( rss <= MAX_RSS_MB )) || ph_fail "host RSS ${rss} MB over ${MAX_RSS_MB} MB at minute $minute"
     (( journal <= MAX_JOURNAL_MB )) || ph_fail "journal ${journal} MB over ${MAX_JOURNAL_MB} MB at minute $minute"
@@ -101,16 +138,36 @@ sample() {
     fi
 }
 
-# Reads the lines that came since the last call (whole lines only) and keeps the session's
-# latest status in LAST_STATUS.
+# Seek to the last complete line. Scanning the whole replay log on every
+# poll progressively delayed the next prompt as the history grew.
 poll_status() {
-    local total status
-    total="$(wc -l < "$PH_WORK/out" | tr -d ' ')"
-    (( total > SEEN_LINES )) || return 0
-    status="$(sed -n "$((SEEN_LINES + 1)),${total}p" "$PH_WORK/out" \
-        | jq -rR --arg s "$SESSION" 'fromjson? | .event._1.sessionUpdated._0 // empty | select(.id == $s) | .status' | tail -n 1)"
-    SEEN_LINES=$total
+    local status
+    read -r SEEN_BYTES WORKED status < <(python3 -I - "$PH_WORK/out" "$SEEN_BYTES" "$SESSION" "$WORKED" <<'PY'
+import json, sys
+path, offset, session, worked = sys.argv[1:]
+position, status = int(offset), ""
+with open(path, "rb") as stream:
+    stream.seek(position)
+    while True:
+        line = stream.readline()
+        if not line.endswith(b"\n"):
+            break
+        position = stream.tell()
+        if b'"sessionUpdated"' in line:
+            row = json.loads(line).get("event", {}).get("_1", {}).get("sessionUpdated", {}).get("_0", {})
+            if row.get("id") == session:
+                status = row["status"]
+                if status in ("interrupted", "errored", "done"):
+                    break
+                if status == "working":
+                    worked = "1"
+print(position, worked, status)
+PY
+    )
     [[ -z "$status" ]] || LAST_STATUS=$status
+    case $LAST_STATUS in
+        interrupted | errored | done) ph_fail "the session became $LAST_STATUS" ;;
+    esac
 }
 
 real_speed() {
@@ -126,7 +183,7 @@ real_speed() {
     # shellcheck disable=SC2119 # ph_start_host takes no arguments here.
     ph_start_host
     ph_connect
-    local turn=1 ended=0 worked=0 started next_sample=1 wanted=$(( MINUTES * 60 / 16 ))
+    local turn=1 ended=0 started next_sample=1 wanted=$(( MINUTES * 60 / 16 ))
     ph_send "$(jq -cn --arg p "$project" '{startSession: {projectPath: $p, prompt: "Turn 1", agent: "claude", permissionMode: "rules"}}')"
     SESSION="$(ph_await ".event._1.sessionUpdated._0 | select(.projectPath == \"$project\")" | jq -r '.event._1.sessionUpdated._0.id')"
     [[ -n "$SESSION" ]] || ph_fail "the session did not start"
@@ -135,24 +192,26 @@ real_speed() {
     started=$SECONDS
     while (( SECONDS - started < MINUTES * 60 )); do
         poll_status
-        case $LAST_STATUS in
-        working) worked=1 ;;
-        idle)
-            if (( worked )); then
-                ended=$((ended + 1))
-                worked=0
-                turn=$((turn + 1))
-                ph_send "$(jq -cn --arg s "$SESSION" --arg t "Turn $turn" --arg c "$(uuidgen)" '{sendText: {sessionId: $s, text: $t, clientId: $c}}')"
-            fi ;;
-        interrupted | errored | done) ph_fail "the session became $LAST_STATUS after $ended turns" ;;
-        esac
-        if (( SECONDS - started >= next_sample * 60 )); then
-            sample "$next_sample"
+        (( SECONDS - started < MINUTES * 60 )) || break
+        if (( next_sample < MINUTES && SECONDS - started >= next_sample * 60 )); then
+            sample "$next_sample" "$turn"
             next_sample=$((next_sample + 1))
+            poll_status
+            (( SECONDS - started < MINUTES * 60 )) || break
+        fi
+        if [[ "$LAST_STATUS" == idle && "$WORKED" == 1 ]]; then
+            ended=$((ended + 1))
+            WORKED=0
+            turn=$((turn + 1))
+            ph_send "$(jq -cn --arg s "$SESSION" --arg t "Turn $turn" --arg c "$(uuidgen)" '{sendText: {sessionId: $s, text: $t, clientId: $c}}')"
         fi
         kill -0 "$PH_HOST_PID" 2>/dev/null || ph_fail "the host exited"
-        sleep 1
+        sleep 0.25
     done
+    # Sampling may wait for an in-flight turn. Only completions observed
+    # inside the timed interval count toward throughput.
+    sample "$MINUTES" "$turn"
+    poll_status  # A failure during sampling also fails the run.
     (( ended >= wanted )) || ph_fail "only $ended turns ended in $MINUTES minutes; at least $wanted were due"
     ph_log "PASS real speed: $ended turns ended in $MINUTES minutes"
     cat "$SAMPLES"
@@ -170,6 +229,7 @@ main() {
         esac
         shift
     done
+    [[ "$MINUTES" =~ ^[1-9][0-9]*$ ]] || ph_fail "minutes must be a positive integer"
     ph_require tmux jq python3 git uuidgen openssl
     [[ -x "$PH_APP" ]] || ph_fail "$PH_APP not found: run swift build, or pass --app"
     if (( SWIFT )); then

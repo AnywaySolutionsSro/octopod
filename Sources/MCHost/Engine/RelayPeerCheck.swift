@@ -15,15 +15,17 @@ import MCSocket
 /// is the operating system's, not this check's (SECURITY.md).
 public struct RelayPeerCheck: Sendable {
     let admits: @Sendable (LineConnection) -> Bool
+    public typealias Enrollment = @Sendable (_ fingerprint: String, _ presence: String) -> Bool
+    private(set) var enrolled: Enrollment?
 
     /// Only a peer whose executable is the file at `relay` (the same file, not just the
     /// same name: compared by device and inode).
-    public static func executable(at relay: URL) -> RelayPeerCheck {
-        RelayPeerCheck { connection in isSameFile(connection.peerExecutable, relay.path) }
+    public static func executable(at relay: URL, enrolled: Enrollment? = nil) -> RelayPeerCheck {
+        RelayPeerCheck(admits: { connection in isSameFile(connection.peerExecutable, relay.path) }, enrolled: enrolled)
     }
 
     /// No connection may announce a device.
-    public static let nobody = RelayPeerCheck { _ in false }
+    public static let nobody = RelayPeerCheck(admits: { _ in false }, enrolled: nil)
 
     /// True when both paths name one existing regular file. Never for a peer that is gone
     /// (`first` nil).

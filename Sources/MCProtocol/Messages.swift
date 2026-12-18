@@ -96,6 +96,7 @@ public enum ClientMessage: Codable, Sendable, Hashable {
     /// Starts streaming a session's conversation to this client: everything after the
     /// item `after` (all of it when nil), then each new or updated item as it happens.
     case watchTimeline(sessionId: String, after: String?)
+    case watchTimelinePage(sessionId: String, watch: UUID, cursor: TimelineCursor?, earlier: Bool)
     case unwatchTimeline(sessionId: String)
     /// Project page: subscribes this client to the project's supervisor state.
     case openProject(projectPath: String)
@@ -397,6 +398,7 @@ public enum ClientMessage: Codable, Sendable, Hashable {
     /// Subscribes this client to the live grants: answered with `grants`, sent again on every
     /// change, to every client that opened them.
     case openGrants
+    case manageSupervisor(ManagerCommand, revision: UUID, proof: PresenceProof? = nil)
     /// The user gives a grant. The host refuses it while `SupervisorConfig.grantsEnabled` is off,
     /// and from a laptop without a presence proof of exactly this draft
     /// (`PresenceStatement.giveGrant`).
@@ -502,6 +504,7 @@ public enum ServerMessage: Codable, Sendable, Hashable {
     /// the first `offset` Unicode scalars of the item's text. Only to a client that announced
     /// `ClientFeature.timelineAppend`; an older client gets the whole item in `timeline`. A
     /// client whose item is not `offset` scalars long asks for the item again.
+    case timelinePage(sessionId: String, watch: UUID, page: TimelinePage)
     case timelineAppend(sessionId: String, itemId: String, offset: Int, text: String)
     /// One piece of a line longer than `LineParts.splitAbove`, to a client that announced
     /// `ClientFeature.lineParts`: the pieces of one `id`, `index` 0, 1, … in order, joined,
@@ -645,6 +648,7 @@ public enum ServerMessage: Codable, Sendable, Hashable {
     /// Whether grants are switched on, the live grants and the sessions started under a grant
     /// (`HostFeature.grants`): to a client that opened them, and again on every change.
     case grants(GrantsState)
+    case managerState(ManagerState)
     /// The answer to `ClientMessage.auditEntries`: given, used, revoked and expired, newest first.
     case auditEntries([GrantActivity])
     /// The answer to `ClientMessage.supervisorHelping`: the last seven days' counts.

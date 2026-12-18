@@ -83,35 +83,55 @@ extension SupervisorService {
     /// with the count of the rest. Every title and detail is cleaned and bounded. An
     /// unreadable store gives an empty feed (logged).
     func suggestions(projectPath: String?) -> (items: [Suggestion], more: Int) {
-        let feed = SuggestionStore(store: sessions)
         do {
-            let checked = try feed.visible(now: clock(), projectPath: projectPath)
-            let ideas = try ideaSuggestions(projectPath: projectPath, feed: feed)
-            let merged = (checked.items + ideas.items).map(Self.cleaned).sorted(by: Self.feedOrder)
-            let shown = Array(merged.prefix(SuggestionStore.maxShown))
-            return (shown, checked.more + ideas.more + merged.count - shown.count)
+            return try checkedSuggestions(projectPath: projectPath)
         } catch {
             log("supervisor: cannot read the suggestions: \(error)")
             return ([], 0)
         }
     }
 
+    /// Maintenance distinguishes a failed read from a successfully empty feed.
+    func checkedSuggestions(projectPath: String?) throws -> (items: [Suggestion], more: Int) {
+        let feed = SuggestionStore(store: sessions)
+        let checked = try feed.visible(now: clock(), projectPath: projectPath)
+        let ideas = try ideaSuggestions(projectPath: projectPath, feed: feed)
+        let merged = (checked.items + ideas.items).map(Self.cleaned).sorted(by: Self.feedOrder)
+        let shown = Array(merged.prefix(SuggestionStore.maxShown))
+        return (shown, checked.more + ideas.more + merged.count - shown.count)
+    }
+
+    /// Apply the requested kind before pagination so low-urgency items are reachable
+    /// even if the Home page contains only urgent updates.
+    func suggestionPage(projectPath: String?, kind: Suggestion.Kind, page: Int) throws -> (items: [Suggestion], more: Int) {
+        guard (1...50_000).contains(page), kind != .unknown else { throw ManagerIssue.invalid }
+        let feed = SuggestionStore(store: sessions)
+        let size = 20, offset = (page - 1) * size
+        if kind == .idea {
+            return try ideaSuggestions(projectPath: projectPath, feed: feed, offset: offset, limit: size)
+        }
+        let rows = try feed.allVisible(now: clock(), projectPath: projectPath)
+            .filter { $0.kind == kind }.sorted(by: Self.feedOrder)
+        return (rows.dropFirst(offset).prefix(size).map(Self.cleaned), max(0, rows.count - offset - size))
+    }
+
     /// The new ideas of the project (or of every project), as feed items: the newest
     /// `SuggestionStore.maxShown`, with the count of the rest. Left out: ideas muted as a
     /// kind, one by one, or by project (a mute whose subject is the project's path), and
     /// ideas snoozed until later.
-    private func ideaSuggestions(projectPath: String?, feed: SuggestionStore) throws -> (items: [Suggestion], more: Int) {
+    func ideaSuggestions(projectPath: String?, feed: SuggestionStore, offset: Int = 0,
+                         limit: Int = SuggestionStore.maxShown) throws -> (items: [Suggestion], more: Int) {
         let mutes = try feed.rawMutes().filter { $0.kind == Suggestion.Kind.idea.rawValue }
         guard !mutes.contains(where: { $0.subject == nil }) else { return ([], 0) }
         let hidden = Set(mutes.compactMap(\.subject)).union(try snoozedIdeas())
         if let projectPath {
             guard !hidden.contains(projectPath) else { return ([], 0) }
             let ideas = try ledger.openIdeas(projectPath: projectPath).filter { $0.status == .new && !hidden.contains($0.id.uuidString) }
-            return (ideas.prefix(SuggestionStore.maxShown).map(Self.suggestion), max(0, ideas.count - SuggestionStore.maxShown))
+            return (ideas.dropFirst(offset).prefix(limit).map(Self.suggestion), max(0, ideas.count - offset - limit))
         }
         let ids = try newIdeaIds().filter { !hidden.contains($0.id) && !hidden.contains($0.projectPath) }.map(\.id)
-        let ideas = try ids.prefix(SuggestionStore.maxShown).compactMap(UUID.init(uuidString:)).compactMap { try ledger.idea(id: $0) }
-        return (ideas.map(Self.suggestion), max(0, ids.count - SuggestionStore.maxShown))
+        let ideas = try ids.dropFirst(offset).prefix(limit).compactMap(UUID.init(uuidString:)).compactMap { try ledger.idea(id: $0) }
+        return (ideas.map(Self.suggestion), max(0, ids.count - offset - limit))
     }
 
     /// The ids and projects of every project's new ideas, newest first.
@@ -346,6 +366,9 @@ extension SupervisorService {
         guard updating == nil, !updates.gate.isRunning else { return [.error(UpdateRunner.Refusal.busy)] }
         let item: Suggestion?
         do {
+            if try ManagerJournal(store: sessions).read().updateClaim?.item.id == id {
+                return refused(ManagerIssue.uncertainUpdate.rawValue)
+            }
             item = try storedItem(id)
         } catch {
             log("supervisor: cannot read the suggestion to update: \(error)")
@@ -378,7 +401,7 @@ extension SupervisorService {
 
     /// The update ended: the feed takes what the re-check found (without the package just
     /// updated), and goes to whoever shows it.
-    private func finishUpdate(_ item: Suggestion, state: UpdateState, recheck: RecordingCheck) {
+    func finishUpdate(_ item: Suggestion, state: UpdateState, recheck: RecordingCheck) {
         updating = nil
         let feed = SuggestionStore(store: sessions)
         do {

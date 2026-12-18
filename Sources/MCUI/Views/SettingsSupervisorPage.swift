@@ -20,6 +20,9 @@ struct SupervisorSettingsPage: View {
                 title: "Supervisor",
                 subtitle: "Reads your projects and suggests what to do next, paid from your API credit."
             )
+            if let model, model.hostFeatures.contains(.developmentManager) {
+                ManagerButton(model: model)
+            }
             if let host, let key {
                 HostSettingsGate(host: host) { draft in
                     SupervisorSwitchCard(enabled: draft.supervisor.enabled, scheduledIdeas: draft.supervisor.scheduledIdeas)

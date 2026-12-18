@@ -90,8 +90,8 @@ struct SupervisorPanelActionTests {
     @Test func threadQuickActionsAndComposer() {
         let model = opened()
         let panel = model.supervisorPanel
-        #expect(SupervisorPanelThread.placeholder(panel).hasPrefix("Ask about anything"))
-        #expect(SupervisorPanelThread.placeholder(SupervisorPanelStore()) == "Loading the supervisor’s thread…")
+        #expect(SupervisorPanelThread.placeholder(panel).hasPrefix("I’m Alfred."))
+        #expect(SupervisorPanelThread.placeholder(SupervisorPanelStore()) == "Loading Alfred’s thread…")
         SupervisorQuickActionButton(model: model, action: .secondOpinion).send()
         #expect(sent.all.last == .sendSupervisorMessage(
             text: SupervisorQuickAction.secondOpinion.prompt,
@@ -101,7 +101,7 @@ struct SupervisorPanelActionTests {
         let composer = SupervisorPanelComposer(model: model, panel: panel)
         #expect(SupervisorPanelComposer.placeholder(model) == "Ask about what you're looking at…")
         model.removePanelContext()
-        #expect(SupervisorPanelComposer.placeholder(model) == "Ask the supervisor…")
+        #expect(SupervisorPanelComposer.placeholder(model) == "Ask Alfred…")
         panel.draft = "Hello"
         composer.send()
         #expect(sent.all.last == .sendSupervisorMessage(text: "Hello", context: nil))
@@ -112,7 +112,7 @@ struct SupervisorPanelActionTests {
         #expect(!composer.command(.cancel))
         #expect(!panel.isOpen)
         model.apply(.supervisorBudget(ProjectFixtures.budget(.stopped)))
-        #expect(SupervisorPanelComposer.placeholder(model) == "The supervisor is stopped for this month.")
+        #expect(SupervisorPanelComposer.placeholder(model) == "Alfred is stopped for this month.")
 
         let offline = Models.supervisorPanel { _ in }
         offline.apply(.reconnecting(attempt: 1))

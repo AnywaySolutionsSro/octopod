@@ -11,7 +11,7 @@ extension HostEngine {
     static let onceOnlyNotice = "Allowed this time only: this request can't be allowed for the whole session."
 
     /// What a wish comes to for the request it is about.
-    private enum Settlement {
+    enum Settlement {
         /// Not done, and why. The decision stays pending.
         case refused(String)
         /// Stored as `status`, then `answer` is written. `answered` is a question as it is
@@ -44,6 +44,17 @@ extension HostEngine {
         }
         guard let record = found else { return [.error(Self.unknownDecision)] }
         guard record.status == .pending else { return [.decisionState(record)] }
+        if wish.switchMode != nil, !compose.modeSwitches.insert(record.sessionId).inserted {
+            return [.error(Self.busyReason), .decisionState(record)]
+        }
+        defer { if wish.switchMode != nil { compose.modeSwitches.remove(record.sessionId) } }
+        // A stored rule is never replayable authority. Re-evaluate the live checkout
+        // before taking the request, while the broker still holds its original cwd.
+        if case .rule = wish.decider {
+            guard wish.decider == Self.managerTestDecider, wish.verdict == .allow,
+                  wish.scope == nil, wish.switchMode == nil, wish.form == nil, wish.answers == nil,
+                  managerTestAuthority(record) != nil else { return [.error(Self.doesNotFitError), .decisionState(record)] }
+        }
         // Taken by the decision's own id: the session and the request are the ones it was
         // held with, whatever the record says.
         guard let taken = pending.take(decision: id), let driver = registry.session(taken.sessionId) else {
@@ -88,7 +99,7 @@ extension HostEngine {
     /// be approved from the start, a request that still reads exactly as that record shows
     /// it, and an answer that fits (`ApprovalBroker.answer`); a request that changed since it
     /// was shown is denied, with a reason the user reads.
-    private static func settlement(of record: DecisionRecord, for request: ApprovalRequest, _ wish: DecisionWish) -> Settlement {
+    static func settlement(of record: DecisionRecord, for request: ApprovalRequest, _ wish: DecisionWish) -> Settlement {
         let note = wish.message.map { TextSanitizer.plain($0, maxLength: maxMessageLength) }
         let isQuestion = record.toolName == QuestionLimits.toolName
         guard wish.verdict == .allow else {
@@ -111,6 +122,13 @@ extension HostEngine {
             return .settled(
                 .denied, by: .rule(changedRule), reason: changedReason, answered: nil,
                 answer: refusal(of: request, message: changedReason))
+        }
+        // A fresh test grant can settle only the live, fully matched tool. Restores
+        // still go through ApprovalBroker.answer, which rejects all stored rule allows.
+        if wish.decider == Self.managerTestDecider {
+            guard case .tool = request.kind, !request.alwaysEscalate else { return .refused(doesNotFitError) }
+            return .settled(.allowed, by: wish.decider, reason: nil, answered: nil,
+                            answer: .allow(scope: .once, switchMode: nil))
         }
         // The broker judges the decision as it would be stored, with the answers as given.
         let allowed = record.resolved(as: .allowed, by: wish.decider, question: given)

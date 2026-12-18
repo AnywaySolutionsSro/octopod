@@ -6,7 +6,7 @@ import Testing
 
 /// PERF2: the composer's `body` runs when what it shows changes (its draft, its focus, its
 /// values), never on a pass of the window's graph that changes none of them: a side panel's
-/// move changes the environment above it on every step, and a resize lays the window out on
+/// move changes the environment above it, and a resize lays the window out on
 /// every frame.
 @MainActor
 @Suite(.testWindows)
@@ -14,7 +14,7 @@ struct ComposerPassTests {
     /// What changes around the composer: an environment value set above it, and a sibling's
     /// text.
     @Observable final class Pulse {
-        var change: CGFloat?
+        var moving = false
         var tick = 0
     }
 
@@ -23,7 +23,7 @@ struct ComposerPassTests {
         let pulse: Pulse
 
         func body(content: Content) -> some View {
-            content.environment(\.conversationWidthChange, pulse.change)
+            content.conversationResizing(pulse.moving)
         }
     }
 
@@ -75,12 +75,12 @@ struct ComposerPassTests {
         #expect(probe.count(.composer) == 1)
 
         for step in 1...5 {
-            pulse.change = -CGFloat(step) * 10
+            pulse.moving.toggle()
             pulse.tick = step
             await Task.yield()
             host.layoutSubtreeIfNeeded()
         }
-        pulse.change = nil
+        pulse.moving = false
         await Task.yield()
         host.layoutSubtreeIfNeeded()
         #expect(probe.count(.composer) == 1)

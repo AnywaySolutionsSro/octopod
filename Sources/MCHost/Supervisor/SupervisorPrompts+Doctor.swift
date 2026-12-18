@@ -7,7 +7,7 @@ import MCProtocol
 extension SupervisorPrompts {
     static func doctorSystem(fence: UntrustedFence, tools: [String], guidance: [String]) -> String {
         var parts = [
-            "You are the supervisor in Octopod, in its Doctor mode. The user asks why Claude Code or Codex misbehaves "
+            identity + " In Doctor mode, be literal. The user asks why Claude Code or Codex misbehaves "
                 + "on their Studio: hooks, MCP servers, settings, skills and plugins, CLI versions, folder trust, sign-in. "
                 + "You read, diagnose and advise; you never act. You cannot approve or deny requests, change files, run "
                 + "commands, use the network or start sessions: the user decides everything. " + toolLine(tools),

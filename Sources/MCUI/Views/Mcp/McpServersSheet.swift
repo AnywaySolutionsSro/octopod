@@ -121,11 +121,17 @@ struct McpServerListView: View {
                     .font(Typography.secondary)
                     .foregroundStyle(Palette.textSecondary)
             }
-            ScrollView {
-                VStack(alignment: .leading, spacing: Metrics.xs) {
-                    ForEach(servers) { server in
-                        McpServerEntryRow(model: model, server: server, isSelected: mcp.selectedServer?.id == server.id)
+            ScrollViewReader { reader in
+                let selected = mcp.selectedServer?.id
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: Metrics.xs) {
+                        ForEach(servers) { server in
+                            McpServerEntryRow(model: model, server: server, isSelected: selected == server.id)
+                        }
                     }
+                }
+                .onChange(of: selected, initial: true) { _, target in
+                    if let target { reader.scrollTo(target) }
                 }
             }
             .focusable()
@@ -181,6 +187,7 @@ struct McpServerEntryRow: View {
     let model: AppModel
     let server: McpServerEntry
     let isSelected: Bool
+    @Environment(\.renderProbe) private var probe
 
     /// The sheet's agent; Claude while it closes.
     var agent: AgentKind { model.mcp.sheet?.agent ?? .claude }
@@ -188,6 +195,7 @@ struct McpServerEntryRow: View {
     var isOff: Bool { model.mcpOffNames(agent).contains(server.name) }
 
     var body: some View {
+        let _ = probe?.note(.serverRow)
         let state = model.mcpState(of: server)
         let isOff = isOff
         VStack(alignment: .leading, spacing: Metrics.xxs) {

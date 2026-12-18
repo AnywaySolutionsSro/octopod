@@ -19,9 +19,9 @@ Below the areas, **Projects** lists your projects with a count of live sessions.
 
 Above **Keep sidebar open**, the sidebar shows a usage meter for each installed agent: **Claude weekly** and **Codex weekly**. A reading Octopod has not had yet reads **not known yet**, with a **Refresh** button under the meters that checks now; an old one shows its age. Click a meter to open the Dashboard (see [Usage](health-and-housekeeping.md#usage)).
 
-The sidebar collapses to a narrow rail. Hover it to peek at it, or keep it open with **Keep sidebar open** at its bottom, **View › Keep Sidebar Open**, or ⌃⌘S. When you turn **Keep sidebar open** off with the pointer on the sidebar, it stays open beside the content until you move the pointer away; then it folds and the content widens with it. An open conversation keeps your place while it moves: its text stays put during the motion and rewraps once when the sidebar stops.
+The sidebar collapses to a narrow rail. Hover it to peek at it, or keep it open with **Keep sidebar open** at its bottom, **View › Keep Sidebar Open**, or ⌃⌘S. When you turn **Keep sidebar open** off with the pointer on the sidebar, it stays open beside the content until you move the pointer away; then it folds and the content widens with it. Messages wrap as the sidebar moves, and you keep your place.
 
-The same holds while you drag an edge of the window to resize it: the open conversation's text keeps its line breaks and stays put. A narrower window covers its right side, and a wider one leaves empty space there. When you let go, the text rewraps once to the new width, and you keep your place. The header, the notices and the composer follow the window as you drag.
+Drag an edge of the window to make it wider or narrower. The conversation, header, notices and composer follow the window as you drag. If you are reading earlier messages, you stay on the same message. If you are at the bottom, you continue to see the latest reply.
 
 The theme switch in the sidebar picks **System**, **Dark** or **Light**.
 

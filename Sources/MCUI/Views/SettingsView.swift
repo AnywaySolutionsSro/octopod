@@ -108,7 +108,10 @@ public struct SettingsView: View {
             SupervisorSettingsPage(
                 host: shell.hostSettings, key: shell.supervisorKey, budget: shell.model.supervisorBudget,
                 model: shell.model, notices: shell.settings.suggestions)
-        case .updates: UpdateSettingsPage(settings: shell.settings)
+            if shell.hostSettings != nil, let coordinator = shell.coordinator {
+                TelegramSettings(send: coordinator.telegram)
+            }
+        case .updates: UpdateSettingsPage(shell: shell)
         }
     }
 }

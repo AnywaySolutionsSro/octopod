@@ -25,7 +25,7 @@ The row's button sits on the title's line when the row is wide (Home on a wide w
 |---|---|
 | **Update…** (a package) | Shows the exact command first, for example `/opt/homebrew/bin/brew upgrade --formula ripgrep`, and says what runs with it. **Run Update** runs it; **Cancel** puts it away. See [What an update does](#what-an-update-does). |
 | **Update…** (Codex) | Says it updates Codex on the Studio and restarts its idle sessions. **Run Update** starts it, the same as **Update** in **Settings › Agents**. |
-| **Copy Command** (a Homebrew cask) | Copies the command, and the row shows **Copied**. Octopod never updates a cask: it may ask for an administrator password. Paste it into Terminal yourself. |
+| **Copy Command** (a Homebrew cask) | Copies the command to run manually. [Supervisor Manager](supervisor-manager.md) also offers **Review updates…** for supported casks. |
 | **Open Software Update** (macOS) | Opens Software Update on the Studio. Nothing is installed. |
 | **Review Clean-up** (disk, clean-up) | Goes to Home's **Housekeeping** card. Nothing is removed until you confirm there. |
 | **Open Doctor** (a setup problem) | Opens the supervisor panel in Doctor mode with a first message about the problem. You send it. On a project page it opens the Supervisor page, whose thread is the panel. |

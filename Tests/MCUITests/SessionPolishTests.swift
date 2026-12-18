@@ -191,6 +191,54 @@ struct SessionPolishTests {
         pasteboard.releaseGlobally()
     }
 
+    /// A tinted backing joins the spaces between words. On a transparent
+    /// canvas only the user's message should have that continuous fill.
+    @Test(arguments: [ColorScheme.light, .dark])
+    func onlyMyMessagesHaveABubble(scheme: ColorScheme) throws {
+        func ink(_ view: some View) throws -> (run: Int, right: Int) {
+            let (image, pixels) = try #require(FullTextRenderTests.pixels(
+                view.frame(width: 360).environment(\.colorScheme, scheme)))
+            var longest = 0, right = 0
+            for y in 0..<image.height {
+                var run = 0
+                for x in 0..<image.width {
+                    if pixels[(y * image.width + x) * 4 + 3] > 0 {
+                        run += 1
+                        longest = max(longest, run)
+                        right = max(right, x)
+                    } else {
+                        run = 0
+                    }
+                }
+            }
+            return (longest, right)
+        }
+
+        let long = String(repeating: "Hi ", count: 100)
+        let mine = ProjectFixtures.message(1, .user, long)
+        #expect(try ink(UserBubble(text: long, at: Fixtures.now)).run > 200)
+        #expect(try ink(ThreadBubble(message: ThreadBubbleModel(mine), about: nil)).run > 200)
+        #expect(try ink(SupervisorBubble(message: SupervisorBubbleModel(mine))).run > 200)
+        for author in [MessageAuthor.supervisor, .unknown] {
+            let delegated = try ink(UserBubble(text: long, at: Fixtures.now, author: author))
+            #expect(delegated.run < 200)
+            #expect(delegated.right > 340)
+        }
+        for text in ["Ready.", long] {
+            let reply = ProjectFixtures.message(2, .supervisor, text)
+            func check(_ view: some View) throws {
+                let drawn = try ink(view)
+                #expect(drawn.run > 0 && drawn.run < 50)
+                if text == long { #expect(drawn.right > 340) }
+            }
+            try check(AssistantBubble(text: text, at: Fixtures.now, agentName: "Claude"))
+            try check(AssistantBubble(text: text, at: Fixtures.now, agentName: "Codex", rowId: "reply"))
+            try check(ThreadBubble(message: ThreadBubbleModel(reply), about: nil))
+            try check(SupervisorBubble(message: SupervisorBubbleModel(reply)))
+            try check(ThreadDraftRow(draft: ThreadDraftModel(id: reply.id, text: text)))
+        }
+    }
+
     /// Bubbles and capsules hovered: the copy buttons on the bubbles' inner corners.
     @Test func hoveredBubbles() {
         let view = Canvas(alignment: .top) {

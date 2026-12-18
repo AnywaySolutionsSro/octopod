@@ -13,7 +13,7 @@ extension SupervisorService {
     public func grantMayAct(_ id: UUID) -> Bool {
         guard config.grantsEnabled else { return false }
         do {
-            return try grantStore.live(now: clock()).contains { $0.id == id }
+            return try grantStore.live(now: clock(), forUse: true).contains { $0.id == id }
         } catch {
             log("supervisor: cannot read the grants to check one: \(error)")
             return false
@@ -34,7 +34,7 @@ extension SupervisorService {
         broadcastGrants()
     }
 
-    /// Every live grant ends: grants are switched off (or about to be switched on again).
+    /// End any grants found by a sweep while the grants switch is off.
     func endAllGrants(because reason: String) {
         endGrants(liveGrantsToEnd(reason), because: reason)
     }

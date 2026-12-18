@@ -16,6 +16,8 @@ final class RenderProbe {
     enum Site: String, Hashable, Sendable, CaseIterable {
         case sidebar, sessionsBoard, sessionView, sessionHeader, conversationBody, conversationList, timelineRow
         case gitChip, projectBadge, composer, hoverReader
+        case suggestionRow, alfredMessage, projectMessage
+        case toolDiffLine, serverRow, artifactRow, reviewBlock
     }
 
     /// Writes of observed state, by what wrote them.
@@ -27,6 +29,7 @@ final class RenderProbe {
     private(set) var writes: [Write: Int] = [:]
     /// How often the conversation was sized (`SizingProbe`), and with which proposals.
     private(set) var sizings: [ProposedViewSize] = []
+    var conversation: BenchmarkConversation?
     private(set) var scrollEvents = 0
     private(set) var timelineUpdates = 0
     private(set) var rootLayouts = 0
@@ -133,7 +136,7 @@ final class FrameTally {
 final class MessageTally {
     /// Which request each answer answers, by their wire names.
     static let answers: [String: String] = [
-        "timeline": "watchTimeline", "artifacts": "listArtifacts", "gitInfo": "gitStatus",
+        "timelinePage": "watchTimelinePage", "timeline": "watchTimeline", "artifacts": "listArtifacts", "gitInfo": "gitStatus",
     ]
     /// How many requests of one kind wait for their answer at most (older ones are dropped).
     static let pendingCap = 16
@@ -184,6 +187,8 @@ final class MessageTally {
     /// The items an answer carries: a timeline's or an artifact listing's.
     nonisolated static func items(in message: ServerMessage) -> Int {
         switch message {
+        case .timelinePage(_, _, .tail(_, let items, _)), .timelinePage(_, _, .earlier(_, let items, _)),
+             .timelinePage(_, _, .delta(let items)): items.count
         case .timeline(_, let items, _): items.count
         case .artifacts(_, let items): items.count
         default: 0
@@ -198,7 +203,7 @@ extension EnvironmentValues {
 /// Passes its one subview through unchanged, telling `probe` each time it is sized: where
 /// a test counts how often a part of the window is measured. Without a probe it only
 /// passes through.
-struct SizingProbe: Layout {
+struct SizingProbe: LayoutWithDefaultAlignment {
     let probe: RenderProbe?
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

@@ -45,6 +45,8 @@ struct TimelineStore {
         self.maxBytes = maxBytes
     }
 
+    var latestPlan: Entry? { planId.flatMap { entries[$0] } }
+
     var count: Int { entries.count }
 
     /// The id of the item stored last in position order.
@@ -103,10 +105,13 @@ struct TimelineStore {
         return dropped
     }
 
-    /// Every item in position order.
-    var all: [Entry] {
-        order[head...].map { entries[$0]! }
+    /// Traverse in either direction without allocating a second copy of the
+    /// entire session. Every key from head onward is live (see evict).
+    var ordered: some RandomAccessCollection<Entry> {
+        order[head...].lazy.map { entries[$0]! }
     }
+
+    var all: [Entry] { Array(ordered) }
 
     /// Everything stored so far came from a seed (a store just cleared and refilled from
     /// the transcript, `TimelineService.ingest(reset:)`).
@@ -123,7 +128,7 @@ struct TimelineStore {
     /// cursor gets everything again with `reset` (Z3 I-2).
     func changes(after id: String) -> [Entry]? {
         guard let anchor = entries[id], anchor.seq > seededThrough else { return nil }
-        return all.filter { $0.rev > anchor.seq }
+        return ordered.filter { $0.rev > anchor.seq }
     }
 }
 

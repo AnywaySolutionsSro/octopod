@@ -3,6 +3,14 @@ import Testing
 @testable import MCProtocol
 
 struct MentionedPathsTests {
+    @Test func longProseKeepsEncodedBareAndRelativeCitations() {
+        let prose = String(repeating: "Step 1. No file yet. Repeat.\n", count: 100)
+        #expect(MentionedPaths.extract(from: prose).isEmpty)
+        #expect(MentionedPaths.extract(from: "No paths or filenames here").isEmpty)
+        #expect(MentionedPaths.extract(from: "[summary](report%2Emd)") == ["report.md"])
+        #expect(MentionedPaths.extract(from: prose + "`app.js` and src/code.swift:2") == ["app.js", "src/code.swift"])
+    }
+
     @Test func findsAbsoluteHomeAndRelativePaths() {
         let text = """
         Report: /private/tmp/claude-501/-Users-me-code-site/10b9e52f-0a5e-45d6-b7c9-f5c75f2d93a2/scratchpad/unlighthouse/.unlighthouse/reports/lighthouse.html.

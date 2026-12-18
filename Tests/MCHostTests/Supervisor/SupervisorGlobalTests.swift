@@ -50,6 +50,36 @@ extension ServerMessage {
 }
 
 @Suite struct SupervisorGlobalTests {
+    @Test func telegramChatDoesNotInheritPanelOrUnadmittedProjects() async throws {
+        try await withService { h in
+            h.http.enqueue(.reply(Responses.text("private panel answer")))
+            _ = await h.sendGlobal("private panel request")
+            await h.service.waitForRuns()
+            let tree = try SourceTree()
+            defer { tree.cleanup() }
+            let project = try tree.folder("work/admitted-demo", git: true)
+            try tree.file("work/admitted-demo/.git/HEAD")
+            try tree.folder("work/admitted-demo/.git/objects")
+            let scanner = InventoryScanner(home: tree.path)
+            var inventory = scanner.scan(roots: [project.path], previous: .init())
+            let item = try #require(inventory.resources.first)
+            try scanner.apply(.admit(item.id, provider: true), to: &inventory)
+            try ManagerJournal(store: h.store).edit(expected: nil, event: "fixture", at: h.clock.now) {
+                $0.mode = .active
+                $0.inventory = inventory
+            }
+            h.http.enqueue(.reply(Responses.text("Plan ready")))
+            _ = await h.service.telegramMessage("Plan the next release") { _ in }
+            await h.service.waitForRuns()
+            let request = try #require(h.http.requests.last)
+            #expect(request.text.contains("Plan the next release"))
+            #expect(request.text.contains("admitted-demo"))
+            #expect(!request.text.contains("private panel"))
+            #expect(!request.text.contains(h.path))
+            #expect(request.json.toolNames.isEmpty)
+        }
+    }
+
     @Test func openingAndClosingTheGlobalThread() async throws {
         try await withService { h in
             #expect(await h.service.handle(.openSupervisor, client: nil) == [.error("no client channel")])

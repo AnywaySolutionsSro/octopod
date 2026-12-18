@@ -1,6 +1,6 @@
 # Targets and modules
 
-`Package.swift` declares one package, `Octopod`, for macOS 26, in Swift 6 language mode. It has ten library targets, three executables and ten test targets.
+`Package.swift` declares one package, `Octopod`, for macOS 26, in Swift 6 language mode. It has ten library targets, four executables and ten test targets.
 
 ## Dependency graph
 
@@ -17,6 +17,8 @@ Octopod (app) ──► MCUI ──► MCClient ──► MCSocket ──► MCP
 
 mc-relay ──► MCRelayKit ──► MCProtocol
 octopod-agentd ──► MCHost
+octopod-mcp ──► MCPBridge ──► MCProtocol, MCSocket
+MCHost ──► MCPBridge
 ```
 
 Rules the graph keeps:
@@ -64,6 +66,7 @@ All three are pinned to an exact version.
 | `SessionBrief`, `DelegationWorkflow`, `ManualStatus`, `DerivedStatus`, `MemoryKind`, `MemoryScope`, `BrainChoice`, `SupervisorProposal`, `BoardLimits` | `SupervisorAssistant.swift` |
 | `Goal`, `GoalStep`, `GoalWithSteps`, `PlanDraft`, `DraftStep` | `SupervisorBoard.swift` |
 | `SupervisorGrant`, `GrantDraft` | `SupervisorGrants.swift` |
+| `MCPGrant`, `MCPAccessChange`, `MCPReport` | `MCPAccess.swift` |
 | `AgentStatus`, `ConversationSummary`, `SessionLifecycleState` | `Lifecycle.swift` |
 | `AttentionKind`, `AttentionCoalescer` | `Attention.swift` |
 | `ProjectSource`, `ProjectSourceStatus`, `ProjectLogo` | `ProjectSources.swift`, `ProjectLogos.swift` |
@@ -91,9 +94,14 @@ See [wire-protocol.md](wire-protocol.md).
 
 See [rules-and-decisions.md](rules-and-decisions.md).
 
+### MCPBridge
+
+`Sources/MCPBridge/` defines the [restricted Manager bridge](manager-mcp.md).
+It depends on `MCProtocol` and `MCSocket`. The stdio executable links no host or UI target.
+
 ### MCHost
 
-`Sources/MCHost/`. The host. Depends on `MCProtocol`, `MCSocket`, `MCCore`.
+`Sources/MCHost/`. The host. Depends on `MCProtocol`, `MCSocket`, `MCCore`, `MCPBridge`.
 
 | Folder | Main types |
 |---|---|
@@ -183,6 +191,7 @@ See [updates.md](updates.md).
 | `Octopod` | `Octopod` | `Sources/Octopod/OctopodApp.swift` | `MCUI`, `MCHost` |
 | `mc-relay` | `mc-relay` | `Sources/mc-relay/main.swift` | `MCRelayKit` |
 | `octopod-agentd` | `octopod-agentd` | `Sources/octopod-agentd/main.swift` | `MCHost` |
+| `octopod-mcp` | `octopod-mcp` | `Sources/octopod-mcp/main.swift` | `MCPBridge` |
 
 Each `main` is wiring only. The logic lives in a library target so it can be tested.
 
@@ -192,7 +201,7 @@ Each `main` is wiring only. The logic lives in a library target so it can be tes
 
 ## Test targets
 
-One per library target: `MCProtocolTests`, `MCSocketTests`, `MCCoreTests`, `MCHostTests`, `MCClientTests`, `MCAccessTests`, `MCRelayKitTests`, `MCUpdateTests`, `MCUITests`. One more, `MCHostPoolTests`, holds only `SharedPoolTests`, which takes Dispatch's whole shared pool and so runs in a helper process of its own.
+The library tests are `MCProtocolTests`, `MCSocketTests`, `MCCoreTests`, `MCHostTests` (including `MCPBridge`), `MCClientTests`, `MCAccessTests`, `MCRelayKitTests`, `MCUpdateTests`, `MCUITests`. One more, `MCHostPoolTests`, holds only `SharedPoolTests`, which takes Dispatch's whole shared pool and so runs in a helper process of its own.
 
 - `MCHostTests` excludes `Fixtures/`. Fixtures are read from disk by path.
 - `MCUITests` excludes `__Snapshots__/` and depends on swift-snapshot-testing.

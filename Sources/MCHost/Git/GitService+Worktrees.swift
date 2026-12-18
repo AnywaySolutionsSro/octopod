@@ -55,7 +55,7 @@ extension GitService {
         return path
     }
 
-    private func head(of repoPath: String) async throws(GitServiceError) -> String {
+    func head(of repoPath: String) async throws(GitServiceError) -> String {
         let result: ProcessResult
         do {
             result = try await reader.git(GitCommands.head, in: repoPath)

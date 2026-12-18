@@ -10,7 +10,9 @@ public enum Motion {
     public static let overlay = Animation.spring(duration: 0.3, bounce: 0.18)
     /// The sidebar expanding from its rail and collapsing back, and the side panels beside
     /// the session (`PanelMotion`): no bounce, so their edges move one way, in step.
-    public static let sidebarSpring = Animation.spring(duration: 0.34, bounce: 0)
+    /// Keep a definite end to text reflow. A spring can spend extra frames
+    /// remeasuring text for fractions of a point. Keep the existing API name.
+    public static let sidebarSpring = Animation.easeInOut(duration: 0.18)
 
     /// A sidebar element answering the pointer: a quick fade in.
     public static let hoverFade = Animation.easeOut(duration: 0.12)

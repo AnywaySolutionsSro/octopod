@@ -30,6 +30,7 @@ PH_HOST_PID=""
 PH_RELAY_PID=""
 PH_RELAY_SERIAL=0
 PH_PRESENCE=""
+PH_FINGERPRINT=""
 
 ph_log() { printf '%s: %s\n' "$PH_NAME" "$*"; }
 
@@ -127,6 +128,8 @@ ph_write_config() {
 # - anything else is noted in $PH_WORK/other.log and fails, and the case fails with it.
 ph_fake_agent() {
     local name=$1 script=$2 resumed=${3:-$2} version structured arms
+    local pacing=""
+    if [[ "$PH_NAME" == soak && "$name" == claude ]]; then pacing="--pace-deltas"; fi
     if [[ "$name" == claude ]]; then
         version="2.1.332 (Claude Code)"
         structured="--input-format"
@@ -157,16 +160,26 @@ esac
 # script does (an exit, a signal), as the real agent would. In a pipeline it waited for tee,
 # which waits for the host's next line, so an agent that died stayed alive to the host.
 script='$script'
+exits='$PH_WORK/agent-exits'
 case " \$* " in *" --resume "*) script='$resumed' ;; esac
+# A connected client also triggers a threadless usage check every five minutes.
+# Match its private working directory and exact flags. A session must still
+# follow its own script even when it also disables hooks.
+if [ "$name" = codex ] && [ "\$(pwd -P)" = '$PH_ROOT/usage-probe/codex' ] &&
+   [ "\$*" = 'app-server --disable hooks -c check_for_update_on_startup=false' ]; then
+    script='$PWD/Tests/MCHostTests/Fixtures/agentscript/codex/usage-probe.agentscript'
+    exits='$PH_WORK/usage-exits'
+    note probes "usage"
+fi
 fifo='$PH_WORK/agent-in.'\$\$
 /usr/bin/mkfifo -m 600 "\$fifo"
 exec 3<&0
 /usr/bin/tee -a '$PH_WORK/agent-in.log' <&3 > "\$fifo" 2>>'$PH_WORK/agent.err' &
 exec 3<&-
-/usr/bin/python3 -I '$PWD/scripts/fake-agent.py' --script "\$script" "\$@" < "\$fifo" 2>>'$PH_WORK/agent.err'
+/usr/bin/python3 -I '$PWD/scripts/fake-agent.py' $pacing --script "\$script" "\$@" < "\$fifo" 2>>'$PH_WORK/agent.err'
 status=\$?
 /bin/rm -f "\$fifo"
-echo "$name \$status" >> '$PH_WORK/agent-exits'
+echo "$name \$status" >> "\$exits"
 exit \$status
 STANDIN
     } > "$PH_WORK/bin/$name"
@@ -176,6 +189,19 @@ STANDIN
 # Fails when a stand-in was started in a way no case expects.
 ph_check_no_other_calls() {
     [[ ! -s "$PH_WORK/other.log" ]] || ph_fail "a stand-in was run unexpectedly: $(sort -u "$PH_WORK/other.log" | tr '\n' ';')"
+}
+
+# The background check can run more times in a long case. Account for
+# every launch and require its own clean exit, separately from session exits.
+ph_check_usage_probes() {
+    local started=0 finished=0
+    if [[ -f "$PH_WORK/probes.log" ]]; then
+        started="$(awk '$0 == "codex usage" { n++ } END { print n+0 }' "$PH_WORK/probes.log")"
+    fi
+    if [[ -f "$PH_WORK/usage-exits" ]]; then
+        finished="$(awk '$0 != "codex 0" { bad=1 } END { print bad ? -1 : NR }' "$PH_WORK/usage-exits")"
+    fi
+    [[ "$started" == "$finished" ]] || ph_fail "a usage probe failed or its exit is missing"
 }
 
 # --- the host ----------------------------------------------------------------------
@@ -243,6 +269,25 @@ ph_presence_key() {
     # The SubjectPublicKeyInfo ends with the point 04‖X‖Y; the key travels as X‖Y, base64url.
     PH_PRESENCE="$(openssl ec -in "$pem" -pubout -outform DER 2>/dev/null | tail -c 64 | base64 | tr '+/' '-_' | tr -d '=\n')"
     [[ ${#PH_PRESENCE} == 86 ]] || ph_fail "unexpected presence key: ${#PH_PRESENCE} characters"
+    # Match the Studio's actual key enrollment check. Use a disposable public
+    # identity with no private half, entirely under the temporary HOME.
+    mkdir -m 700 "$PH_WORK/home/.ssh"
+    PH_FINGERPRINT="$(python3 -I - "$PH_WORK" "$PH_PRESENCE" <<'PY'
+import base64, hashlib, os, pathlib, sys
+work = pathlib.Path(sys.argv[1])
+blob = b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + os.urandom(32)
+finger = "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
+# LaunchOptions uses standardizedFileURL, which folds /private/var into /var.
+root = str(work / "root")
+if root.startswith("/private/var/") and os.path.samefile(root, root[8:]):
+    root = root[8:]
+command = f"'{root}/bin/mc-relay' --socket '{root}/control.sock' --key {finger} --presence {sys.argv[2]}"
+os.umask(0o077)
+with (work / "home/.ssh/authorized_keys").open("x", encoding="utf-8") as keys:
+    keys.write(f'restrict,command="{command}" ssh-ed25519 {base64.b64encode(blob).decode()} ai-mission-control\n')
+print(finger)
+PY
+)" || ph_fail "could not enroll the temporary laptop"
 }
 
 # The proof (JSON) for approving decision record $1 (its JSON, as decisionCreated sent it)
@@ -277,7 +322,8 @@ ph_connect() {
     rm -f "$PH_WORK/in"
     mkfifo -m 600 "$PH_WORK/in"
     SSH_CONNECTION="100.64.0.9 50000 100.64.0.1 22" SSH_ORIGINAL_COMMAND="nc -U '$PH_ROOT/control.sock'" \
-        "$relay" --socket "$PH_ROOT/control.sock" --presence "$PH_PRESENCE" < "$PH_WORK/in" >> "$PH_WORK/out" 2>>"$PH_WORK/relay.err" &
+        "$relay" --socket "$PH_ROOT/control.sock" --key "$PH_FINGERPRINT" --presence "$PH_PRESENCE" \
+        < "$PH_WORK/in" >> "$PH_WORK/out" 2>>"$PH_WORK/relay.err" &
     PH_RELAY_PID=$!
     exec 3> "$PH_WORK/in"
     ph_send "{\"hello\":{\"cursor\":null,\"features\":$(ph_features)}}"

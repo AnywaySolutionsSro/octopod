@@ -39,9 +39,7 @@ struct MarkdownViewSnapshotTests {
     @Test func reply() {
         assertAppearances(
             of: Canvas(alignment: .topLeading) {
-                MarkdownBlocksView(markdown: MarkdownSamples.reply, cache: MarkdownCache(), pasteboard: pasteboard)
-                    .padding(Metrics.lg)
-                    .flatLayer(BubbleShape.assistant())
+                AssistantBubble(text: MarkdownSamples.reply, at: Fixtures.now, agentName: "Claude")
                     .frame(width: 560)
             },
             size: CGSize(width: 620, height: 580),
@@ -56,9 +54,7 @@ struct MarkdownViewSnapshotTests {
             + String(TimelineFixtures.hugeLine.prefix(300))
         assertAppearances(
             of: Canvas(alignment: .topLeading) {
-                MarkdownBlocksView(markdown: source, cache: MarkdownCache(), pasteboard: pasteboard)
-                    .padding(Metrics.lg)
-                    .flatLayer(BubbleShape.assistant())
+                AssistantBubble(text: source, at: Fixtures.now, agentName: "Codex")
                     .frame(width: 560)
             },
             size: CGSize(width: 620, height: 420),

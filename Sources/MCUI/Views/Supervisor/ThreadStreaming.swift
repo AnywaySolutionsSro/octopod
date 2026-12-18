@@ -9,39 +9,36 @@ struct ThreadDraftRow: View {
     let draft: ThreadDraftModel
 
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: Metrics.xs) {
-                if !draft.text.isEmpty {
-                    Text(verbatim: SupervisorText.multiline(draft.text, maxLength: SupervisorText.Limits.message))
-                        .font(Typography.body)
-                        .foregroundStyle(Palette.textPrimary)
-                        .textSelection(.enabled)
-                        .padding(.horizontal, Metrics.md + 2)
-                        .padding(.vertical, Metrics.sm + 2)
-                        .flatLayer(BubbleShape.assistant())
-                }
-                HStack(spacing: Metrics.xs) {
-                    KeyCap(label: AppModel.stopHint)
-                    Text("stops it")
-                        .font(Typography.small)
-                        .foregroundStyle(Palette.textTertiary)
-                }
-                .padding(.horizontal, Metrics.xs)
-                if let activity = draft.activity {
-                    Label {
-                        Text(verbatim: activity).lineLimit(1)
-                    } icon: {
-                        ProgressView().controlSize(.mini)
-                    }
+        VStack(alignment: .leading, spacing: Metrics.xs) {
+            if !draft.text.isEmpty {
+                Text(verbatim: SupervisorText.multiline(draft.text, maxLength: SupervisorText.Limits.message))
+                    .font(Typography.body)
+                    .foregroundStyle(Palette.textPrimary)
+                    .lineSpacing(BubbleText.lineSpacing)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            HStack(spacing: Metrics.xs) {
+                KeyCap(label: AppModel.stopHint)
+                Text("stops it")
                     .font(Typography.small)
                     .foregroundStyle(Palette.textTertiary)
-                    .padding(.horizontal, Metrics.xs)
-                }
             }
-            Spacer(minLength: Metrics.xxl)
+            .padding(.horizontal, Metrics.xs)
+            if let activity = draft.activity {
+                Label {
+                    Text(verbatim: activity).lineLimit(1)
+                } icon: {
+                    ProgressView().controlSize(.mini)
+                }
+                .font(Typography.small)
+                .foregroundStyle(Palette.textTertiary)
+                .padding(.horizontal, Metrics.xs)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("The supervisor is answering")
+        .accessibilityLabel("Alfred is answering")
     }
 }
 

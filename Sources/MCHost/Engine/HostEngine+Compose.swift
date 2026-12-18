@@ -43,7 +43,7 @@ extension HostEngine {
         var proof: PresenceProof?
     }
 
-    func sendText(_ message: Outgoing, client: ClientOutbox?) async -> [ServerMessage] {
+    func sendText(_ message: Outgoing, client: ClientOutbox?, attachShellContext: Bool = true) async -> [ServerMessage] {
         let text = Self.normalizeLineBreaks(message.text)
         guard text.utf8.count <= Self.maxTextBytes else { return refusing(message, "text too long") }
         guard !Self.hasControlCharacters(text) else { return refusing(message, "invalid characters") }
@@ -81,11 +81,16 @@ extension HostEngine {
         if let refusal = textPresenceRefusal(message.text, proof: message.proof, session: session, client: client) {
             return refusing(message, [refusal])
         }
+        // A replay, invalid input or refused proof must not take over a managed worker.
+        if client != nil || !attachShellContext {
+            do { try managerOwnerInput(session.id) }
+            catch { return refusing(message, HostErrorText.storeFailure) }
+        }
         // What the user's `!` commands printed goes with this message, once (CMD1); back
         // to waiting when the agent did not take it.
         // Defence in depth: output that would need a proof as text (a mention, a config
         // command) never goes, whatever `ShellContext.neutral` let through.
-        let printed = Self.safeShellContext(takeShellContext(for: session.id, text: text)) {
+        let printed = Self.safeShellContext(attachShellContext ? takeShellContext(for: session.id, text: text) : []) {
             self.sessionTextNeedsPresence(ShellContext.attach($0, to: ""), session: session)
         }
         let input = AgentInput(

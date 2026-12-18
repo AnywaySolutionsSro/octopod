@@ -48,6 +48,27 @@ public actor HostEngine {
     let timeline: TimelineService?
     /// The project-page supervisor; `nil` answers its messages with an error.
     let supervisor: SupervisorService?
+    var managerNotifier: (@Sendable (String) async -> Void)?
+    var omitProjectAside = false
+    var sessionQuestion: AlfredSessionRequest.Context?
+    var managerUrgent: (@Sendable (String) async -> Void)?
+    var managerNoticeQueue: (@Sendable (_ text: String, _ urgent: Bool) async -> Bool)?
+    var managerRunning = false
+    private(set) var awaitingEmergencyRecovery = false
+    weak var managerMonitor: HealthMonitor?
+    var maintenanceInProgress = false
+    var lastMaintenance = Date.distantPast
+    var latestManagerHealth: AlfredHealth?
+    // Only the serialized targeted dispatcher sets this during a bridge request.
+    var mcpDispatch: (assignment: UUID, client: MCPGrant, review: Bool)?
+    var studioManagerKey: (@Sendable () -> Data?)?
+    var managerBatch: UUID?
+    var managerBatchCancelled = false
+    var serviceRunner: (any ProcessRunning)?
+    var serviceBusy = false
+    var deploymentAPI: DeploymentAPI?
+    var deploymentBusy = false
+    var managerSubscribers: [UUID: ClientOutbox] = [:]
 
     var subscribers: [UUID: AsyncStream<ServerMessage>.Continuation] = [:]
     var lastSeq: Int64 = 0
@@ -196,11 +217,38 @@ public actor HostEngine {
         self.log = log
     }
 
+    /// Settings saves and reloads run on this actor. Finish invalidation before
+    /// publishing an enabled switch to disk or to the running Supervisor.
+    package func applyStudioConfig(
+        _ edited: HostConfig, replacing saved: HostConfig, at url: URL, save: Bool, notifier: NtfyNotifier?
+    ) async throws {
+        let enabling = edited.supervisor.grantsEnabled && (!saved.supervisor.grantsEnabled || !config.supervisor.grantsEnabled)
+        if enabling {
+            do {
+                _ = try GrantStore(store: store).revoke(nil, at: clock())
+            } catch {
+                // A reload may already have found the switch on in the file.
+                if saved.supervisor.grantsEnabled {
+                    var disabled = saved
+                    disabled.supervisor.grantsEnabled = false
+                    try disabled.save(to: url)
+                }
+                throw error
+            }
+        }
+        if save { try edited.save(to: url) }
+        await reconfigure(edited, notifier: notifier, grantEnableVerified: enabling)
+    }
+
     /// Applies edited settings while running: the project roots, ntfy and the supervisor's
     /// limits. The `claude`, `codex` and `tmux` executables stay as they were at start.
     /// Every client then hears the supervisor's budget again: it also changes when only
     /// the stored API key did.
     public func reconfigure(_ edited: HostConfig, notifier: NtfyNotifier?) async {
+        await reconfigure(edited, notifier: notifier, grantEnableVerified: false)
+    }
+
+    private func reconfigure(_ edited: HostConfig, notifier: NtfyNotifier?, grantEnableVerified: Bool) async {
         let sourcesChanged = edited.projectSources != config.projectSources
         config.setProjectSources(edited.projectSources)
         // A file from before explicit projects (a migration whose write failed) migrates again.
@@ -214,7 +262,7 @@ public actor HostEngine {
         self.notifier = notifier
         if sourcesChanged { announceSources() }
         guard let supervisor else { return }
-        await supervisor.reconfigure(budget: SupervisorBudgetConfig(edited.supervisor))
+        await supervisor.reconfigure(budget: SupervisorBudgetConfig(edited.supervisor), grantEnableVerified: grantEnableVerified)
         broadcast(.supervisorBudget(await supervisor.budgetSnapshot()))
     }
 
@@ -256,7 +304,9 @@ public actor HostEngine {
     /// (`ensureRunning`). Then the housekeeping: worktrees nobody owns, what the terminal
     /// engine of earlier builds left in the data folder (`removeOldEngineFiles`), old
     /// attachments and old resolved decisions.
-    public func start(after cause: RestartCause = .clean) async throws {
+    public func start(after cause: RestartCause = .clean, awaitingEmergencyRecovery: Bool = false) async throws {
+        // A broker can emit a fresh request while later brokers are still reattaching.
+        self.awaitingEmergencyRecovery = awaitingEmergencyRecovery
         // Nothing is resumed until the old terminals were listed once (`HostEngine+Lingering`).
         lingering.checked = false
         // The windows the last run read, shown with their time until they are read again.
@@ -270,6 +320,12 @@ public actor HostEngine {
         removeOldEngineFiles()
         await sweepAttachmentsIfDue()
         pruneDecisions()
+    }
+
+    /// Called only after durable stops and revocations have been applied. If
+    /// recovery throws, the engine shuts down with automatic approvals blocked.
+    public func completeEmergencyRecovery() {
+        awaitingEmergencyRecovery = false
     }
 
     // MARK: - Test hooks

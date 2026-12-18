@@ -164,7 +164,10 @@ extension ClientMessage {
     var requestLane: RequestLanes.Kind {
         switch self {
         case .decide, .answerQuestion: .decisions
-        case .watchTimeline, .unwatchTimeline: .watches
+        case .manageSupervisor(.stop, _, _), .manageSupervisor(.pause, _, _),
+             .manageSupervisor(.mcp(.revoke), _, _), .manageSupervisor(.deployment(.forget), _, _),
+             .manageSupervisor(.service(.forget), _, _): .decisions
+        case .watchTimelinePage, .watchTimeline, .unwatchTimeline: .watches
         case .readTerminalDirectory, .openTerminal, .terminalInput, .resizeTerminal, .closeTerminal: .terminals
         default: isSlowRequest ? .slow : .interactive
         }

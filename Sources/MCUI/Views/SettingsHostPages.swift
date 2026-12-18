@@ -113,7 +113,7 @@ struct HostSettingsGate<Content: View>: View {
                 }
             }
         }
-        .onAppear(perform: host.load)
+        .task { await host.refresh() }
     }
 }
 
@@ -140,16 +140,15 @@ struct HostSaveBar: View {
         if let problem {
             return ("exclamationmark.triangle.fill", problem, Palette.danger)
         }
-        if hasChanges {
-            return ("pencil.circle.fill", "Unsaved changes. Saving applies them to the running host.", Palette.textSecondary)
-        }
         switch status {
+        case .failed(let message):
+            return ("xmark.octagon.fill", message, Palette.danger)
+        case _ where hasChanges:
+            return ("pencil.circle.fill", "Unsaved changes. Saving applies them to the running host.", Palette.textSecondary)
         case .applied:
             return ("checkmark.circle.fill", "Saved and applied to the running host.", Palette.success)
         case .savedForNextStart:
             return ("clock.fill", "Saved. Applies when the host next starts.", Palette.warning)
-        case .failed(let message):
-            return ("xmark.octagon.fill", message, Palette.danger)
         case nil:
             return ("lock.fill", "Stored in the host’s private config file (mode 0600).", Palette.textTertiary)
         }

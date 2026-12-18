@@ -40,8 +40,10 @@ public final class OfflineCacheKeeper {
     }
 
     /// Notes a message from the host (timelines are recorded).
-    func record(_ message: ServerMessage, at date: Date) {
-        recorder.apply(message, at: date)
+    func record(_ message: ServerMessage, at date: Date, model: AppModel) {
+        let activeWatch = model.watchedSessionId.flatMap { model.timelines[$0]?.watchID }
+        if case .timelinePage(let id, _, _) = message, id != model.watchedSessionId { return }
+        recorder.apply(message, at: date, activeWatch: activeWatch)
         dirty = true
     }
 

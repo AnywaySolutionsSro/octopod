@@ -29,8 +29,8 @@ struct DecisionWish: Sendable {
 ///   (`ApprovalBroker.shown`) and must still match the record's tool, detail and notes.
 /// - A form's values and a secret answer go to the agent and nowhere else: not into the
 ///   record, its reason, an event or the log.
-/// - Nothing but a client's `decide` / `answerQuestion` and the phone's verified reply
-///   reaches `decide`. The supervisor has no path to it.
+/// - Alongside authenticated owner decisions, the host may answer a narrow class of
+///   tests under the owner's Manager policy. A model reply is never an approval.
 extension HostEngine {
     static let unknownDecision = "unknown decision"
     static let answerInAppError = "a question is answered, not approved: update Octopod"
@@ -198,7 +198,16 @@ extension HostEngine {
             log("host: a request of session \(session.id) could not be announced, so it is denied: \(error)")
             return await deny(request, of: session.id, driver: driver, saying: Self.unrecordedDenial)
         }
-        if !quiet { notifyPhone(of: record, project: URL(fileURLWithPath: session.projectPath).lastPathComponent) }
+        guard !quiet else { return }
+        if await approveManagerTest(record) { return }
+        notifyPhone(of: record, project: URL(fileURLWithPath: session.projectPath).lastPathComponent)
+        if let urgent = managerUrgent, let manager = try? managerJournal.read(),
+           manager.mode == .active, manager.control(of: flagged(session)) != .manual,
+           telegramVisible(session, excluding: AlfredProjects.exclusions(manager)) {
+            let id = record.id
+            let text = "Decision needed · \(session.agent.rawValue) · \(session.id)\nFor a preview, say “Approve request \(id)” or “Deny request \(id)”."
+            Task { await urgent(text) }
+        }
     }
 
     /// A request that is not held is denied, and recorded as denied under `notHeldRule`.

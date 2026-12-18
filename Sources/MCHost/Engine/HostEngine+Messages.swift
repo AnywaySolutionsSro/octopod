@@ -19,6 +19,21 @@ extension HostEngine {
         switch message {
         case .hello:
             return []
+        case .manageSupervisor(let command, let revision, _):
+            guard let client, client.canManage else {
+                return [.error("Use Octopod to control the manager.")]
+            }
+            if command == .inspect { managerSubscribers[client.id] = client }
+            do {
+                let state = try await manage(command, revision: revision)
+                guard client.canManage else {
+                    managerSubscribers[client.id] = nil
+                    return [.error("Use Octopod to control the manager.")]
+                }
+                return [.managerState(reportingHealth(state))]
+            } catch {
+                return [.error((error as? ManagerIssue)?.rawValue ?? HostErrorText.storeFailure)]
+            }
         case .ping(let nonce):
             return [.pong(nonce: nonce)]
         case .relayHello:
@@ -55,6 +70,10 @@ extension HostEngine {
             return [.error(Self.structuredUnavailable)]
         case .interrupt(let sessionId):
             if let refusal = terminalInterruptRefusal(sessionId) { return refusal }
+            if client != nil, liveDriver(sessionId) != nil {
+                do { try managerOwnerInput(sessionId) }
+                catch { return [.error(HostErrorText.storeFailure)] }
+            }
             return await interruptSession(sessionId)
         case .retire(let sessionId):
             return await retire(sessionId)
@@ -72,6 +91,10 @@ extension HostEngine {
              .editNote, .confirmNote, .orderGoals, .reviseBrief, .openGrants, .giveGrant, .revokeGrants, .auditEntries,
              .openMemory, .closeMemory, .stopSupervisorTurn, .newSupervisorConversation, .supervisorHelping:
             guard let supervisor else { return [.error("supervisor not available")] }
+            if case .sendSupervisorMessage(let text, let screen) = message,
+               let result = await panelSessionReply(text, screen: screen, client: client, service: supervisor) {
+                return result
+            }
             let replies = await supervisor.handle(message, client: client)
             return replies + configChangeStates(in: replies)
         case .recordProposalControl(let messageId, let projectPath, let proof, let requestId):
@@ -89,6 +112,11 @@ extension HostEngine {
             return await handleHousekeeping(message)
         case .listProjectSources, .previewProjectSource, .browseDirectory, .addProjectSource, .removeProjectSource:
             return await handleSources(message)
+        case .watchTimelinePage(let id, let watch, let cursor, let earlier):
+            guard let client = client?.timelineClient else { return [.error(Self.timelineUnavailable)] }
+            let errors = await watchTimeline(
+                sessionId: id, after: nil, client: client.paged(watch, cursor: cursor, earlier: earlier))
+            return errors.isEmpty ? [] : [.timelinePage(sessionId: id, watch: watch, page: .unavailable(Self.timelineUnavailable))]
         case .watchTimeline(let sessionId, let after):
             return await watchTimeline(sessionId: sessionId, after: after, client: client?.timelineClient)
         case .unwatchTimeline(let sessionId):

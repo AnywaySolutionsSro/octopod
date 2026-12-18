@@ -6,7 +6,7 @@ import Observation
 /// The host settings a user may edit, validated before anything is written. Project
 /// sources are not part of it: they are added and removed through the host at once
 /// (`ProjectSourcesModel`), from either Mac.
-public struct HostSettingsDraft: Equatable, Sendable {
+public struct HostSettingsDraft: Codable, Equatable, Sendable {
     public var ntfyEnabled: Bool
     public var ntfyServer: String
     public var ntfyTopic: String
@@ -135,8 +135,12 @@ public final class HostSettings {
     /// The draft being edited; nil until the config file loads.
     public var draft: HostSettingsDraft?
     public private(set) var status: Status?
+    private var saving = false
     /// Why the file could not be read (for example, the host has not created it yet).
     public private(set) var loadProblem: String?
+    @ObservationIgnored var studio: StudioLink?
+    @ObservationIgnored private var currentLoad: UUID?
+    @ObservationIgnored var saveAtHost: (@MainActor (HostSettingsDraft) async -> HostConfig?)?
     @ObservationIgnored private var saved: HostConfig?
     @ObservationIgnored let url: URL
     @ObservationIgnored let home: String
@@ -176,9 +180,26 @@ public final class HostSettings {
         phoneTest = .finished(await testPhone())
     }
 
+    func refresh() async {
+        guard let studio else { return load() }
+        guard !saving, !hasChanges else { return }
+        let id = UUID()
+        currentLoad = id
+        let reply = await studio.call(.load)
+        // A later read or save owns the draft even if it already finished.
+        guard currentLoad == id, !hasChanges else { return }
+        guard case .saved(let config) = reply else {
+            loadProblem = "Couldn’t load Studio service settings. Check the connection and reopen Settings."
+            return
+        }
+        saved = config
+        draft = HostSettingsDraft(config)
+        loadProblem = nil
+    }
+
     /// Reads the file, unless there are edits not yet saved.
     public func load() {
-        guard !hasChanges else { return }
+        guard !saving, !hasChanges else { return }
         do {
             let config = try HostConfig.load(from: url, home: home)
             saved = config
@@ -211,13 +232,27 @@ public final class HostSettings {
     }
 
     public var canSave: Bool {
-        hasChanges && draft?.problem == nil
+        !saving && hasChanges && draft?.problem == nil
     }
 
     /// Validates, writes the file and asks the host to apply it. The draft is applied to
     /// the file as it is now, so a project source the host added meanwhile is kept.
     public func save() async {
         guard canSave, let saved, let edited = draft else { return }
+        // Only one write can update the baseline. The draft stays editable while it runs.
+        saving = true
+        defer { saving = false }
+        currentLoad = nil
+        if let saveAtHost {
+            guard let config = await saveAtHost(edited) else {
+                status = .failed("Couldn’t confirm the save. Check the host and reload settings.")
+                return
+            }
+            self.saved = config
+            if draft == edited { draft = HostSettingsDraft(config) }
+            status = .applied
+            return
+        }
         let config: HostConfig
         do {
             config = edited.applied(to: (try? HostConfig.load(from: url, home: home)) ?? saved)

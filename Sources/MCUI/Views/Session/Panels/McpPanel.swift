@@ -74,7 +74,7 @@ struct McpPanel: View {
                 Text(verbatim: Self.empty).font(Typography.secondary).foregroundStyle(Palette.textSecondary)
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: Metrics.sm) {
+                LazyVStack(alignment: .leading, spacing: Metrics.sm) {
                     ForEach(servers) { server in
                         McpServerRow(
                             server: server, signInTitle: signInTitle, onSignIn: onSignIn, isOffInOctopod: offInOctopod.contains(server.name))
@@ -157,7 +157,10 @@ struct McpServerRow: View {
     let onSignIn: (String) -> Void
     var isOffInOctopod = false
 
+    @Environment(\.renderProbe) private var probe
+
     var body: some View {
+        let _ = probe?.note(.serverRow)
         HStack(spacing: Metrics.sm) {
             Text(verbatim: server.name)
                 .font(Typography.bodyEmphasis)

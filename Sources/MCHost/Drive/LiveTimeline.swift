@@ -275,18 +275,21 @@ extension ToolCall {
     /// The same call with another status; every other field is kept (a test checks each
     /// stored property).
     func with(status: Status) -> ToolCall {
-        ToolCall(
-            toolUseId: toolUseId, name: name, summary: summary, detail: detail, status: status, durationMs: durationMs,
-            filePath: filePath, linesAdded: linesAdded, linesRemoved: linesRemoved, question: question,
-            parentToolUseId: parentToolUseId, userModified: userModified, summaryIsWhole: summaryIsWhole, tokens: tokens)
+        with(status: status, tokens: tokens)
     }
 
     /// The same call with `tokens` as its subagent's count; every other field is kept.
     func with(tokens: Int?) -> ToolCall {
-        ToolCall(
+        with(status: status, tokens: tokens)
+    }
+
+    private func with(status: Status, tokens: Int?) -> ToolCall {
+        var copy = ToolCall(
             toolUseId: toolUseId, name: name, summary: summary, detail: detail, status: status, durationMs: durationMs,
             filePath: filePath, linesAdded: linesAdded, linesRemoved: linesRemoved, question: question,
             parentToolUseId: parentToolUseId, userModified: userModified, summaryIsWhole: summaryIsWhole, tokens: tokens)
+        copy.foregroundDirectory = foregroundDirectory
+        return copy
     }
 }
 

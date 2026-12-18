@@ -150,7 +150,19 @@ A line in the Trash that says "Restore it from the Trash in Finder" (on a line o
 - **Resume interrupted sessions automatically**: after a crash or a restart, each conversation continues as soon as the host starts. Nothing is sent again; approvals are asked again.
 - **Restart Octopod if it quits unexpectedly**: adds a LaunchAgent for your account (no admin rights) that opens the app at login, in place of the login item, and again after a crash. It applies from your next login, and only to the installed app.
 
-The card also shows whether Octopod opens at login.
+### Studio service
+
+The signed release offers **Enable Studio service…** on the Studio. The default keeps the host in the app. No Supervisor key, Telegram setup or management permission is required for either choice.
+
+1. Turn off **Restart Octopod if it quits unexpectedly** if it is on. Finish work in interactive terminals and sessions that run directly in the app.
+2. Choose **Enable Studio service…** and confirm. If macOS asks, approve it in **System Settings › General › Login Items**. The service replaces the app login item.
+3. Quit and reopen Octopod once. This first quit closes terminals and stops direct sessions. Sessions with a broker can reconnect. Use **Check Now** under **Remote access readiness** to confirm the service answers.
+
+After the switch, quitting the Studio app disconnects its window and terminals. The host continues serving the laptop, including its terminals. It can run with the screen locked. Stay logged in and keep the Mac awake and online for remote access. The service does not change automatic login or power settings.
+
+**Away mode** prevents idle system sleep even between jobs. Changing the duration replaces the previous timer. Choose **1 hour**, **4 hours**, **8 hours**, **24 hours** or **Until turned off**. Choose **Off** to return to the usual session setting. It ends when the host stops, including the first quit during the switch. Display sleep and the screen lock still work. **Check Now** also checks installed helpers and whether the service can read the optional Supervisor key. It does not test the provider.
+
+**Stop Studio service…** removes the registration. Stopping a running service disconnects both clients, closes hosted terminals and stops direct sessions and Telegram. Brokered sessions may continue. Quit and reopen to host in the app again. Stop the service before changing roles or updating the app. If the service fails to answer after an update, stop it, reopen Octopod and enable it again.
 
 ### Remote access readiness
 

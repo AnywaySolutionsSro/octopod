@@ -202,6 +202,7 @@ extension AppModel {
     /// An activity row's "Show": the project's page, with the card of the proposal it carried out.
     public func showGrantActivity(_ row: GrantActivity) {
         openProject(row.grant.projectPath)
+        chooseProjectThread(true)
         if let message = row.messageId, let record = assistantCards.records[message] {
             focusCard(record.id, on: .project)
         }

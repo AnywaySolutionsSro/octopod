@@ -81,6 +81,9 @@ public struct SupervisorIdea: Codable, Sendable, Hashable, Identifiable {
 }
 
 public struct ThreadMessage: Codable, Sendable, Hashable, Identifiable {
+    /// A one-time review from the Studio, never restored from thread history.
+    public var updateReview: StudioUpdateReview?
+    public var sessionReview: AlfredSessionReview?
     public enum Role: String, Codable, Sendable, Hashable {
         case user, supervisor
     }
@@ -121,7 +124,7 @@ public struct ThreadMessage: Codable, Sendable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, projectPath, role, body, at, ideaId, action, contextLabel, started
+        case id, projectPath, role, body, at, ideaId, action, contextLabel, started, updateReview, sessionReview
     }
 
     /// Tolerant of the action: a malformed or unknown one reads as none, so the message
@@ -138,6 +141,8 @@ public struct ThreadMessage: Codable, Sendable, Hashable, Identifiable {
         action = decoded == .unknown ? nil : decoded
         contextLabel = try container.decodeIfPresent(String.self, forKey: .contextLabel)
         started = (try? container.decodeIfPresent(ProposalStart.self, forKey: .started)) ?? nil
+        updateReview = try? container.decodeIfPresent(StudioUpdateReview.self, forKey: .updateReview)
+        sessionReview = try? container.decodeIfPresent(AlfredSessionReview.self, forKey: .sessionReview)
     }
 }
 

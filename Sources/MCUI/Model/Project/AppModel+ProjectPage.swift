@@ -256,6 +256,7 @@ extension AppModel {
 
     public func discussIdea(_ id: UUID) {
         guard let page = projectPage, page.idea(id) != nil else { return }
+        chooseProjectThread(true)
         page.discuss(id)
     }
 
@@ -280,6 +281,7 @@ extension AppModel {
     @discardableResult
     func sendThreadMessage(_ text: String) -> Bool {
         guard canSendThreadMessage, let page = projectPage, text.utf8.count <= Self.threadMessageLimit else { return false }
+        chooseProjectThread(true)
         threadStreams.noteSent(page.projectPath)
         onSend(.sendThreadMessage(projectPath: page.projectPath, text: text, ideaId: nil))
         return true

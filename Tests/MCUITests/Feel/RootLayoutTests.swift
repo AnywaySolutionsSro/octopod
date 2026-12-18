@@ -13,6 +13,42 @@ import Testing
 @MainActor
 @Suite(.testWindows, .serialized)
 struct RootLayoutTests {
+    private struct Reply: View {
+        let moving: MinimumSizeTests.Flag
+        let counts: MinimumSizeTests.Counts
+
+        var body: some View {
+            BubbleColumn(fraction: 1, alignment: .leading) {
+                MinimumSizeTests.Counted(counts: counts) { Color.clear }
+            }
+            .conversationResizing(moving.on)
+        }
+    }
+
+    @Test func aHeightOnlyDragDoesNotChangeLineBreaks() {
+        let moving = MinimumSizeTests.Flag()
+        let counts = MinimumSizeTests.Counts()
+        let host = NSHostingView(rootView: Reply(moving: moving, counts: counts))
+        host.sizingOptions = []
+        let window = TestWindow(contentRect: CGRect(x: 0, y: 0, width: 407, height: 200),
+                                styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        defer { window.close() }
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        #expect(counts.placed.last == 407)
+        counts.reset()
+        moving.on = true
+        window.setContentSize(CGSize(width: 407, height: 270))
+        host.layoutSubtreeIfNeeded()
+        #expect(counts.placed.allSatisfy { $0 == 407 }, "height drag rewrapped at \(counts.placed)")
+        window.setContentSize(CGSize(width: 495, height: 270))
+        host.layoutSubtreeIfNeeded()
+        #expect(counts.placed.last == 495)
+        moving.on = false
+        host.layoutSubtreeIfNeeded()
+        #expect(counts.placed.last == 495)
+    }
+
     /// Five follow flips: the conversation is sized only at its own size, never at another
     /// height for the banners above it.
     @Test(.timeLimit(.minutes(15)))
@@ -96,7 +132,7 @@ struct RootLayoutTests {
 
     /// Which of the two layouts holds the counted content.
     enum Holder: CaseIterable, Sendable {
-        case banners, fill
+        case banners, fill, reply, suggestion, table, conversation
     }
 
     /// A panel's move changes the content's width on every frame. In a stack beside a
@@ -112,6 +148,15 @@ struct RootLayoutTests {
         let held: AnyView = switch holder {
         case .banners: AnyView(TopBannersLayout { Color.blue.frame(height: 20); content })
         case .fill: AnyView(content.fillsProposal())
+        case .suggestion: AnyView(SuggestionHeadLayout { content })
+        case .table:
+            AnyView(TableGridLayout(
+                columns: 1,
+                widths: TableColumnLayout(measures: [.init(natural: 100, word: 1)], bounds: .init(minimum: 1, maximum: 800)),
+                scrolls: false
+            ) { content })
+        case .conversation: AnyView(SizingProbe(probe: nil) { content })
+        case .reply: AnyView(BubbleColumn(fraction: 1, alignment: .leading) { content })
         }
         let host = LayoutCountingHost(rootView: AnyView(VStack(spacing: 0) {
             HStack(spacing: 0) { Color.clear.frame(width: 40); held }
@@ -128,6 +173,9 @@ struct RootLayoutTests {
             window.setContentSize(CGSize(width: width, height: 400))
             host.layoutSubtreeIfNeeded()
             await IdleClientTests.settle(host, quiet: 5)
+            if holder == .reply || holder == .suggestion {
+                #expect(counts.sized.count == 1, "text measured at \(counts.sized) for \(width)")
+            }
             #expect(counts.placed.count == 1, "placed at \(counts.placed) for \(width)")
             #expect(counts.placed.allSatisfy { abs($0 - (width - 40)) < 0.5 }, "placed at \(counts.placed) for \(width)")
         }

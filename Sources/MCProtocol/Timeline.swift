@@ -156,6 +156,9 @@ public struct ToolCall: Codable, Sendable, Hashable {
     /// had no newline, was not cut and holds no `$'…'` quoting). `nil` when it did not, for
     /// every other tool, and from an older host: then `summary` may be only part of it.
     public let summaryIsWhole: Bool?
+    /// Host-only observation for a foreground test. Never encoded into a timeline
+    /// or accepted from a client. Streamed output updates omit this observation.
+    package var foregroundDirectory: String? = nil
     /// A subagent call: the tokens its subagent used, as last reported (`TokenCount`). `nil`
     /// for every other tool, when the agent did not say, and from an older host.
     public let tokens: Int?

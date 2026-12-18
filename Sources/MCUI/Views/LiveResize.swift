@@ -1,13 +1,6 @@
 import AppKit
 import SwiftUI
 
-extension EnvironmentValues {
-    /// The window is being resized live: the user drags one of its edges
-    /// (`NSWindow.willStartLiveResizeNotification` until `didEndLiveResizeNotification`).
-    /// An open conversation keeps its frame until the drag ends (PERF2, `ConversationGlide`).
-    @Entry var windowLiveResize = false
-}
-
 /// Reports when its window starts and ends a live resize, from the window's own
 /// notifications: AppKit posts them around a drag of the window's edge, and around an
 /// animated frame change (the transitions benchmark's, `BenchmarkWindow.animateResize`). It

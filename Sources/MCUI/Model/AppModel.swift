@@ -129,6 +129,12 @@ public final class AppModel {
     public let assistantCards = AssistantCardStore()
     /// The standing grants (A16): the chip, the sheet and the activity.
     public let grants = SupervisorGrantsStore()
+    public internal(set) var managerState: ManagerState?
+    // A reconnect can return the same revision before SwiftUI sees the drop.
+    private(set) var managerLink = UUID()
+    var managerPreview: ManagerPreview?
+    var managerRequest: ManagerRequest?
+    @ObservationIgnored var managerSigner: ((PresenceStatement, String) async -> PresenceProof?)?
     /// The Supervisor page (⌘4): its tab, the memory view, a "next step" waiting for the board.
     public let supervisorPage = SupervisorPageStore()
     /// The open session's inspector, header fit and notices put away (SES1).
@@ -546,9 +552,13 @@ public final class AppModel {
         case .failure(let error):
             suggestionRequestFailed(error.subject?.request, message: error.message)
             applyHostError(error)
+        case .timelinePage(let sessionId, let watch, let page):
+            applyPage(sessionId: sessionId, watch: watch, page: page)
         case .timeline(let sessionId, let items, let reset):
+            guard timelines[sessionId]?.watchID == nil else { return }
             applyTimeline(sessionId: sessionId, items: items, reset: reset)
         case .timelineAppend(let sessionId, let itemId, let offset, let text):
+            guard timelines[sessionId]?.watchID == nil else { return }
             applyTimelineAppend(sessionId: sessionId, itemId: itemId, offset: offset, text: text)
         case .projectState(let state):
             // A state pushed while the project's run drafts keeps the draft (the host resumes it).
@@ -561,6 +571,7 @@ public final class AppModel {
         case .ideaUpdated(let idea):
             projectPage?.apply(idea)
         case .threadMessage(let message):
+            receiveStudioReview(message)
             threadStreams.apply(message)
             projectPage?.apply(message)
             supervisorPanel.apply(message)
@@ -588,6 +599,8 @@ public final class AppModel {
             supervisorPage.memory.apply(notes: notes, more: more, now: clock())
         case .proposalUpdated(let proposal):
             assistantCards.apply(proposal)
+        case .managerState(let state):
+            managerState = state
         case .grants, .auditEntries:
             _ = grants.apply(message)
         case .supervisorHelping(let report):
@@ -755,6 +768,10 @@ public final class AppModel {
             memoryLinkLost()
             assistantCards.linkLost()
             grants.linkLost()
+            managerLink = UUID()
+            managerState = nil
+            managerPreview = nil
+            managerRequest = nil
             mcp.linkLost()
             supervisorPanelLinkLost()
             newSessionLinkLost()

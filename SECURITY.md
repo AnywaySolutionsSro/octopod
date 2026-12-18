@@ -68,10 +68,17 @@ far to trust a session.
   need no proof; the app lock and "ask again before approving" still guard them in the
   window.
 - **On the Studio itself the host trusts your account.** Its control socket is open to
-  processes of your user only (mode 0600 in a 0700 folder, peer uid checked), and a
-  connection that did not come through `mc-relay` needs no proof: a process running as you
-  on the Studio (which includes a session's agent, if it is tricked into it) can send an
-  approval. The lock keeps a person at your unlocked Mac out of the app; it is not a
+  processes of your user only (mode 0600 in a 0700 folder, peer uid checked). The host
+  rejects a direct socket client's approval, standing grant or Manager request unless
+  it recognises the Studio app. This includes `nc` over a personal SSH key. Other
+  direct commands still use account trust. The SSH forced command binds a laptop
+  connection to its enrolled approval key. The host independently verifies
+  the relay's SSH fingerprint and approval key against the current Octopod
+  entry in the Studio user's `authorized_keys`. It rechecks before using
+  a remote signature. A process with write access to this file can change enrollment.
+  Software running as you on the Studio is inside this trust boundary. This
+  limitation also applies to sensitive approvals and Manager changes.
+  The lock keeps a person at your unlocked Mac out of the app. It is not a
   barrier against software running as you. Settings is behind the same lock as the main
   window, and re-pinning the Studio or going back to your own SSH keys asks for Touch ID.
 - **The app's SSH key has no passphrase** (it must work unattended) and is restricted on
@@ -124,3 +131,54 @@ here as enforced, are in scope.
 
 Only the latest release is supported. Installed copies update themselves, so fixes ship
 as a new release rather than as backports.
+
+## Optional Telegram control
+
+Pairing grants control to one Telegram account in one private chat. Anyone
+with access to that account can issue supported commands and confirm actions
+without a second device. Telegram cloud chats are outside the Studio trust
+boundary. A stolen bot token can intercept traffic and impersonate the bot.
+Use a dedicated bot. Unlink it in Settings → Supervisor, revoke its token
+through BotFather and secure the account before pairing again.
+
+Only the Studio sets up Telegram. The host checks numeric IDs and accepts
+one-use buttons for specific host actions. This path supplies no laptop
+signature or macOS authorization. See [Telegram](docs/manual/telegram.md).
+
+With Manager active, the paired owner can send confirmed instructions to
+existing unrestricted structured sessions without admitting a checkout for
+new assignments. The agent keeps its permissions. **Allow everything**
+can execute commands, delete files and publish changes without another
+prompt. **Accept edits** can write files without asking. A compromised
+paired account can exercise this authority. Pause Manager or unlink the
+chat to stop direct session control.
+
+## Optional Compose services
+
+The Studio can start, stop and restart an existing Docker Desktop container
+after local checkout admission, inspection and owner enrollment. Each action
+requires confirmation. Enroll only trusted containers. A start or restart
+executes the container's existing code, including its access to stored data.
+Octopod pins the container and Compose file, and never builds images, creates
+containers or removes volumes. Client checks cannot prevent connections that
+arrive after the check. See [Studio inventory](docs/manual/studio-inventory.md).
+
+## Optional development management
+
+Manager actions use the Studio app's signing identity and a local presence
+key, a proof against the verified laptop enrollment, or the separately paired
+Telegram chat. The same-account limitation above still applies.
+A worktree separates files but does not sandbox a worker. Grant test
+automation only for trusted projects. Test runners can execute project code.
+Manager requires explicit checkout admission and provider permission for
+delegation. The [MCP bridge](docs/manual/manager-mcp.md) uses limited
+project or assignment keys with separate revocation.
+
+## Optional deployment and recovery
+
+The [GitHub Actions adapter](docs/manual/deployment.md) uses one
+repository-scoped Keychain credential under `app.missioncontrol.deployment`.
+The owner must review and pin the immutable workflow release and an independent
+health endpoint. Enrollment, dispatch and recovery require distinct owner
+confirmations. An unresolved dispatch prevents another run. Manager never
+retries a deployment automatically.

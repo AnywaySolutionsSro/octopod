@@ -196,12 +196,11 @@ struct SessionIsolationTests {
         model.select(session: Self.live.id)
         #expect(model.focus.current == .composer(sessionId: Self.live.id) && model.isComposerFocused)
         window.contentView?.layoutSubtreeIfNeeded()
-        // The same turn: the new composer is in the window beside the fading one, and has the keyboard.
+        // The new composer is in the window on the same turn and has the keyboard.
         let second = try #require(findAll(ComposerTextView.self, in: window.contentView).first { $0 !== first })
         #expect(window.firstResponder === second)
         #expect(second.string.isEmpty)
-        // The two cross-fade (`SessionLeaving`): the old one never takes the keyboard back,
-        // on any turn until it is gone and the new one is the only one.
+        // The old one never takes the keyboard back, even on a late focus report.
         var tookItBack = false
         let replaced = await eventually {
             tookItBack = tookItBack || window.firstResponder === first
@@ -265,7 +264,7 @@ struct SessionIsolationTests {
         return window.firstResponder
     }
 
-    /// The composer that is not `old`, while both are on screen.
+    /// The newly mounted composer.
     func composer(other old: ComposerTextView..., in window: NSWindow) throws -> ComposerTextView {
         try #require(findAll(ComposerTextView.self, in: window.contentView).first { new in !old.contains { $0 === new } })
     }

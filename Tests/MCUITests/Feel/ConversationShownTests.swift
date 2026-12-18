@@ -1,5 +1,6 @@
 import AppKit
 import MCProtocol
+import SnapshotTesting
 import SwiftUI
 import Testing
 @testable import MCUI
@@ -153,6 +154,16 @@ struct ConversationShownTests {
 
     // MARK: Tests
 
+    @Test(.timeLimit(.minutes(15))) func repeatedWideInspectorHides() async throws {
+        for index in 0..<3 {
+            let client = try await Self.client(width: 1_500, history: Self.uneven())
+            #expect(client.model.toggleInspector())
+            await IdleClientTests.settle(client.host)
+            try Self.expectBottom(client, "hide \(index)")
+            await client.stop()
+        }
+    }
+
     @Test(.timeLimit(.minutes(15)))
     func anUnevenConversationOpensOnItsNewestRow() async throws {
         let client = try await Self.client(width: IdleClientTests.size.width, history: Self.mixed())
@@ -196,5 +207,304 @@ struct ConversationShownTests {
         try Self.expectBottom(client, "back at the newest row")
         try await Self.toggleTwice(client, atBottom: true, "back at the bottom")
         await client.stop()
+    }
+}
+
+extension ConversationShownTests {
+    @Test func aLoadingPageBuildsNoCopyControls() {
+        let probe = RenderProbe()
+        let window = PanelReflowTests.window(ConversationSkeleton(), size: P.size, probe: probe)
+        defer { window.close() }
+        #expect(probe.count(.hoverReader) == 0)
+    }
+
+    /// One layout after each selection and answer, with no settling delay.
+    /// The ordinary window tests can miss a flash that clears on a later pass.
+    @Test func aPagedSwitchShowsTheNewestRowOnFirstLayout() throws {
+        let clock = FeelClock()
+        let model = AppModel(now: clock.now, clock: { clock.now })
+        model.apply(.connected)
+        model.apply(hostFeatures: [.timelinePages])
+        model.apply(.event(seq: 1, .snapshot(sessions: BenchmarkFixture.sessions, pending: [])))
+        model.openLiveView(sessionId: BenchmarkFixture.sessionId(0))
+        let probe = RenderProbe()
+        let sampler = BenchmarkConversation()
+        probe.conversation = sampler
+        let window = PanelReflowTests.window(
+            RootView(model: model, terminalHost: nil), size: CGSize(width: 960, height: 652), probe: probe)
+        defer { window.close() }
+        func frame() -> BenchmarkConversation.Snapshot {
+            window.contentView?.layoutSubtreeIfNeeded()
+            return sampler.snapshot()
+        }
+        for index in 1...6 {
+            // Every switch is eligible for the list's selection animation.
+            clock.advance(1)
+            let id = BenchmarkFixture.sessionId(index)
+            let lengths = BenchmarkFixture.replayLengths
+            let count = lengths[index % lengths.count]
+            probe.reset()
+            model.openLiveView(sessionId: id)
+            let watch = try #require(model.selectedTimeline?.watchID)
+            let loading = frame()
+            #expect(probe.count(.sessionsBoard) == 1)
+            #expect(loading.pages == [.init(session: id, state: "loading", watch: watch)])
+            #expect(loading.visible.isEmpty)
+            #expect(loading.mountedRows == 0)
+            let replay = BenchmarkFixture.replay(session: index, count: count, roundTrip: 0, watch: watch)
+            model.apply(try #require(replay.first?.message))
+            let rows = frame()
+            #expect(rows.pages == [.init(session: id, state: "rows", watch: watch)])
+            #expect(rows.visible.last == "s\(index)-i\(count - 1)")
+            #expect(rows.mountedRows >= rows.visible.count)
+            #expect(rows.rootNeedsLayout != nil)
+        }
+    }
+
+    @Test func aRapidSwitchShowsOnePageAndNeverReusesAVisibilityReport() throws {
+        let model = P.model()
+        model.apply(hostFeatures: [.timelinePages])
+        let first = try #require(model.selectedTimeline?.watchID)
+        model.composerDraft = "in progress"
+        let probe = RenderProbe()
+        let sampler = BenchmarkConversation()
+        probe.conversation = sampler
+        let window = PanelReflowTests.window(SessionsBoard(model: model, host: nil), size: P.size, probe: probe)
+        defer { window.close() }
+        func frame() -> BenchmarkConversation.Snapshot {
+            window.contentView?.layoutSubtreeIfNeeded()
+            return sampler.snapshot()
+        }
+        let opening = frame()
+        #expect(opening.pages == [.init(session: P.session.id, state: "rows", watch: first)])
+        #expect(opening.visible.last == "r-79")
+        #expect(opening.visible.count < 80)
+        #expect(opening.anchorOffset != nil)
+        model.select(session: P.other.id)
+        let second = try #require(model.selectedTimeline?.watchID)
+        let loading = frame()
+        #expect(loading.pages == [.init(session: P.other.id, state: "loading", watch: second)])
+        #expect(loading.visible.isEmpty && loading.moves == 0 && loading.anchorOffset == nil)
+        model.select(session: P.session.id)
+        let third = try #require(model.selectedTimeline?.watchID)
+        #expect(first != third)
+        model.apply(.timelinePage(sessionId: P.session.id, watch: first, page: .unavailable("late")))
+        model.apply(.timelinePage(sessionId: P.other.id, watch: second, page: .unavailable("late")))
+        let back = frame()
+        #expect(back.pages == [.init(session: P.session.id, state: "rows", watch: third)])
+        #expect(back.visible.last == "r-79")
+        #expect(P.composer(in: window)?.string == "in progress")
+        model.apply(ConnectionState.reconnecting(attempt: 1))
+        #expect(frame().visible.last == "r-79")
+        model.apply(.connected)
+        let fresh = try #require(model.selectedTimeline?.watchID)
+        #expect(fresh != third)
+        let reconnected = frame()
+        #expect(reconnected.pages == [.init(session: P.session.id, state: "rows", watch: fresh)])
+        #expect(reconnected.visible == back.visible)
+        let markers = P.all(BenchmarkMarker.View.self, in: window.contentView)
+        let marker = try #require(markers.first)
+        #expect(marker.hitTest(.zero) == nil)
+        let tail = try #require(markers.compactMap { marker -> NSView? in
+            guard case .row(_, let seen) = marker.content else { return nil }
+            return seen.tailView
+        }.first)
+        #expect(tail.window === window)
+        #expect(tail.hitTest(NSPoint(x: tail.frame.midX, y: tail.frame.midY)) == nil)
+        window.contentView = nil
+        #expect(sampler.snapshot().pages.isEmpty && sampler.snapshot().visible.isEmpty)
+    }
+
+    /// A single reply can be much taller than the viewport. Each code fence
+    /// owns a horizontal scroll view. Count those mounted in the real list,
+    /// including the views SwiftUI prefetches just above the viewport.
+    @Test func aTallReplyOpensAtTheEndWithoutMountingEveryCodeFence() throws {
+        let last = BenchmarkFixture.reply(5_000)
+        func stage(_ text: String) -> StreamingViewTests.Stage<ConversationList> {
+            let rows: [TimelineRow] = [.assistant(id: "reply-\(text.utf8.count)", at: Fixtures.now, text: text)]
+            return StreamingViewTests.Stage(
+                ConversationList(rows: rows, hasEarlier: false, follow: .following, onShowEarlier: {}),
+                size: CGSize(width: 520, height: 180))
+        }
+        let long = stage(String(repeating: BenchmarkFixture.reply(4_000), count: 9) + last)
+        let reference = stage(last)
+        // Compare the heading and opening lines, or the end of the code
+        // and the unique last paragraph. Leave out the jump pill, code
+        // toolbar, rounded corners and transient scrollbar.
+        let comparison = Diffing<NSImage>.image(perceptualPrecision: 0.98)
+        func picture(_ host: NSView, top: Bool = false) throws -> NSImage {
+            let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: rep)
+            let scale = CGFloat(rep.pixelsHigh) / host.bounds.height
+            let area = CGRect(x: 20 * scale, y: (top ? 16 : 68) * scale,
+                              width: CGFloat(rep.pixelsWide) - 60 * scale, height: 100 * scale)
+            let image = try #require(rep.cgImage?.cropping(to: area))
+            return NSImage(cgImage: image, size: .zero)
+        }
+        for width: CGFloat in [520, 440, 620] {
+            for test in [long, reference] {
+                test.window.setContentSize(CGSize(width: width, height: 180))
+                test.settle()
+            }
+            let scroll = try #require(long.scrollView)
+            let mounted = P.all(NSScrollView.self, in: scroll.documentView)
+            print("Tall reply at \(width) pt mounted \(mounted.count) of 10 code panes")
+            #expect(mounted.count < 10)
+            #expect(mounted.contains { !$0.visibleRect.isEmpty })
+            let place = StreamingViewTests.Place(scroll)
+            #expect(place.height > 3_000)
+            #expect(abs(place.fromBottom - scroll.contentView.bounds.height) <= 1)
+            let tail = try picture(reference.host)
+            let shown = try picture(long.host)
+            #expect(comparison.diffV2(tail, shown)?.0 == nil, "the last paragraph and code at \(width) pt")
+        }
+        // The beginning still mounts when a reader goes back to it.
+        let beginning = stage(BenchmarkFixture.reply(4_000))
+        for test in [long, beginning] {
+            test.window.setContentSize(CGSize(width: 520, height: 180))
+            var follow = TailFollowInput.following
+            follow.follower = follow.follower.scrolled(distanceFromBottom: 600, byUser: true)
+            test.host.rootView = ConversationList(
+                rows: test.host.rootView.rows, hasEarlier: false, follow: follow, onShowEarlier: {})
+            test.settle()
+            let scroll = try #require(test.scrollView)
+            scroll.contentView.scroll(to: .zero)
+            scroll.reflectScrolledClipView(scroll.contentView)
+            test.settle()
+            #expect(abs(scroll.contentView.bounds.origin.y) <= 1)
+        }
+        let first = try picture(beginning.host, top: true)
+        let shown = try picture(long.host, top: true)
+        #expect(comparison.diffV2(first, shown)?.0 == nil)
+    }
+
+    @Test func manualScrollCancelsRecoveryAndSettlingTogether() {
+        let seen = ConversationList.Seen()
+        let settling = Task { @MainActor in }
+        let recovery = Task { @MainActor in }
+        seen.settling = true
+        seen.settleTask = settling
+        seen.recoveryTask = recovery
+        let previous = seen.awayScrolls
+        seen.cancelMoves()
+        #expect(settling.isCancelled && recovery.isCancelled)
+        #expect(!seen.settling && seen.awayScrolls != previous)
+        #expect(seen.settleTask == nil && seen.recoveryTask == nil)
+        #expect(!seen.takesRecovery(missing: .row("tail"), away: previous))
+    }
+
+    @Test func emptyVisibilityReportsKeepTheRequestedTailCheck() async throws {
+        let rows: [TimelineRow] = [.assistant(id: "tail", at: Fixtures.now, text: "Last reply")]
+        let list = ConversationList(rows: rows, hasEarlier: false, follow: .following, onShowEarlier: {})
+        let seen = list.seen
+        defer { seen.cancelMoves() }
+        seen.measuredTarget = .row("tail")
+        seen.metrics = ListMetrics(contentHeight: 8_000, distanceFromBottom: 2_196, containerHeight: 519)
+        list.checkShown(afterRequest: true)
+        let check = try #require(seen.recoveryTask)
+        list.rowsShown([])
+        list.pendingShown([])
+        await check.value
+        #expect(!check.isCancelled)
+        #expect(seen.bottomMoves == 1)
+
+        seen.cancelMoves()
+        list.checkShown(afterRequest: true)
+        let cancelled = try #require(seen.recoveryTask)
+        list.rowsShown([])
+        list.phaseChanged(.idle, .interacting)
+        await cancelled.value
+        #expect(cancelled.isCancelled)
+        #expect(seen.bottomMoves == 1)
+    }
+
+    @Test func aDetachedTailDoesNotPullAReaderBackToTheBottom() {
+        let seen = ConversationList.Seen()
+        let tail = ConversationList.BottomTarget.row("newest")
+        seen.targetChanged(to: tail)
+        seen.measuredTarget = tail
+        let away = seen.awayScrolls
+        seen.metrics = ListMetrics(contentHeight: 8_000, distanceFromBottom: 2_196, containerHeight: 519)
+        seen.shownRows = ["history"]
+        #expect(!seen.misses(tail))
+        #expect(!seen.takesRecovery(missing: tail, away: away, afterRequest: true))
+        seen.shownRows = []
+        #expect(!seen.takesRecovery(missing: tail, away: away))
+        #expect(seen.takesRecovery(missing: tail, away: away, afterRequest: true))
+        seen.cancelMoves()
+        #expect(!seen.takesRecovery(missing: tail, away: away, afterRequest: true))
+        seen.metrics?.distanceFromBottom = 0
+        #expect(seen.misses(tail))
+    }
+
+    @Test func resizingFollowsTheActualTailOnceUntilTheReaderTakesOver() {
+        let seen = ConversationList.Seen()
+        let tail = ConversationList.BottomTarget.row("newest")
+        seen.targetChanged(to: tail)
+        seen.metrics = ListMetrics(contentHeight: 8_000, distanceFromBottom: 0)
+        seen.beginResize(following: tail)
+        seen.shownRows = []
+        #expect(!seen.takesTailRetry(tail))
+        seen.shownRows = ["earlier"]
+        #expect(seen.targetOutOfView)
+        #expect(seen.takesTailRetry(tail))
+        #expect(!seen.takesTailRetry(tail))
+        seen.cancelMoves()
+        #expect(!seen.finishesTailResize(on: tail))
+
+        seen.beginResize(following: tail)
+        seen.shownRows = ["newest"]
+        #expect(!seen.targetOutOfView)
+        #expect(!seen.takesTailRetry(tail))
+        #expect(seen.finishesTailResize(on: tail))
+        #expect(!seen.finishesTailResize(on: tail))
+
+        seen.beginResize(following: tail)
+        let pending = UUID()
+        seen.targetChanged(to: .pending(pending))
+        #expect(!seen.finishesTailResize(on: tail))
+        seen.shownPending = []
+        #expect(seen.targetOutOfView)
+        seen.shownPending = [pending]
+        #expect(!seen.targetOutOfView)
+    }
+
+    @Test func changingTheTailCancelsOnlyObsoleteWork() {
+        let seen = ConversationList.Seen()
+        seen.targetChanged(to: .row("reply"))
+        let task = Task { @MainActor in }
+        seen.settleTask = task
+        seen.targetChanged(to: .row("reply"))
+        #expect(!task.isCancelled)
+        let pending = UUID()
+        seen.targetChanged(to: .pending(pending))
+        #expect(task.isCancelled && seen.settleTask == nil)
+        #expect(seen.bottomTarget == .pending(pending))
+    }
+
+    @Test func resizeFollowsAReplacementUntilTheReaderScrollsOrLeaves() {
+        let seen = ConversationList.Seen()
+        let original = ConversationList.BottomTarget.row("original")
+        let pending = ConversationList.BottomTarget.pending(UUID())
+        let reply = ConversationList.BottomTarget.row("reply")
+        seen.targetChanged(to: original)
+        seen.beginResize(following: original)
+        seen.targetChanged(to: pending)
+        #expect(seen.finishesTailResize(on: pending))
+        seen.beginResize(following: pending)
+        seen.targetChanged(to: reply)
+        #expect(!seen.takesLineRetry(at: 27))
+        seen.shownRows = ["reply"]
+        #expect(!seen.takesLineRetry(at: 8))
+        #expect(!seen.takesLineRetry(at: 141))
+        #expect(seen.takesLineRetry(at: 27))
+        #expect(!seen.takesLineRetry(at: 27))
+        #expect(seen.finishesTailResize(on: reply))
+        seen.beginResize(following: reply)
+        seen.targetChanged(to: pending)
+        seen.cancelMoves()
+        seen.targetChanged(to: reply)
+        #expect(!seen.takesLineRetry(at: 27))
+        #expect(!seen.finishesTailResize(on: reply))
     }
 }

@@ -8,6 +8,88 @@ import Testing
 @Suite(.timeLimit(.minutes(1))) struct SuggestionEngineTests {
     static let brew = "/opt/homebrew/bin/brew"
 
+    @Test func interruptedUpdatesCannotBeRetriedWithoutOwnerInspection() async throws {
+        let feed = try ServiceHarness()
+        defer { feed.cleanup() }
+        try await stockFeed(feed)
+        let runner = UpdateScriptRunner(fixture: "brew-outdated")
+        let service = service(feed, runner: runner)
+        let h = try EngineHarness(supervisor: service)
+        defer { h.cleanup() }
+        let active = try await h.engine.manage(.enable, revision: ManagerState().revision)
+        let journal = ManagerJournal(store: h.store)
+        let preview = try #require(await service.updatePreview(.formulae, only: nil))
+        let first = try #require(preview.items.first)
+        let claim = ManagerUpdateClaim(batch: preview.id, authority: .ask, selection: .formulae, item: first)
+        let held = try journal.edit(expected: active.revision, event: "fixture", at: h.clock.now) { $0.updateClaim = claim }
+        await #expect(throws: ManagerIssue.uncertainUpdate) {
+            try await h.engine.manage(.update(.formulae, only: nil, digest: preview.id), revision: held.revision)
+        }
+        // The feed fixture uses a separate store. Give it the same interrupted claim.
+        try ManagerJournal(store: feed.store).edit(expected: nil, event: "fixture", at: h.clock.now) { $0.updateClaim = claim }
+        let legacy = await service.startUpdate(first.id, facts: first.facts, client: nil)
+        #expect(legacy == [.updateProgress(id: first.id, state: .refused(ManagerIssue.uncertainUpdate.rawValue), logTail: "")])
+        guard case .preview(let label, let ticket) = await h.engine.handleTelegram(.chat("/checkedupdate")) else {
+            Issue.record("Missing interrupted action preview")
+            return
+        }
+        #expect(label.contains(first.subject))
+        _ = await h.engine.handleTelegram(.confirm(ticket))
+        #expect(try journal.read().updateClaim == nil)
+        #expect(runner.calls.isEmpty)
+    }
+
+    @Test func telegramPackageActionsStayInsideTheirConfirmedSelection() async throws {
+        let feed = try ServiceHarness()
+        defer { feed.cleanup() }
+        try await stockFeed(feed)
+        let runner = UpdateScriptRunner(fixture: "brew-outdated")
+        let service = service(feed, runner: runner)
+        let h = try EngineHarness(supervisor: service)
+        defer { h.cleanup() }
+        _ = try await h.engine.manage(.enable, revision: ManagerState().revision)
+        let request = TelegramCommand.chat("/updates formulae ripgrep")
+        guard case .preview(let label, let ticket) = await h.engine.handleTelegram(request) else {
+            Issue.record("No preview")
+            return
+        }
+        #expect(label.contains("upgrade --formula ripgrep"))
+        #expect(!label.contains("terraform") && !label.contains("--cask"))
+        #expect(runner.calls.isEmpty)
+        _ = await h.engine.handleTelegram(.confirm(ticket))
+        #expect(await eventually { await h.engine.managerBatch == nil })
+        #expect(runner.calls.map(\.args) == [BrewCheck.arguments, BrewCheck.upgrade("ripgrep")])
+        _ = await h.engine.handleTelegram(.confirm(ticket))
+        #expect(runner.calls.count == 2)
+        let remaining = await service.suggestions(projectPath: nil).items
+        #expect(!remaining.contains { $0.subject == "ripgrep" })
+        #expect(remaining.contains { $0.kind == .brewCask })
+    }
+
+    @Test func changedTargetsAfterApprovalCannotExpandAnUpdate() async throws {
+        let feed = try ServiceHarness()
+        defer { feed.cleanup() }
+        try await stockFeed(feed)
+        let runner = UpdateScriptRunner(fixture: "brew-outdated")
+        let service = service(feed, runner: runner)
+        let h = try EngineHarness(supervisor: service)
+        defer { h.cleanup() }
+        _ = try await h.engine.manage(.enable, revision: ManagerState().revision)
+        guard case .preview(let summary, let ticket) = await h.engine.handleTelegram(.chat("update only the Homebrew casks")) else {
+            Issue.record("Missing cask preview")
+            return
+        }
+        #expect(summary.contains("--cask"))
+        #expect(!summary.contains("--formula"))
+        try SuggestionStore(store: feed.store).replace(kind: .brewCask, with: [], now: feed.clock.now)
+        guard case .text(let result) = await h.engine.handleTelegram(.confirm(ticket)) else {
+            Issue.record("Missing refusal")
+            return
+        }
+        #expect(result == ManagerIssue.stale.rawValue)
+        #expect(runner.calls.isEmpty)
+    }
+
     /// A service whose checks are the real Homebrew check over `runner` (nothing runs).
     func service(_ h: ServiceHarness, runner: any ProcessRunning = UpdateScriptRunner(fixture: "brew-outdated"),
                  checks: [any InitiativeCheck] = [BrewCheck()]) -> SupervisorService {

@@ -1,4 +1,6 @@
-# The project page and the supervisor
+# The project page and Alfred
+
+Alfred is the name used by the Supervisor. Open **⌘J** for his panel. See [Alfred’s manager controls](supervisor-manager.md) for his voice, project memories and assignments.
 
 ## The project page
 
@@ -14,9 +16,11 @@ Each project has a page with its sessions, git state, a summary, goals, notes, i
 
 ![A project page on its Overview tab](../../Tests/MCUITests/__Snapshots__/ProjectPageViewTests/populated.project-light.png)
 
-The page has three parts: a header strip along the top, tabs on the left, and the **Thread** with the supervisor, always on the right. On **Overview** the tabs and the Thread each take half the width; on the other tabs the Thread is a narrower column.
+The project page has a header, tabs on the left and a conversation on the right. The two sides share the width on **Overview**. Other tabs keep a narrower conversation column.
 
-The supervisor panel (⌘J) doesn't open over a project page: the Thread is already there. See [The supervisor panel](#the-supervisor-panel).
+With a current Studio, **Alfred** opens the same conversation you see on Home, Sessions and the Supervisor page. Your draft follows you. The **Looking at** chip follows the current project unless you pin it or remove it. Check it before sending. A different page does not change an earlier message.
+
+Choose **Project thread** to see a project’s earlier conversation, its session and Git cards, or its own draft. **Discuss** on an idea opens that thread too. Press **⌘J** to return to Alfred. Switching between these two views keeps their drafts separate while this page stays open. Older Studios keep the project-only view. [More about the panel](#the-supervisor-panel).
 
 ### The header
 
@@ -74,6 +78,13 @@ Goals, ideas and notes are on their own tabs (⌘3, ⌘4, ⌘5). The right half 
 
 ### The Thread
 
+Alfred’s chat and the project thread open at the latest exchange. Scroll up
+to read older messages and their action cards. Octopod draws the conversation
+and suggestions a screen at a time as you scroll.
+Press ⌥↑ in the composer to bring the newest open proposal into view.
+In **Suggestions**, the list follows your selection as you move with
+`j` and `k`.
+
 The **Thread** stays on the right whatever tab is in front, at half the page's width on **Overview**: the chat, its proposal cards, the start picker, and the composer with **Ask for ideas**, **Send** and the idea being discussed. See [Thread](#thread).
 
 ### Before the supervisor is set up
@@ -87,7 +98,7 @@ The Thread's place says **The supervisor isn’t set up** with **Set up in Setti
 The supervisor is an assistant that reads your projects and suggests what to do next. It only ever proposes: you start every session and confirm every action.
 
 - It runs on the Studio and is paid from an **Anthropic API key** with a monthly cap. Work sessions never use that key; they use the agents' own sign-in on the Studio.
-- It uses smaller models: one for summaries, another for ideas and chat.
+- Alfred uses Claude Sonnet 5.5 for chat, Doctor, briefings and ideas you request. Summaries and scheduled ideas use Claude Haiku 5.5. Local session lists and package reviews use no model.
 - It can read the project (files inside it, git status and history, its sessions and their conversations, decisions, usage, disk and leftover information). It can't read secret-looking files or `.git`, and it can't change anything.
 - Until it is set up, every supervisor area says **The supervisor isn’t set up** with **Set up in Settings**.
 
@@ -114,6 +125,7 @@ In **Settings › Supervisor**:
 | **Not configured** | Switched off, no key, a rejected key, or no cap or billing day. |
 
 A request that could push spending past the hard stop is refused.
+If Alfred lacks an approved rate for a model, he refuses the request before reserving credit or sending your message.
 
 To remove the key, press **Remove Key…**, then **Remove**. The supervisor stops until you store a new one.
 
@@ -198,7 +210,7 @@ When the supervisor is stopped for the month, the composer says so and sends not
 
 ### Answers as they are written
 
-The supervisor's answer shows while it is written, below your message, with a line such as "Read file…" while it reads something. The finished answer then takes its place, with its formatting and cards. This works the same in the supervisor panel.
+In both the project thread and Alfred’s panel, only your own messages appear in tinted bubbles on the right. Alfred’s answer fills the reading column as he writes. A line such as “Read file…” shows what he is doing. The finished answer takes the same space across the column, with formatting and separate cards for proposed actions.
 
 Links in the supervisor's answers and summaries are never clickable. A link shows as its words with the address beside it in brackets, as plain text you can select and copy: open it yourself only if you trust it. Images show as **[image: …]** and are never loaded.
 
@@ -211,7 +223,7 @@ Links in the supervisor's answers and summaries are never clickable. A link show
 
 ### Proposal cards
 
-The supervisor can't act, but it can propose. A proposal appears in the Thread as a card, and nothing happens until you click.
+Alfred can suggest a change in a Thread card. The card waits for your click. [Manager](supervisor-manager.md) handles delegated work separately.
 
 | Card | What you can do |
 |---|---|
@@ -352,13 +364,27 @@ The page has three columns, left to right: **Goals** or **Memory** (narrow), the
 - A goal's title or a note you are typing stays when its column hides and is there again when it comes back; an empty title or an unchanged note is just put away.
 - **View › Show or Hide Goals Column** works only on the Supervisor page, and **Show or Hide Suggestions** only when the window is too narrow for the suggestions' column; elsewhere they are dimmed. The keyboard shortcuts list shows the goals' and memory's keys only while their column is on screen.
 - A column never takes the keyboard with it: if its list or field had the keyboard when it went, the keyboard moves to the thread's message field.
-- The **Goals** column slides in and out like the session list: the thread's edge follows it, and the thread's messages keep their line breaks until it stops, then rewrap once. Resizing the window switches it without sliding. With **Reduce motion** on in System Settings it simply appears or goes.
+- The **Goals** column slides in and out like the sessions list. Alfred’s messages wrap to fit as the column moves. Resizing the window switches it without sliding. With **Reduce motion** on in System Settings it simply appears or goes.
 
 ![The Supervisor page on a laptop](../../Tests/MCUITests/__Snapshots__/SupervisorPageLayoutTests/thePageIsDrawnAtAStudiosAndALaptopsWidth.supervisor-layout-1100-3-goals-light.png)
 
 ![A narrow window with goals and suggestions shown over the thread](../../Tests/MCUITests/__Snapshots__/SupervisorPageLayoutTests/aNarrowPageIsDrawnWithItsColumnsOverTheThread.supervisor-layout-900-overlays-light.png)
 
 ## Memory
+
+Manager preferences are separate from notes. Open **Manager → Memory & updates**.
+Under **Agreements and preferences**, type an entry and click **Remember**.
+Click **Forget** beside an entry to remove it. In [Telegram](telegram.md), use
+`/remember Booking exports use UTC`, read the preview and confirm. Use `/memory`
+to inspect entries and `/forget` with the entry number to remove one. Use **Correct** or
+`/correct 2 replacement text` to replace an entry and keep its scope and pin. Forgetting removes it from future
+manager recall. Chat history, the audit and Telegram’s copy are separate.
+
+Alfred recalls related entries when the manager is active and learning is allowed.
+Global entries work across projects. A project entry stays with its admitted project.
+Detail, humour, directness and callbacks are separate settings. Use **Reset personality**
+to clear those choices without losing agreements. Preferences never schedule a task
+or grant permission. See [Alfred’s memory](supervisor-manager.md).
 
 The **Memory** tab of the Supervisor page lists every note the supervisor is shown: the global ones first, then each project's. Each note shows its kind (**Fact**, **Preference** or **Decision**), its project or **Global**, its text and a decision's reason. A selected note lists its keys on a line under its text.
 
@@ -379,7 +405,7 @@ The **Memory** tab of the Supervisor page lists every note the supervisor is sho
 
 Press ⌘K in any area, type a question and press ⌥Return. The question goes to the supervisor with what is on screen (the selected approval, the open session, and so on), the supervisor panel opens (on Home and the Supervisor page, the docked one) and the keyboard is in its message field for a follow-up. Escape there closes the panel and brings the keyboard back where it was before ⌘K.
 
-On a project page the question goes to that project's **Thread** instead, and the keyboard goes to the Thread's message field. Before the project's supervisor is set up, it goes to the Supervisor page.
+On a project page, a palette question normally goes to Alfred with the current project as context. If you have **Project thread** selected, it goes there instead.
 
 ![Ask the Supervisor](../../Tests/MCUITests/__Snapshots__/SupervisorPaletteTests/thePaletteOverAnyAreaIsDrawn.palette-ask-light.png)
 
@@ -392,7 +418,11 @@ On a project page the question goes to that project's **Thread** instead, and th
 
 ## The supervisor panel
 
-The supervisor panel (⌘J, or **View › Supervisor**) opens beside Inbox, Sessions, Decided for you and the Dashboard, and on Home in a narrow window. Ask it about whatever you are looking at: an approval, a session, your decisions. It only ever advises.
+The supervisor panel (⌘J, or **View › Supervisor**) opens beside Inbox, Sessions, Decided for you and the Dashboard, and on Home in a narrow window. Ask Alfred about an approval, a session or your decisions. Enable [Manager](supervisor-manager.md) to review plans and carry out supported tasks.
+
+In the shared conversation, ask “What projects do you see?” or send `/projects` on its own. Alfred reads **Projects** on the Studio, including non-Git folders and projects with no open sessions. He counts working, waiting and idle sessions and separates other folders with open sessions. Ask “Which projects are active?” to see only open work. Excluded and hidden folders stay out of the reply even through linked folders. Unsafe labels appear as **[withheld]**. Follow the page hint or open **Projects** for a longer list. The panel rejects an invalid `/projects` page locally.
+
+The reply appears in the conversation without a model charge or a new task. The panel’s connection and budget checks still apply. The Studio leaves this exchange out of later model prompts. Ordinary chats, requests with additional instructions, Doctor and separate project discussions keep their usual context and provider settings. Visibility grants no access for managed work. [Telegram](telegram.md#find-your-studio-projects) also lists approved assignment IDs.
 
 The panel slides in over the right side of the window, 760 points wide. In a narrower window it is narrower, so the left part of the window still shows beside it.
 
@@ -400,7 +430,7 @@ Where a page has a supervisor conversation of its own, the panel and its sparkle
 
 - **Home** in a wide window: the panel is docked on the right. ⌘J puts the keyboard in its message field, or gives it back.
 - **The Supervisor page**: the thread is its middle column. ⌘J works as on Home.
-- **A project page**: the project's **Thread** is on the right. ⌘J puts the keyboard in the Thread's message field. ⇧⌘J (Doctor) and a suggestion's **Open Doctor** go to the Supervisor page, where the Doctor works.
+- **A project page** has the same panel on the right. ⌘J returns to Alfred and focuses the message field. ⇧⌘J and **Open Doctor** use that panel too. On older Studios, ⌘J focuses the project’s thread and Doctor opens on the Supervisor page.
 
 A panel you left open comes back when you leave such a page.
 
@@ -693,6 +723,22 @@ A goal on the board has a **Follow** switch (see [Goals and plans](#goals-and-pl
 - **Turn it off.** Switch **Follow** off, or mark the goal paused, done or dropped. Its row leaves Suggestions and the supervisor stops watching it.
 
 ### Briefings
+
+With the manager active, the Studio prepares a local **Morning briefing** and
+**Evening briefing** at 08:00 and 20:00. They appear in Suggestions and go to
+the [paired Telegram chat](telegram.md). Set the **Morning** and **Evening** hours
+under **Manager → Memory & updates**. In the paired chat use `/schedule 8 20` with your preferred hours.
+The Studio catches up the newest missed slot for up to two hours. **Write a daily briefing**
+controls both slots. Pausing management pauses both. No API key or open window is needed.
+
+You see counts of work and pending decisions. The weekly morning includes seven days
+of API spending. After a day, the Studio estimates period costs by work type at the
+current pace. These forecasts use settled estimates. The period total also includes
+reservations. Check your account for actual credit eligibility. At the default $200
+cap the Studio limits requests to on-demand work at $160 and stops metered calls at
+$190. Your configured thresholds and billing day still apply.
+
+#### With management off
 
 Once a day the supervisor can sum up the work you follow in a few plain sentences: what finished, what waits on you, what is stuck and what is next for each goal you follow. It is on by default; turn off **Write a daily briefing** in **Settings › Supervisor › Briefings**, on the Studio, to stop it.
 

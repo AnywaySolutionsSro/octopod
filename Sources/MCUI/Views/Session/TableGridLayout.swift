@@ -11,7 +11,7 @@ import SwiftUI
 /// `scrolls`: the table sits in a sideways scroll view and takes its natural widths. Else it
 /// fits the width offered, and with no width offered (`ViewThatFits` asking its ideal size)
 /// it answers with its minimum widths, so a table that cannot fit is drawn scrolling instead.
-struct TableGridLayout: Layout {
+struct TableGridLayout: LayoutWithDefaultAlignment {
     let columns: Int
     let widths: TableColumnLayout
     let scrolls: Bool

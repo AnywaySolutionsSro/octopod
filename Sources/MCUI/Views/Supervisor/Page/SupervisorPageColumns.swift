@@ -7,9 +7,8 @@ import SwiftUI
 /// over the thread's edge while asked for, without moving the thread.
 ///
 /// The goals column moves as FEEL1's side panels do (`PanelMotion`): its width animates with
-/// the sidebar's spring, its content rides out at full width, clipped and inert, and leaves
-/// the tree once hidden. While it moves the thread's messages hold their text width
-/// (`conversationWidthChange`, `SupervisorPanelThread`) and rewrap once, when it settles. A
+/// the sidebar's animation, its content rides out at full width, clipped and inert, and leaves
+/// the tree once hidden. The thread rewraps as the goals column moves. A
 /// change that comes with a new page width (a window being resized past 1 300 pt) is not
 /// animated. A column over the thread slides in with a short ease. Under Reduce Motion
 /// nothing animates.
@@ -48,7 +47,6 @@ struct SupervisorPageColumns: View {
                 goalsSlot
                 SupervisorPanel(model: model, panel: model.supervisorPanel, isDocked: true, maxContentWidth: Layout.messageMaxWidth)
                     .frame(minWidth: Layout.chatMinWidth, maxWidth: .infinity)
-                    .environment(\.conversationWidthChange, goals.widthChange(narrowingBy: Self.goalsColumnWidth))
                     // A click on the thread or its composer puts away what is over it.
                     .simultaneousGesture(TapGesture().onEnded(closeOverlays))
                 if columns.feed == .column {
@@ -125,7 +123,7 @@ struct SupervisorPageColumns: View {
         PanelMotion.move($goals, to: new.open, animation: Self.goalsAnimation(old, new, reduceMotion: reduceMotion))
     }
 
-    /// The sidebar's spring after a toggle; none after a resize or under Reduce Motion.
+    /// The sidebar's animation after a toggle; none after a resize or under Reduce Motion.
     static func goalsAnimation(_ old: GoalsChange, _ new: GoalsChange, reduceMotion: Bool) -> Animation? {
         old.width == new.width ? PanelMotion.animation(reduceMotion: reduceMotion) : nil
     }
@@ -149,6 +147,7 @@ struct SupervisorPageColumns: View {
             SuggestionsFeed(model: model, store: model.suggestions)
                 .padding(.bottom, Metrics.xl)
         }
+        .revealSelectedSuggestion(model.suggestions)
         .scrollIndicators(.never)
         .frame(maxHeight: .infinity, alignment: .top)
     }

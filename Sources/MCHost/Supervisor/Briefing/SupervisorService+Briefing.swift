@@ -30,6 +30,7 @@ extension SupervisorService {
     /// scheduled run (past the warning, no key, the supervisor off), or when the user typed a
     /// message while this decided. A store that cannot be read starts nothing.
     func briefingTick() async -> BriefingSchedule.Due? {
+        guard (try? ManagerJournal(store: sessions).read().mode) == .off else { return nil }
         let claim = userClaims
         guard config.briefings.enabled, !busy.contains(Self.briefingKey), userRuns.isEmpty else { return nil }
         let now = clock()
@@ -67,7 +68,7 @@ extension SupervisorService {
     /// Whether the user put the briefings away: today's item of either kind dismissed, either
     /// kind snoozed past now, or the kind muted (whole, or either subject): a daily snooze or
     /// mute stops the weekly one too. A store failure reads as put away.
-    private func briefingPutAway(now: Date) -> Bool {
+    func briefingPutAway(now: Date) -> Bool {
         do {
             let feed = SuggestionStore(store: sessions)
             return try BriefingSchedule.Due.allCases.contains { due in

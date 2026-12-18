@@ -52,7 +52,7 @@ public actor PhoneApprovals {
         case refused(Outcome)
     }
 
-    public enum TestOutcome: Equatable, Sendable {
+    public enum TestOutcome: Codable, Equatable, Sendable {
         /// The test button's token came back and verified.
         case verified
         case timedOut

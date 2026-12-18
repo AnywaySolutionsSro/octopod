@@ -74,6 +74,8 @@ struct ShellBenchmarkAppTests {
         #expect(shell.model.selection.area == .sessions && shell.model.selection.sessionId == "dear")
         #expect(app.loadedRows(of: "nobody") == nil)
         let store = shell.model.timeline(for: "dear")
+        await app.startPagedReplay()
+        #expect(app.conversationFrame(at: 1, phase: .sessionSwitch) == nil)
         store.state = .loading
         #expect(app.loadedRows(of: "dear") == nil)
         store.state = .ready
@@ -183,12 +185,64 @@ struct ShellBenchmarkAppTests {
         let model = shell.model
         #expect(model.connection == .connected && model.sessions.count == BenchmarkFixture.lengths.count)
         #expect(model.projects.count == BenchmarkFixture.projectPaths.count)
+        let app = ShellBenchmarkApp(launch: Self.launch(.success(options), folder: folder) {}, shell: shell)
+        let others = app.sessionCandidates.filter { $0 != "bench-0" }
+        let sequence = BenchmarkRun.switches(count: 100, others: others, home: "bench-0")
+        #expect(Set(sequence.prefix(10)).count > AppModel.timelineCacheSize)
         model.openLiveView(sessionId: "bench-2")
         #expect(await eventually { model.timelines["bench-2"]?.state == .ready })
         let result = try #require(await shell.benchmarkRun?.value)
         #expect(result.error == "no window" && result.fixture)
         #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("result-fixture.json").path))
         #expect(!FileManager.default.fileExists(atPath: rig.root.base.appendingPathComponent("unused").path))
+        let idle = try #require(app.conversationFrame(at: 0, phase: .liveResize))
+        #expect(idle.displayed == nil && idle.visible.isEmpty && idle.moves == 0 && idle.layouts == 0)
+        app.runDiagnostics(true, onSecond: nil)
+        // A ready model is not evidence that the view has presented anything.
+        let frame = try #require(app.conversationFrame(at: 1, phase: .sessionSwitch))
+        #expect(frame.state == "rows" && frame.session == model.selection.sessionId)
+        #expect(frame.displayed == [] && frame.visible.isEmpty && frame.anchorOffset == nil)
+        #expect(frame.newest == model.selectedTimeline?.visibleRows.last?.id)
+        #expect(ConversationPhase.empty.benchmarkState == "empty")
+        #expect(ConversationPhase.unavailable("private error").benchmarkState == "unavailable")
+
+        await app.startPagedReplay()
+        app.open(session: "bench-2")
+        #expect(await eventually { model.selectedTimeline?.visibleRows.last?.id == "s2-i4999" })
+        let output = BenchmarkOutput(directory: folder, tag: "trace", date: Fixtures.now) { _ in }
+        let trace = BenchmarkRun(options: .success(options), app: app, output: output,
+                                 memory: ProcessMemory.sample, deliver: { _, _ in })
+        trace.result.fixture = true
+        trace.recorder.enter(.sessionSwitch)
+        trace.recordConversationFrame(at: 2)
+        #expect(trace.result.conversationEndOfTurn == nil)
+        // A change later in the turn must be sampled afresh while keeping the raw tick.
+        let watch = try #require(model.selectedTimeline?.watchID)
+        let extra = TimelineItem(id: "s2-i5000", at: BenchmarkFixture.epoch, kind: .assistantText(text: "Next"))
+        model.apply(.timelinePage(sessionId: "bench-2", watch: watch, page: .delta([extra])))
+        #expect(await eventually { trace.result.conversationEndOfTurn?.count == 1 })
+        trace.recorder.enter(.liveResize)
+        trace.recordConversationFrame(at: 3)
+        trace.recordConversationFrame(at: 4)
+        #expect(await eventually { trace.result.conversationEndOfTurn?.count == 2 })
+        let decoded = try JSONDecoder().decode(BenchmarkResult.self, from: trace.result.encoded())
+        let frames = try #require(decoded.conversationFrames)
+        #expect(frames.map(\.phase) == [.sessionSwitch, .liveResize, .liveResize])
+        #expect(frames.map(\.timestamp) == [2, 3, 4])
+        let late = try #require(decoded.conversationEndOfTurn)
+        #expect(late.map(\.tick) == [0, 2])
+        #expect(late.map(\.frame.phase) == [.sessionSwitch, .liveResize])
+        #expect(late.allSatisfy { $0.frame.newest == extra.id && $0.frame.displayed == [] })
+        #expect(frames.allSatisfy { $0.watch != nil && $0.watch == model.selectedTimeline?.watchID })
+        #expect(frames.map(\.newest) == ["s2-i4999", extra.id, extra.id])
+        #expect(frames.allSatisfy { $0.displayed == [] && $0.visible.isEmpty })
+        // A sample begun before a phase change is still raw evidence. Its
+        // end-of-turn sample no longer describes the phase that scheduled it.
+        trace.recordConversationFrame(at: 5)
+        trace.recorder.enter(.setup)
+        #expect(await eventually { trace.turnObserver == nil })
+        #expect(trace.result.conversationFrames?.count == 4 && trace.result.conversationEndOfTurn?.count == 2)
+        app.runDiagnostics(false, onSecond: nil)
         await shell.shutdown()
     }
 }

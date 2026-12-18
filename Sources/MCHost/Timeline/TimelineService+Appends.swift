@@ -15,12 +15,15 @@ extension TimelineService {
     /// grew goes as appends, the others whole. Nil when the client could not take a message
     /// (it lost every watch); else whether anything was sent.
     func sendPending(to watcher: inout Watcher, in timeline: SessionTimeline, at now: ContinuousClock.Instant) -> Bool? {
-        var ready = ArraySlice(watcher.pending.compactMap { timeline.store.entry($0) })
+        // Pending may contain a full replay. Resolve only the IDs needed for
+        // this push instead of copying the remaining history at every tick.
+        var ready = watcher.pending.lazy.compactMap { timeline.store.entry($0) }.makeIterator()
+        var head = ready.next()
         var done: Set<String> = []
         var budget = settings.maxBytesPerTick
         var room = watcher.client.room()
         let roomBefore = room
-        while let next = ready.first, budget > 0, room > 0 {
+        while let next = head, budget > 0, room > 0 {
             // A held text is a text's (`Watcher.heldText`); anything else goes whole.
             if let held = watcher.heldText(of: next), let text = next.item.kind.appendableText {
                 guard let caughtUp = sendAppends(
@@ -28,19 +31,24 @@ extension TimelineService {
                 else { return nil }
                 guard caughtUp else { break }
                 done.insert(next.item.id)
-                ready = ready.dropFirst()
+                head = ready.next()
             } else {
                 // Whole items up to the next one that goes as an append.
-                let whole = ready.prefix { watcher.heldText(of: $0) == nil }
-                let batch = firstChunk(of: whole)
-                guard send(Array(batch), reset: false, to: watcher.client, session: timeline.id) else { return nil }
+                var batch = [next]
+                var bytes = next.bytes
+                head = ready.next()
+                while let entry = head, fits(entry, count: batch.count, bytes: bytes), watcher.heldText(of: entry) == nil {
+                    batch.append(entry)
+                    bytes += entry.bytes
+                    head = ready.next()
+                }
+                guard send(batch, reset: false, to: watcher.client, session: timeline.id) else { return nil }
                 for entry in batch {
                     watcher.noteWhole(entry)
                     done.insert(entry.item.id)
                 }
-                budget -= batch.reduce(0) { $0 + $1.bytes }
+                budget -= bytes
                 room -= 1
-                ready = ready[batch.endIndex...]
             }
         }
         watcher.removePending { done.contains($0) || timeline.store.entry($0) == nil }

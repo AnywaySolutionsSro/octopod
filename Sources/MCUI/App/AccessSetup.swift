@@ -223,6 +223,17 @@ public final class AccessSetup {
     /// The key is made and the Studio pinned: the connection may switch to it.
     public var canUseAppKey: Bool { appKey != nil && pinned != nil }
 
+    /// Describes the next connection. Only the Studio can verify live enrollment.
+    var approvalSetupNote: String? {
+        guard usesAppKey else {
+            return "A personal SSH connection can show requests but can’t approve them, give grants or manage Alfred. Use the Studio or set up Octopod’s key in Settings › Security and reconnect."
+        }
+        guard presenceKey != nil else {
+            return "This laptop has no approval key. Use the Studio for sensitive requests and Alfred’s controls."
+        }
+        return nil
+    }
+
     /// The switch's setter (the view's binding): `setUsesAppKey`.
     public func requestUsesAppKey(_ on: Bool) {
         Task { await setUsesAppKey(on) }

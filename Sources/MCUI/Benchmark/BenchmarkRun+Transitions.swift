@@ -14,6 +14,10 @@ extension BenchmarkRun {
         try await transition(.sessionList, count: repeats, app.toggleSessionList)
         try await transition(.inspector, count: repeats, app.toggleInspector)
         try await transition(.supervisor, count: repeats, app.toggleSupervisorPanel)
+        if options.fixture {
+            enter(.setup)
+            await (app as? ShellBenchmarkApp)?.startPagedReplay()
+        }
         let others = app.sessionCandidates.filter { $0 != home }
         let switches = Self.switches(count: repeats, others: others, home: home)
         try await steps(.sessionSwitch, switches.map { id in { self.app.open(session: id) } })
@@ -28,6 +32,40 @@ extension BenchmarkRun {
         })
         let panels: [() -> Void] = [app.toggleSessionList, app.toggleInspector, app.toggleSupervisorPanel]
         try await leak(.leakPanels, (0..<options.leakCycles * 2).map { panels[$0 / 2 % panels.count] })
+    }
+
+    func recordConversationFrame(at timestamp: Double) {
+        guard result.fixture, recorder.phase == .sessionSwitch || recorder.phase == .liveResize,
+              let frame = (app as? ShellBenchmarkApp)?.conversationFrame(at: timestamp, phase: recorder.phase)
+        else { return }
+        if result.conversationFrames == nil { result.conversationFrames = [] }
+        result.conversationFrames?.append(frame)
+        observeEndOfTurn()
+    }
+
+    /// Display links can fire before AppKit lays out this turn's changes. Sample
+    /// again at the end of the turn, after layout observers have had their chance.
+    /// Never ask for a layout or assume that this is a compositor acknowledgement.
+    /// Multiple callbacks in one turn share a single observation at its end.
+    private func observeEndOfTurn() {
+        guard turnObserver == nil else { return }
+        let observer = CFRunLoopObserverCreateWithHandler(
+            nil, CFRunLoopActivity.beforeWaiting.rawValue, false, .max
+        ) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.recordEndOfTurn() }
+        }
+        turnObserver = observer
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
+
+    private func recordEndOfTurn() {
+        turnObserver = nil
+        guard let tick = result.conversationFrames?.indices.last,
+              let phase = result.conversationFrames?[tick].phase, recorder.phase == phase,
+              let frame = (app as? ShellBenchmarkApp)?.conversationFrame(at: MonotonicClock.seconds(), phase: phase)
+        else { return }
+        if result.conversationEndOfTurn == nil { result.conversationEndOfTurn = [] }
+        result.conversationEndOfTurn?.append(.init(tick: tick, frame: frame))
     }
 
     /// At least two, and even.
@@ -55,7 +93,8 @@ extension BenchmarkRun {
             await sleep(gap ?? timing.toggleGap)
         }
         recorder.beginTail(transitions: actions.count)
-        await sleep(timing.idleTail)
+        let trace = result.fixture && (phase == .sessionSwitch || phase == .liveResize)
+        await sleep(trace ? max(2, timing.idleTail) : timing.idleTail)
     }
 
     /// The first project's page, its tabs in turn, back to Overview; then (not measured) the

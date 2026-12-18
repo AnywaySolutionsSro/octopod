@@ -39,6 +39,7 @@ extension HostEngine {
     /// Failures are logged and retried on the next tick.
     public func maintain(every interval: Duration = HostEngine.reconcileInterval) async {
         var lastPrune = clock()
+        var lastManagerBrief = Date.distantPast
         var lastSweep = clock()
         while (try? await Task.sleep(for: interval)) != nil {
             do {
@@ -52,6 +53,14 @@ extension HostEngine {
             mcpConfig.purgeExpired()
             await sweepAttachmentsIfDue()
             await housekeepIfDue()
+            if !managerRunning { Task { await self.dispatchManager() } }
+            if clock().timeIntervalSince(lastManagerBrief) >= 60 {
+                let firstTick = lastManagerBrief == .distantPast
+                lastManagerBrief = clock()
+                Task { await self.reconcileDeployment(firstTick: firstTick) }
+                Task { await self.maintainDevelopment() }
+                await managerBriefing()
+            }
             if clock().timeIntervalSince(lastSweep) >= Self.worktreeSweepInterval {
                 await sweepWorktrees()
                 lastSweep = clock()

@@ -42,6 +42,7 @@ public struct SupervisorAppAccess: Sendable {
     public var agents: @Sendable () async -> [AgentStatus] = { [] }
     /// A session's live state as the engine holds it; nil for a session the host does not know.
     public var sessionState: @Sendable (_ sessionId: String) async -> SupervisorSessionState? = { _ in nil }
+    var sessionRestrictions: @Sendable () async -> [String: SessionRestriction] = { [:] }
     /// A session's latest tool calls and notices, oldest first, at most `limit`, raw (the
     /// tool cleans them); none for a session the host does not know or has not been fed.
     public var sessionActivity: @Sendable (_ sessionId: String, _ limit: Int) async -> [TimelineItem] = { _, _ in [] }
@@ -93,6 +94,7 @@ public struct SupervisorAppAccess: Sendable {
 /// Everything one run's tool calls may see: the project the run is about (if any), and the
 /// app as the host knew it when the run started.
 struct ToolContext: Sendable {
+    var isolatedChat = false
     var kind: SupervisorRunKind = .chat
     /// The project the file tools are confined to; nil when the run has none.
     var files: ProjectFiles?
@@ -162,6 +164,7 @@ struct SupervisorSelfReads: Sendable {
     var budget: @Sendable () async -> SupervisorBudget?
     /// The suggestions feed of a project, or (nil) everything, with the count left out.
     var suggestions: @Sendable (_ projectPath: String?) async -> (items: [Suggestion], more: Int)
+    var suggestionPage: @Sendable (String?, Suggestion.Kind, Int) async -> (items: [Suggestion], more: Int)? = { _, _, _ in nil }
     /// The board: a project's goals with their plans, or (nil) every goal's. None until a board exists.
     var board: @Sendable (_ projectPath: String?) async -> [GoalWithSteps] = { _ in [] }
     /// An agent's last known catalog (its commands, models and modes); nil when none is known.
@@ -234,6 +237,7 @@ struct SupervisorTool: Sendable {
     }
 
     func isOffered(in context: ToolContext) -> Bool {
+        guard !context.isolatedChat else { return false }
         // A briefing reads only these, whatever its context says, and never proposes.
         if context.kind == .briefing { return isReadOnly && !needsProject && Self.briefingTools.contains(name) }
         guard kinds.contains(context.kind), !needsProject || context.files != nil else { return false }

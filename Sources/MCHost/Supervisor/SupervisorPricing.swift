@@ -19,38 +19,34 @@ public struct SupervisorUsage: Codable, Sendable, Equatable {
     }
 }
 
-/// List prices in USD per million tokens, used to ESTIMATE what each request costs.
-///
-/// Source: anthropic.com/pricing, list prices as read for the Haiku and Sonnet tiers on
-/// 2026-11-28 (Haiku $1 in / $5 out, Sonnet $3 in / $15 out; cache reads 0.1x input, cache
-/// writes 1.25x input). They are estimates, not the bill: the ledger adds a 5 % margin and
-/// the hard stop sits below the cap. Re-check them when a model or price changes; an
-/// unknown model is priced at the highest rate here.
+/// Standard global USD per million tokens, including the five-minute cache used by
+/// SupervisorAgent. https://claude.com/platform/api (2026-12-16).
 struct ModelPrice: Equatable, Sendable {
     let inputPerMTok: Double
     let outputPerMTok: Double
-    var cacheReadPerMTok: Double { inputPerMTok * 0.1 }
+    let cacheReadPerMTok: Double
     var cacheWritePerMTok: Double { inputPerMTok * 1.25 }
+    private let variableTier: Bool
 
-    static let table: [String: ModelPrice] = [
-        "claude-haiku-5-5": ModelPrice(inputPerMTok: 1, outputPerMTok: 5),
-        "claude-sonnet-5-5": ModelPrice(inputPerMTok: 3, outputPerMTok: 15),
-    ]
-    static let fallback = ModelPrice(inputPerMTok: 3, outputPerMTok: 15)
+    static let sonnet = ModelPrice(inputPerMTok: 2, outputPerMTok: 10, cacheReadPerMTok: 0.10, variableTier: false)
+    // Reserve at the higher rate. A byte estimate cannot reliably select a price tier.
+    static let haiku = ModelPrice(inputPerMTok: 0.50, outputPerMTok: 2.50, cacheReadPerMTok: 0.05, variableTier: true)
+    static let table = ["claude-haiku-5-5": haiku, "claude-sonnet-5-5": sonnet]
+    static let fallback = sonnet
 
-    static func of(_ model: String) -> ModelPrice {
-        table[model] ?? fallback
-    }
+    static func of(_ model: String) -> ModelPrice { table[model] ?? fallback }
 
-    /// The estimated list cost of `usage`, without the margin.
     func cost(_ usage: SupervisorUsage) -> Double {
-        (Double(usage.inputTokens) * inputPerMTok + Double(usage.outputTokens) * outputPerMTok
-            + Double(usage.cacheReadTokens) * cacheReadPerMTok
-            + Double(usage.cacheCreationTokens) * cacheWritePerMTok) / 1_000_000
+        let input = Double(usage.inputTokens)
+        let reads = Double(usage.cacheReadTokens)
+        let writes = Double(usage.cacheCreationTokens)
+        let price = input * inputPerMTok + Double(usage.outputTokens) * outputPerMTok
+            + reads * cacheReadPerMTok + writes * cacheWritePerMTok
+        let smallHaiku = variableTier && input + reads + writes <= 100_000
+        return price / 1_000_000 * (smallHaiku ? 0.2 : 1)
     }
 
-    /// The most a request could cost: its whole body read as input at about three bytes per
-    /// token (an overestimate), written to the cache, plus `maxTokens` of output.
+    /// The existing conservative estimate, including a cache write and the entire output allowance.
     func worstCase(requestBytes: Int, maxTokens: Int) -> Double {
         let input = Double(requestBytes / 3 + 1)
         return (input * cacheWritePerMTok + Double(maxTokens) * outputPerMTok) / 1_000_000

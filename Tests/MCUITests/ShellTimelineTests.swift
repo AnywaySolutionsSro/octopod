@@ -72,13 +72,16 @@ struct ShellTimelineTests {
         let model = model()
         type("!pwd", into: model)
         #expect(model.shellCards(for: Self.id).first?.after == nil)
-        model.apply(.timeline(sessionId: Self.id, items: TimelineFixtures.short, reset: true))
+        let watch = try #require(model.timelines[Self.id]?.watchID)
+        model.apply(.timelinePage(sessionId: Self.id, watch: watch,
+                                  page: .tail(revision: UUID(), items: TimelineFixtures.short, hasEarlier: false)))
         let store = try #require(model.timelines[Self.id])
         #expect(store.visibleRows.last?.id == "a-1")
         type("!git status", into: model)
         let run = try #require(model.shellCards(for: Self.id).last)
         #expect(run.after == "a-1")
-        model.apply(.timeline(sessionId: Self.id, items: [TimelineFixtures.user("u-2", 9, "Thanks")], reset: false))
+        model.apply(.timelinePage(sessionId: Self.id, watch: watch,
+                                  page: .delta([TimelineFixtures.user("u-2", 9, "Thanks")])))
         let entries = ConversationEntry.merge(store.visibleRows, model.shellCards(for: Self.id)).map(\.id)
         #expect(entries.suffix(2) == [ConversationEntry.shellId(run.id), "u-2"])
         #expect(entries.first == ConversationEntry.shellId(try #require(model.shellCards(for: Self.id).first).id))

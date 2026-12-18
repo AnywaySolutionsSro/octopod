@@ -20,6 +20,7 @@ struct SuggestionRow: View {
     let onTap: (String) -> Void
     @State private var tracker: SwipeTracker
     @State private var width: CGFloat = 0
+    @Environment(\.renderProbe) private var probe
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
@@ -37,6 +38,7 @@ struct SuggestionRow: View {
     private var run: SuggestionRun? { store.runs[row.id] }
 
     var body: some View {
+        let _ = probe?.note(.suggestionRow)
         content
             .offset(x: tracker.offset)
             .background(alignment: .leading) {
@@ -324,6 +326,7 @@ struct SuggestionMenu: View {
 
     var body: some View {
         Menu {
+            managerChoices
             Button("Snooze for a Day (s)", action: snoozeDay)
             Button("Snooze for a Week (S)", action: snoozeWeek)
             Button("Dismiss (d)", action: dismiss)
@@ -346,6 +349,23 @@ struct SuggestionMenu: View {
         .fixedSize()
         .disabled(model.connection != .connected)
         .help("Snooze, dismiss or stop suggesting this")
+    }
+
+    @ViewBuilder var managerChoices: some View {
+        if model.managerState?.mode == .active, let item = store.items.first(where: { $0.id == row.id }) {
+            if let scope = UpdateSelection.allCases.first(where: { $0.kind == item.kind }) {
+                Button("Review with Manager…") { model.prepareUpdates(scope, only: item.id) }
+                Divider()
+            } else if model.hostFeatures.contains(.ideaAssignments), item.kind == .idea,
+                      case .openIdea(let id) = item.action, let path = item.projectPath {
+                ForEach([AgentKind.claude, .codex], id: \.self) { agent in
+                    Button("Delegate to \(agent.rawValue.capitalized)…") {
+                        model.reviewManagerOffer(.assign(project: path, agent: agent, objective: item.title + "\n" + item.detail), ideaID: id)
+                    }
+                }
+                Divider()
+            }
+        }
     }
 
     func snoozeDay() {

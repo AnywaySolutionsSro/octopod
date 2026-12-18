@@ -47,11 +47,10 @@ extension AppModel {
         askFromPalette(text, context: context, returnTo: state.returnTo)
     }
 
-    /// A question from the palette. On a project page whose supervisor is set up it goes to
-    /// the page's own Thread, docked beside it (no ⌘J panel opens there); elsewhere to the
-    /// global thread (`askSupervisor`).
+    /// Keep a question in the visible conversation. Project-only tools stay
+    /// available when the owner deliberately selects the separate Thread.
     func askFromPalette(_ text: String, context: SupervisorContext, returnTo: FocusReturn) {
-        if let page = projectPage, !page.isNotConfigured {
+        if let page = projectPage, !usesSharedAlfred, !page.isNotConfigured {
             askProjectThread(text, page: page)
         } else {
             askSupervisor(text, context: context, returnTo: returnTo)

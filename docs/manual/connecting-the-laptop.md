@@ -2,6 +2,14 @@
 
 Out of the box the laptop connects with your own ssh key. That key is a full shell on the Studio. **Settings › Security** replaces it with a key that can only open Octopod, pins the Studio's host key, and gives the laptop a Touch ID key for sensitive requests.
 
+The personal key's direct connection can view pending requests but cannot approve them, give standing grants or operate Manager. Use the Studio window or set up Octopod's own key below for approvals from the laptop. Sensitive requests also need the approval key.
+
+On the laptop, **Settings › Updates** and **Settings › Security** show a reminder when Octopod’s own key is off or this Mac has no approval key. The reminder reflects the next connection. After switching keys, reconnect and verify an approval while you can still reach the Studio. The Studio checks the installed key separately.
+
+The Studio verifies both laptop keys against the current Octopod entry on the Studio. Keep the line exactly as Octopod generated it, including its comment. If the connection fails after a key change, use the setup below to replace the old entry. Duplicate entries, custom commands and unsafe file permissions can prevent verification. Removing the entry invalidates future approvals on an already connected laptop.
+
+Only run trusted software under the Studio account. Software that can edit your SSH configuration can change which keys you trust.
+
 Do this once, before you use the laptop away from home. You need both Macs at hand.
 
 ![Settings › Security on the laptop](../../Tests/MCUITests/__Snapshots__/SecurityViewTests/setupAssistant.settings-security-laptop-light.png)
